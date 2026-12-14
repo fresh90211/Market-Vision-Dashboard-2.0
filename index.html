@@ -597,7 +597,12 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
   }
   var PARAMS = {
     ES: { loc: 15, stopPad: 3, target: 10, bounce: [5, 10], roundStep: 25 },
-    NQ: { loc: 40, stopPad: 8, target: 25, bounce: [12, 25], roundStep: 100 }
+    NQ: { loc: 40, stopPad: 8, target: 25, bounce: [12, 25], roundStep: 100 },
+    /* BTC (Fresh Dec 14): same AND-gate, dollar-scaled params — loc $150,
+       stop pad $25, standard target $200, bounce $100-$200, round $500.
+       Scaled to BTC 5m median range ~$97 on Dec 14; uncalibrated prior,
+       grade forward. No ORB for BTC (24/7) — glue strips ORB influence. */
+    BTC: { loc: 150, stopPad: 25, target: 200, bounce: [100, 200], roundStep: 500 }
   };
   function computeInstrument(args) {
     const { symbol, coin, candles, fut, sess, now } = args;
@@ -2233,7 +2238,6 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     OVERNIGHT_SYMBOLS
   };
 })();
-
 </script>
 <script>
 /* engine_extras.js — in-page live engine */
@@ -2722,12 +2726,13 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       FAILED: "COUNTERTREND BOUNCE — FAILED"
     }[state];
     if (d < 0) label = label.replace("BOUNCE", "DIP");
-    var buf = dec ? 3 : 10;
+    var isBtc = i.symbol === "BTC";
+    var buf = isBtc ? 25 : dec ? 3 : 10;
     var inv = pyRound((hlPrice !== null ? hlPrice : recExtreme) - d * buf, dec);
     var riskPts = pyRound(Math.abs(px - inv), dec);
     var pv = dec ? 5 : 2;
     var micros = Math.max(1, Math.min(2, riskPts ? Math.floor(100 / (riskPts * pv)) : 1));
-    var tgtPts = dec ? 10 : 25, tgtCapped = false;
+    var tgtPts = isBtc ? 200 : dec ? 10 : 25, tgtCapped = false;
     var target = pyRound(px + d * tgtPts, dec);
     if (d > 0 && ns && px < ns.low && ns.low < target) {
       target = pyRound(ns.low, dec); tgtPts = pyRound(target - px, dec); tgtCapped = true;
@@ -2753,7 +2758,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           " (" + ns.freshness + ", " + pyStrDec(Math.abs(ns.distPts), dec) +
           " pts up) caps the bounce target. " : "") +
       "Trend still " + trendWord + " until regime flips — scalp only, smaller size " +
-      "(" + micros + " micros), tight invalidation " + pyStrDec(inv, dec) +
+      (isBtc ? "($100 max risk to invalidation)" : "(" + micros + " micros)") +
+      ", tight invalidation " + pyStrDec(inv, dec) +
       ", first target " + pyStrDec(target, dec) +
       " (" + (tgtCapped ? pyStrDec(tgtPts, dec) : String(tgtPts)) + " pts). " +
       "Never fade size into the trend.";
@@ -2769,6 +2775,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       vwap: vwap === undefined ? null : vwap, vwapDistPts: vwapDist, vwapState: vwapState,
       invalidation: inv, target: target, targetPts: tgtPts,
       riskPts: riskPts, suggestedMicros: micros,
+      sizeLabel: isBtc ? "scalp only · $100 max risk" : undefined,
       watchThresholdPts: pyRound(watchPts, dec),
       stateChangedAt: changed ? nowMs : (prev.stateChangedAt !== undefined ? prev.stateChangedAt : nowMs),
       prevState: prev.state !== undefined ? prev.state : null, asOf: nowMs,
@@ -3385,7 +3392,6 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
   root.MVExtras = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
-
 </script>
 <script>
 /* engine_glue.js — in-page live engine */
@@ -3494,7 +3500,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       settle(hl({ type: "recentTrades", coin: "xyz:SP500" })),
       settle(hl({ type: "recentTrades", coin: "xyz:XYZ100" })),
       dailyPrevClose(now, cache),
-      Promise.all(magCoins.map(function (c) { return settle(candles(c, sessStart, now)); }))
+      Promise.all(magCoins.map(function (c) { return settle(candles(c, sessStart, now)); })),
+      settle(candles("BTC", now - 42 * 3600000, now)),
+      settle(hl({ type: "metaAndAssetCtxs" })),
+      settle(hl({ type: "recentTrades", coin: "BTC" })),
+      settle(fetch("https://api.alternative.me/fng/?limit=1").then(function (r) { return r.json(); }))
     ]).then(function (res) {
       var esC = res[0], nqC = res[1], mids = res[2], daily = res[5], magCandles = res[6];
       if (!esC.length || !nqC.length) throw new Error("proxy candles empty");
@@ -3592,6 +3602,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         });
       } catch (e) { /* keep seed MAG-7 */ }
 
+      var btcOut = null;
+      try { btcOut = computeBtc(seed, res[7], res[8], res[9], res[10], env, risk, now); }
+      catch (e) { btcOut = null; }
       state.prevEnv = env;
       instruments.forEach(function (i) { state.prevInst[i.symbol] = i; });
       state.liveAsOf = now; state.liveOk = true; state.lastError = null;
@@ -3601,9 +3614,414 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           etClock: new Date(now).toLocaleTimeString("en-US",
             { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }) + " ET" },
         sessionClock: live.payload.sessionClock, mag7: mag7,
-        agreement: agreement, asOf: now };
+        btc: btcOut, agreement: agreement, asOf: now };
     });
   }
+
+  /* ---------- BTC mode (Fresh Dec 14, 6:08 PM ET) ----------
+   * Same AND-gate engine (MVEngine.computeInstrument) on live Hyperliquid
+   * BTC perp candles — real BTC, 24/7, NO ORB (no open/close): ORB trigger/
+   * target/reasons are stripped so the opening range cannot drive the read.
+   * BTC environment composite = individual votes (trend, VWAP, funding/OI/
+   * premium, ETH/SOL breadth, SPY/QQQ risk, DXY/gold/oil/VIX macro, Fear &
+   * Greed, news sentiment, mean-reversion stack, Fib 0.618, Kalshi lens)
+   * fed through the same applyEnvironment gates. Sizing in dollars of
+   * exposure / $ move — never micros. Companion seed (news/Fib/Kalshi/
+   * levels/technicals/macro) comes from data.json payload.btcSeed, age-labeled;
+   * stale seed votes drop neutral. Analysis only. */
+  function clamp1(x) { return Math.max(-1, Math.min(1, x)); }
+  function voteOf(score, weight) {
+    return score >= weight * 0.25 ? "bullish" : score <= -weight * 0.25 ? "bearish" : "neutral";
+  }
+  function cryptoClock(now) {
+    var p = root.MVEngine.etParts(now), mins = p.H * 60 + p.M;
+    var wins = [
+      { phase: "ASIA SESSION", window: "7:00 PM–3:00 AM", start: 19 * 60, end: 27 * 60,
+        detail: "Asia hours — thinner BTC liquidity, moves can exaggerate; demand a level + trigger, smaller $ risk." },
+      { phase: "LONDON SESSION", window: "3:00–11:30 AM", start: 3 * 60, end: 11 * 60 + 30,
+        detail: "London hours — volume builds, first real directional push of the day often forms here." },
+      { phase: "NEW YORK SESSION", window: "8:00 AM–5:00 PM", start: 8 * 60, end: 17 * 60,
+        detail: "New York hours — deepest liquidity, equity correlation highest; macro releases hit BTC here." },
+      { phase: "NY CLOSE / EVENING", window: "5:00–7:00 PM", start: 17 * 60, end: 19 * 60,
+        detail: "Post-equity-close drift — positioning for Asia, watch funding and weekend gap risk." }
+    ];
+    var cur = null;
+    wins.forEach(function (w) {
+      var m = mins < 3 * 60 ? mins + 1440 : mins;
+      if (m >= w.start && m < w.end && !cur) cur = w;
+    });
+    if (!cur) cur = wins[0];
+    var order = ["LONDON SESSION", "NEW YORK SESSION", "NY CLOSE / EVENING", "ASIA SESSION"];
+    var next = wins.filter(function (w) {
+      return w.phase === order[(order.indexOf(cur.phase) + 1) % order.length];
+    })[0];
+    return { phase: cur.phase, window: cur.window, detail: cur.detail,
+      next: next ? { phase: next.phase, window: next.window } : null,
+      windows: wins.map(function (w) {
+        return { phase: w.phase, window: w.window, active: w.phase === cur.phase };
+      }),
+      note: "BTC trades 24/7 — no open, no close, no ORB. Sessions are liquidity windows, not gates." };
+  }
+  function buildBtcEnv(btc, ctx, fng, seed, liveEnv, now) {
+    var p = seed.payload, bs = p.btcSeed || null;
+    var seedAgeH = bs && bs.asOf ? (now - bs.asOf) / 3600000 : null;
+    var seedStale = seedAgeH === null || seedAgeH > 6;
+    var reads = [];
+    function add(r) {
+      r.vote = r.vote || voteOf(r.score, r.weight);
+      r.effect = r.effect || ("Votes " + (r.score >= 0 ? "+" : "") + r.score + "/" +
+        r.weight + " into the BTC environment composite; hostile composite (≤-35) " +
+        "caps counter-environment longs at Grade B and halves $ risk (same gates as ES/NQ).");
+      reads.push(r);
+    }
+    var px = btc.price;
+    add({ id: "btc-regime", group: "BTC trend & structure", title: "BTC regime (EMA/structure/VWAP engine)",
+      reading: btc.regime + " (" + btc.regimeScore + ") · " + btc.structure + " · " + btc.vwapSide,
+      meaning: btc.regimeScore >= 45 ? "Trend up — longs have the wind, shorts are countertrend scalps only."
+        : btc.regimeScore <= -45 ? "Trend down — shorts have the wind, longs are countertrend bounce scalps only."
+        : "No dominant trend — level-to-level scalps, smaller $ risk.",
+      action: "Trade with the regime; countertrend only via the bounce/dip layer at reduced $ risk.",
+      weight: 20, score: Math.round(clamp1(btc.regimeScore / 100) * 20),
+      source: "live Hyperliquid BTC perp candles, in-page engine", stale: false });
+    var z = btc.vwapBands && btc.vwapBands.z;
+    add({ id: "btc-vwap", group: "BTC trend & structure", title: "VWAP position / stretch",
+      reading: "VWAP " + (btc.vwap != null ? Math.round(btc.vwap) : "—") + " · " +
+        (z != null ? (z >= 0 ? "+" : "") + z + "σ" : "z —"),
+      meaning: z != null && Math.abs(z) >= 2 ? "Stretched ≥2σ from VWAP — chasing is penalized by the gate (grade cap + halved $ risk); pullback entries only."
+        : z != null && z > 0 ? "Above VWAP — intraday buyers in control, dips toward VWAP are the long location."
+        : "Below VWAP — intraday sellers in control, rallies toward VWAP are the short location.",
+      action: "Use VWAP as the pullback level, not a chase trigger.",
+      weight: 10, score: z == null ? 0 : Math.round(clamp1(z / 2) * 10),
+      source: "live BTC candles (ET-day VWAP)", stale: false });
+    var funding = ctx && isFinite(+ctx.funding) ? +ctx.funding : null;
+    var fPct = funding === null ? null : funding * 100;
+    add({ id: "btc-funding", group: "Derivatives positioning", title: "Perp funding (Hyperliquid, hourly)",
+      reading: fPct === null ? "funding unavailable" : (fPct >= 0 ? "+" : "") + fPct.toFixed(4) + "%/h" +
+        (Math.abs(fPct) >= 0.01 ? " — crowded" : " — near neutral"),
+      meaning: fPct === null ? "No funding read — vote neutral, nothing estimated."
+        : fPct >= 0.01 ? "Longs paying up — crowded long, squeeze-down fuel; contrarian bearish vote."
+        : fPct <= -0.01 ? "Shorts paying up — crowded short, squeeze-up fuel; contrarian bullish vote."
+        : "Funding near zero — positioning not stretched either way.",
+      action: "Crowded side gets smaller $ risk; funding flips are a warning, not a trigger.",
+      weight: 10, score: fPct === null ? 0 : Math.round(clamp1(-fPct / 0.01) * 10),
+      source: "Hyperliquid metaAndAssetCtxs (live)", stale: false });
+    var oi = ctx && isFinite(+ctx.openInterest) ? +ctx.openInterest : null;
+    var oiScore = 0, oiReading = "OI baseline initializing — vote neutral until snapshots accumulate";
+    if (oi !== null && state.prevOi && state.prevOiPx) {
+      var dOi = (oi - state.prevOi) / state.prevOi * 100;
+      var dPx = (px - state.prevOiPx) / state.prevOiPx * 100;
+      oiReading = "OI " + Math.round(oi).toLocaleString("en-US") + " BTC (" +
+        (dOi >= 0 ? "+" : "") + dOi.toFixed(2) + "% since last snapshot) · price " +
+        (dPx >= 0 ? "+" : "") + dPx.toFixed(2) + "%";
+      oiScore = Math.abs(dOi) < 0.05 ? 0
+        : Math.round(clamp1((dPx >= 0 ? 1 : -1) * (dOi > 0 ? 1 : 0.4) * Math.min(1, Math.abs(dOi) / 0.5)) * 5);
+    }
+    if (oi !== null) { state.prevOi = oi; state.prevOiPx = px; }
+    add({ id: "btc-oi", group: "Derivatives positioning", title: "Open interest vs price",
+      reading: oiReading,
+      meaning: "Rising OI with price = fresh money behind the move; rising OI against price = fresh counter-positioning (squeeze fuel).",
+      action: "Confirmation vote only — never a standalone trigger.",
+      weight: 5, score: oiScore, source: "Hyperliquid metaAndAssetCtxs (live)", stale: false });
+    var prem = ctx && isFinite(+ctx.premium) ? +ctx.premium * 100 : null;
+    add({ id: "btc-premium", group: "Derivatives positioning", title: "Perp premium vs oracle",
+      reading: prem === null ? "premium unavailable" : (prem >= 0 ? "+" : "") + prem.toFixed(3) + "%",
+      meaning: prem === null ? "No premium read — vote neutral."
+        : prem > 0.03 ? "Perp bid over oracle — aggressive long demand."
+        : prem < -0.03 ? "Perp offered under oracle — aggressive short demand / spot-led selling."
+        : "Perp in line with oracle — no positioning extreme.",
+      action: "Extreme premium = crowded side, trim $ risk chasing that direction.",
+      weight: 5, score: prem === null ? 0 : Math.round(clamp1(prem / 0.05) * 5),
+      source: "Hyperliquid metaAndAssetCtxs (live)", stale: false });
+    var alts = (state.btcAlts || []).filter(function (a) { return a.changePct != null; });
+    var altAvg = alts.length ? alts.reduce(function (s, a) { return s + a.changePct; }, 0) / alts.length : null;
+    add({ id: "btc-alts", group: "Correlated assets & macro", title: "ETH / SOL breadth (crypto beta)",
+      reading: alts.length ? alts.map(function (a) {
+          return a.symbol + " " + (a.changePct >= 0 ? "+" : "") + a.changePct.toFixed(2) + "% vs prior day";
+        }).join(" · ") : "ETH/SOL unavailable",
+      meaning: altAvg === null ? "No alt read — vote neutral."
+        : altAvg >= 1 ? "Alts bid with BTC — broad crypto risk-on, long scalps have sponsorship."
+        : altAvg <= -1 ? "Alts offered with BTC — broad crypto risk-off, rallies lack sponsorship."
+        : "Alts mixed — BTC move is idiosyncratic, demand a cleaner level.",
+      action: "BTC longs into red alts need Grade A structure; same in reverse for shorts.",
+      weight: 10, score: altAvg === null ? 0 : Math.round(clamp1(altAvg / 3) * 10),
+      source: "Hyperliquid ETH/SOL perp vs prior-day price (live)", stale: false });
+    var tape = (p.cross && p.cross.tape) || {};
+    var spyQ = (tape.quotes || []).filter(function (q) { return q.symbol === "SPY" || q.symbol === "QQQ"; });
+    var tapeAgeH = tape.fetchedAt ? (now - tape.fetchedAt) / 3600000 : null;
+    var riskAvg = spyQ.length ? spyQ.reduce(function (s, q) { return s + (q.changePct || 0); }, 0) / spyQ.length : null;
+    var riskStale = riskAvg === null || tapeAgeH === null || tapeAgeH > 12;
+    add({ id: "btc-risk", group: "Correlated assets & macro", title: "Equity risk tape (SPY/QQQ)",
+      reading: spyQ.length ? spyQ.map(function (q) {
+          return q.symbol + " " + (q.changePct >= 0 ? "+" : "") + (+q.changePct).toFixed(2) + "%";
+        }).join(" · ") + (tapeAgeH !== null ? " · tape " + tapeAgeH.toFixed(1) + "h old" : "")
+        : "SPY/QQQ tape unavailable in seed",
+      meaning: riskStale ? "Tape stale/unavailable — vote neutral, delayed data never votes."
+        : riskAvg >= 0.3 ? "Equities bid — BTC long scalps have macro sponsorship (BTC–SPY correlation is real in risk-off tapes)."
+        : riskAvg <= -0.3 ? "Equities offered — BTC longs fight the tape; shorts aligned."
+        : "Equities flat — BTC trades on its own flow.",
+      action: "Outside equity hours this is last-session context only, labeled by age.",
+      weight: 10, score: riskStale ? 0 : Math.round(clamp1(riskAvg / 1) * 10),
+      source: "Finnhub real-time tape via server seed", stale: riskStale });
+    var macro = (bs && bs.macro) || [];
+    function mOf(k) { var m = macro.filter(function (x) { return x.key === k; })[0]; return m ? m.move1d : null; }
+    var dxy = mOf("DXY"), gld = mOf("GLD"), uso = mOf("USO"), vix = mOf("VIX");
+    var macroScore = 0, macroParts = [];
+    [["DXY", dxy, -1, 0.3], ["Gold", gld, 1, 0.8], ["Oil", uso, -0.5, 1.5], ["VIX", vix, -1, 4]]
+      .forEach(function (t) {
+        if (t[1] === null || t[1] === undefined) return;
+        macroParts.push(t[0] + " " + (t[1] >= 0 ? "+" : "") + (+t[1]).toFixed(2) + "%");
+        macroScore += clamp1(t[1] / t[3]) * t[2];
+      });
+    add({ id: "btc-macro", group: "Correlated assets & macro", title: "Dollar / gold / oil / VIX (companion macro)",
+      reading: macroParts.length ? macroParts.join(" · ") +
+          (seedAgeH !== null ? " · seed " + seedAgeH.toFixed(1) + "h old" : "")
+        : "companion macro unavailable in seed",
+      meaning: seedStale ? "Companion seed stale (>6h) — vote neutral until the next seed refresh."
+        : macroScore >= 1 ? "Macro tailwind: dollar soft / gold bid / vol calm supports BTC longs."
+        : macroScore <= -1 ? "Macro headwind: dollar bid / vol up is the classic BTC long headwind stack."
+        : "Macro cross-currents cancel — chart gates decide.",
+      action: "Headwind stack caps counter-macro size via the composite gate.",
+      weight: 10, score: seedStale || !macroParts.length ? 0 : Math.round(clamp1(macroScore / 2) * 10),
+      source: "BTC Companion macro correlations (server seed)", stale: seedStale });
+    var fgVal = fng && fng.data && fng.data[0] ? +fng.data[0].value : null;
+    var fgLabel = fng && fng.data && fng.data[0] ? fng.data[0].value_classification : null;
+    add({ id: "btc-fng", group: "Sentiment & companion stack", title: "Crypto Fear & Greed",
+      reading: fgVal === null || !isFinite(fgVal) ? "Fear & Greed unavailable"
+        : fgVal + " — " + fgLabel + " (daily index)",
+      meaning: fgVal === null || !isFinite(fgVal) ? "No sentiment read — vote neutral."
+        : fgVal <= 20 ? "Extreme fear — hostile environment for trend longs, but historically bounce fuel at demand; vote reads bearish, bounce layer reads opportunity."
+        : fgVal >= 80 ? "Extreme greed — euphoric tape, long chasing is late; dip layer arms on weakness."
+        : "Sentiment mid-range — no contrarian extreme.",
+      action: "Sentiment never triggers alone; it sizes conviction at levels.",
+      weight: 10, score: fgVal === null || !isFinite(fgVal) ? 0 : Math.round(clamp1((fgVal - 50) / 50) * 10),
+      source: "alternative.me Fear & Greed (live fetch, daily index)", stale: false });
+    var nc = (bs && bs.newsCounts) || null;
+    var newsScore = 0;
+    if (nc && !seedStale) {
+      var tot = Math.max(1, (nc.positive || 0) + (nc.negative || 0) + (nc.neutral || 0));
+      newsScore = Math.round(clamp1(((nc.positive || 0) - (nc.negative || 0)) / tot * 3) * 5);
+    }
+    add({ id: "btc-news", group: "Sentiment & companion stack", title: "BTC news sentiment (companion feed)",
+      reading: nc ? (nc.positive || 0) + " positive / " + (nc.negative || 0) + " negative / " +
+          (nc.neutral || 0) + " neutral · " + (nc.impact3 || 0) + " high-impact" +
+          (seedAgeH !== null ? " · seed " + seedAgeH.toFixed(1) + "h old" : "")
+        : "news counts unavailable in seed",
+      meaning: seedStale ? "News seed stale (>6h) — vote neutral; headlines below are age-labeled."
+        : newsScore > 0 ? "Headline flow net positive — dip-buying sponsorship."
+        : newsScore < 0 ? "Headline flow net negative — rallies meet supply until flow turns."
+        : "Headline flow balanced — no news edge either way.",
+      action: "High-impact negative cluster + breakdown = stand down longs until structure reclaims.",
+      weight: 5, score: newsScore, source: "BTC Companion RSS sentiment (server seed)", stale: seedStale });
+    var tech = (bs && bs.technicals) || null;
+    var mrScore = 0, mrReading = "technicals unavailable in seed";
+    if (tech) {
+      mrReading = "RSI14 " + (tech.rsi14 != null ? Math.round(tech.rsi14) : "—") +
+        " · z20 " + (tech.z20 != null ? (+tech.z20).toFixed(2) : "—") +
+        " · vs 20d VWAP " + (tech.vwapDistancePct != null ? (+tech.vwapDistancePct).toFixed(1) + "%" : "—") +
+        (seedAgeH !== null ? " · seed " + seedAgeH.toFixed(1) + "h old" : "");
+      if (!seedStale) {
+        var rsiPart = tech.rsi14 == null ? 0 : clamp1((50 - tech.rsi14) / 25);
+        var zPart = tech.z20 == null ? 0 : clamp1(-tech.z20 / 1.5);
+        mrScore = Math.round(clamp1((rsiPart + zPart) / 2) * 10);
+      }
+    }
+    add({ id: "btc-meanrev", group: "Sentiment & companion stack", title: "Mean-reversion stack (RSI / z-score / VWAP stretch)",
+      reading: mrReading,
+      meaning: seedStale ? "Technicals seed stale (>6h) — vote neutral."
+        : mrScore >= 4 ? "Oversold/stretched down — contrarian bounce fuel at demand; this vote fights the trend on purpose, size it small."
+        : mrScore <= -4 ? "Overbought/stretched up — contrarian dip fuel at supply; chasing longs is late."
+        : "No stretch extreme — mean-reversion layer quiet.",
+      action: "Stretch + level + trigger = countertrend scalp; stretch alone = nothing.",
+      weight: 10, score: mrScore, source: "BTC Companion technicals (server seed)", stale: seedStale });
+    var fib = (bs && bs.bounceFib) || null;
+    var fibScore = 0, fibReading = "no active bounce Fib in seed";
+    if (fib && fib.active) {
+      var above = px !== null && fib.confirmationLine != null && px >= fib.confirmationLine;
+      fibReading = "drop $" + Math.round(fib.low) + "–$" + Math.round(fib.high) +
+        " · 0.618 confirmation $" + Math.round(fib.confirmationLine) +
+        " · status " + fib.status + (above ? " · price above confirmation" : " · price below confirmation");
+      fibScore = seedStale ? 0 : above ? 5 : fib.status === "confirmed" ? 3 : -2;
+    }
+    add({ id: "btc-fib", group: "Sentiment & companion stack", title: "Bounce Fib 0.618 confirmation (Fresh template)",
+      reading: fibReading,
+      meaning: !fib || !fib.active ? "No drop template active — vote neutral."
+        : seedStale ? "Fib seed stale (>6h) — vote neutral; levels below age-labeled."
+        : fibScore > 0 ? "Two full-body candles above 0.618 = bounce confirmed on Fresh's template — long scalps get permission toward pre-drop high."
+        : "Below 0.618 — bounce unconfirmed; longs are anticipation, not confirmation.",
+      action: "Confirmation line is the line in the sand; double rejection there voids the bounce read.",
+      weight: 5, score: fibScore, source: "BTC Companion bounce Fib (server seed)", stale: seedStale });
+    var kal = ((bs && bs.kalshi) || []).filter(function (k) {
+      return k.series === "KXBTC15M" && Date.parse(k.closeTime) > now;
+    })[0] || null;
+    add({ id: "btc-kalshi", group: "Sentiment & companion stack", title: "Kalshi hourly/15m lens",
+      reading: kal ? kal.title + " strike $" + Math.round(kal.strike) + " · market " +
+          Math.round(kal.mid * 100) + "¢ YES · model " + Math.round(kal.modelP * 100) +
+          "% · " + kal.tier : "no live Kalshi BTC contract in seed (expired or unavailable)",
+      meaning: !kal ? "Kalshi lens expired/unavailable — vote neutral, nothing substituted."
+        : kal.mid >= 0.55 ? "Prediction market leaning up near-term — mild sponsorship for long scalps."
+        : kal.mid <= 0.45 ? "Prediction market leaning down near-term — mild headwind for longs."
+        : "Prediction market coin-flip — no lens edge.",
+      action: "Lens only — never a trigger, never a trade instruction.",
+      weight: 5, score: kal ? Math.round(clamp1((kal.mid - 0.5) * 4) * 5) : 0,
+      source: "BTC Companion Kalshi scan (server seed)", stale: !kal });
+    var totalW = reads.reduce(function (s, r) { return s + r.weight; }, 0);
+    var score = totalW ? Math.round(reads.reduce(function (s, r) { return s + r.score; }, 0) / totalW * 100) : 0;
+    var cal = (liveEnv && liveEnv.calendar) || { state: "clear", stateNote: "", next: null, upcoming: [] };
+    var stateLabel = cal.state === "blackout" ? "SIT ON HANDS"
+      : score >= 35 ? "RISK-ON — BTC BID" : score >= 15 ? "LEAN BULLISH"
+      : score <= -35 ? "RISK-OFF — BTC OFFERED" : score <= -15 ? "LEAN BEARISH" : "MIXED — BTC CHOP";
+    var gateEffects = [];
+    if (cal.state === "blackout") gateEffects.push("Macro calendar blackout forces WAIT + $0 risk, BTC included.");
+    if (cal.state === "caution") gateEffects.push("Calendar caution caps grade at B and halves $ risk.");
+    if (score <= -35) gateEffects.push("Hostile composite caps longs at Grade B, halves $ risk.");
+    if (score >= 35) gateEffects.push("Supportive composite caps shorts at Grade B, halves $ risk.");
+    return { score: score, state: stateLabel, reads: reads, calendar: cal,
+      gateEffects: gateEffects, seedAgeH: seedAgeH === null ? null : Math.round(seedAgeH * 10) / 10,
+      summary: "BTC environment " + (score >= 0 ? "+" : "") + score + " (" + stateLabel + ") — " +
+        reads.filter(function (r) { return r.score !== 0; }).length + " of " + reads.length +
+        " votes directional. Same composite gates as ES/NQ: hostile environment caps grade and halves $ risk." };
+  }
+  function btcSizing(btc, risk, now) {
+    var px = btc.price, goal = (risk.settings && risk.settings.goal) || 500;
+    var cap = (risk.settings && risk.settings.perTradeCap) || 100;
+    var dir = btc.signal.indexOf("LONG") >= 0 ? 1 : btc.signal.indexOf("SHORT") >= 0 ? -1 : 0;
+    var scalpOk = btc.signal === "LONG SCALP OK" || btc.signal === "SHORT SCALP OK";
+    var trendState = btc.signal === "TREND LONG" || btc.signal === "TREND SHORT";
+    var plannedRisk = scalpOk || trendState
+      ? (btc.grade === "A" ? cap : btc.grade === "B" ? Math.round(cap * 0.75) : Math.round(cap * 0.5))
+      : 0;
+    var riskNow = scalpOk ? plannedRisk : 0;
+    var invDist = px !== null && btc.invalidation !== null ? Math.abs(px - btc.invalidation) : 200;
+    var tgtDist = px !== null && btc.target !== null ? Math.abs(btc.target - px) : 200;
+    function row(r) {
+      var qty = invDist > 0 ? r / invDist : 0;
+      return { riskDollars: r, qtyBtc: Math.round(qty * 10000) / 10000,
+        notional: Math.round(qty * (px || 0)),
+        moveToGoal: qty > 0 ? Math.round(goal / qty) : null,
+        moveToGoalPct: qty > 0 && px ? Math.round(goal / qty / px * 10000) / 100 : null,
+        targetPays: Math.round(qty * tgtDist) };
+    }
+    var main = row(plannedRisk || Math.round(cap / 2));
+    return { dailyGoal: goal, perTradeCap: cap, dir: dir,
+      riskNow: riskNow, plannedRisk: plannedRisk,
+      qtyBtc: main.qtyBtc, notional: main.notional,
+      invDist: Math.round(invDist), tgtDist: Math.round(tgtDist),
+      invDistPct: px ? Math.round(invDist / px * 10000) / 100 : null,
+      tgtDistPct: px ? Math.round(tgtDist / px * 10000) / 100 : null,
+      moveToGoal: main.moveToGoal, moveToGoalPct: main.moveToGoalPct,
+      targetPays: main.targetPays,
+      rows: [25, 50, 75, 100].map(row),
+      entryZones: (btc.sizing && btc.sizing.entryZones) || [],
+      assumption: "Dollar sizing: $ risk to invalidation ÷ $ distance = BTC quantity; notional = qty × price. " +
+        "$1 move = $1 per BTC held (spot/perp, no leverage assumed, fees/funding excluded). " +
+        "Grade bands: A $" + cap + " / B $" + Math.round(cap * 0.75) + " / C $" + Math.round(cap * 0.5) +
+        " max risk toward the $" + goal + " goal. Analysis only — no orders placed.",
+      waitGuidance: scalpOk
+        ? "GO window open (Grade " + (btc.grade || "C") + ") — risk $" + riskNow + " to invalidation " +
+          (btc.invalidation !== null ? "$" + Math.round(btc.invalidation) : "—") + " (" + main.qtyBtc +
+          " BTC, ~$" + main.notional.toLocaleString("en-US") + " notional); target pays ~$" + main.targetPays + "."
+        : trendState
+          ? "WAIT for the pullback trigger — planned $" + plannedRisk + " risk only on confirmation at a level; $0 until then. Chasing mid-range risks the goal for a worse entry."
+          : "WAIT — " + btc.signal.toLowerCase() + " environment. $0 risk; the $" + goal +
+            " goal comes from 1–3 good trades, and this is not one yet." };
+  }
+  function computeBtc(seed, btcC, ctxs, tradesRaw, fng, liveEnv, risk, now) {
+    var E = root.MVEngine, X = root.MVExtras;
+    if (!btcC || !btcC.length) return null;
+    var sess = Object.assign({}, E.sessionInfo(now), { cmeOpen: true,
+      phase: cryptoClock(now).phase + " (BTC 24/7)" });
+    var prev = state.prevBtc || {};
+    var btc = E.computeInstrument({ symbol: "BTC", coin: "BTC", candles: btcC,
+      fut: { price: null, changePct: null, at: null, prevClose: null, daily: [] },
+      sess: sess, now: now, risk: risk,
+      prevRegime: prev.regime || null, prevRegimeChangedAt: prev.regimeChangedAt || null,
+      trades: tradesRaw ? tradesRaw.map(function (t) {
+        return { side: t.side, px: +t.px, sz: +t.sz, time: t.time };
+      }).filter(function (t) { return isFinite(t.px) && isFinite(t.sz); }) : null });
+    /* NO ORB for BTC (24/7): strip ORB trigger/target/reasons from the read. */
+    var trig = (btc.reasons || []).filter(function (r) { return r.indexOf("Trigger:") === 0; })[0] || "";
+    var orbOnlyTrigger = trig.indexOf("ORB confirmed") >= 0 &&
+      trig.indexOf("FVG") < 0 && trig.indexOf("BOS") < 0 && trig.indexOf("sweep") < 0;
+    if (orbOnlyTrigger && (btc.signal === "LONG SCALP OK" || btc.signal === "SHORT SCALP OK")) {
+      btc.signal = btc.signal.indexOf("LONG") >= 0 ? "TREND LONG" : "TREND SHORT";
+      btc.grade = "B";
+      btc.archetype = "Trend regime — scalp pullbacks only (ORB excluded for BTC)";
+    }
+    if ((btc.archetype || "").indexOf("ORB") >= 0)
+      btc.archetype = btc.archetype.replace(/ORB confirmed continuation \(two healthy candles\)/,
+        "Trend continuation");
+    if ((btc.targetNote || "").indexOf("ORB") >= 0 && btc.price !== null) {
+      var d0 = btc.signal.indexOf("LONG") >= 0 ? 1 : -1;
+      btc.target = Math.round(btc.price + d0 * 200);
+      btc.targetNote = "standard $200 scalp target (BTC dollar-scaled, uncalibrated)";
+    }
+    btc.reasons = (btc.reasons || []).filter(function (r) { return r.indexOf("ORB:") !== 0; });
+    btc.killConditions = (btc.killConditions || []).filter(function (k) { return k.indexOf("ORB") < 0; });
+    btc.orb = null;
+    btc.dec = 0;
+    btc.proxyCoin = "BTC";
+    btc.priceSource = "Hyperliquid BTC perp (live, in-page engine) — real BTC, 24/7";
+    var ctx = null;
+    if (ctxs && ctxs[0] && ctxs[1]) {
+      var names = ctxs[0].universe.map(function (u) { return u.name; });
+      ["BTC", "ETH", "SOL"].forEach(function (s) {
+        var ix = names.indexOf(s);
+        if (ix >= 0 && s === "BTC") ctx = ctxs[1][ix];
+      });
+      state.btcAlts = ["ETH", "SOL"].map(function (s) {
+        var ix = names.indexOf(s), c = ix >= 0 ? ctxs[1][ix] : null;
+        var prevDay = c && isFinite(+c.prevDayPx) ? +c.prevDayPx : null;
+        var mark = c && isFinite(+c.markPx) ? +c.markPx : null;
+        return { symbol: s, price: mark,
+          changePct: mark !== null && prevDay ? (mark - prevDay) / prevDay * 100 : null };
+      });
+    }
+    var prevDayPx = ctx && isFinite(+ctx.prevDayPx) ? +ctx.prevDayPx : null;
+    btc.dayChangePct = btc.price !== null && prevDayPx
+      ? Math.round((btc.price - prevDayPx) / prevDayPx * 10000) / 100 : null;
+    btc.prevDayPx = prevDayPx;
+    btc.ctx = ctx ? { fundingPct: isFinite(+ctx.funding) ? +ctx.funding * 100 : null,
+      openInterest: isFinite(+ctx.openInterest) ? +ctx.openInterest : null,
+      premiumPct: isFinite(+ctx.premium) ? +ctx.premium * 100 : null,
+      markPx: isFinite(+ctx.markPx) ? +ctx.markPx : null,
+      oraclePx: isFinite(+ctx.oraclePx) ? +ctx.oraclePx : null,
+      dayNtlVlm: isFinite(+ctx.dayNtlVlm) ? +ctx.dayNtlVlm : null } : null;
+    var dayStart = E.etWallToMs(E.etParts(now).y, E.etParts(now).m, E.etParts(now).d, 0, 0);
+    var dayC = btcC.filter(function (c) { return c.t >= dayStart; });
+    if (dayC.length < 30) dayC = btcC.slice(-720);
+    var c1 = dayC.slice(-90);
+    btc.candles1m = c1.map(function (c) { return [c.t, c.o, c.h, c.l, c.c]; });
+    btc.candles5m = X.agg5(dayC).slice(-72)
+      .map(function (c) { return [c.t, round2(c.o), round2(c.h), round2(c.l), round2(c.c)]; });
+    var closes = c1.map(function (c) { return c.c; });
+    btc.emaSeries9 = emaSeries(closes, 9); btc.emaSeries21 = emaSeries(closes, 21);
+    btc.bounce = prev.bounce;
+    try { X.recomputeBounce(btc, dayC, now); } catch (e) { /* zones/bounce stand down */ }
+    if (btc.zones) btc.zones.note = "Supply/demand from live BTC perp candles (base + departure) — uncalibrated proposal, grade forward.";
+    var env = buildBtcEnv(btc, ctx, fng, seed, liveEnv, now);
+    E.applyEnvironment(btc, env, true);
+    btc.sizing = btcSizing(btc, risk, now);
+    /* companion backtested levels into the levels list (display; seed-labeled) */
+    var bs = seed.payload.btcSeed || null;
+    if (bs && bs.levels && btc.price !== null) {
+      bs.levels.slice(0, 8).forEach(function (l) {
+        btc.levels.push({ name: l.label, price: Math.round(l.price),
+          dist: Math.round(l.price - btc.price),
+          source: "BTC Companion backtested level · " + l.touches + " touches · reversal " +
+            (l.reversalRate !== null && l.reversalRate !== undefined
+              ? Math.round(l.reversalRate * 100) + "%" : "—") });
+      });
+      btc.levels.sort(function (a, b) { return Math.abs(a.dist) - Math.abs(b.dist); });
+    }
+    if (prevDayPx !== null && btc.price !== null) {
+      btc.levels.push({ name: "Prior day price (HL)", price: Math.round(prevDayPx),
+        dist: Math.round(prevDayPx - btc.price), source: "Hyperliquid prevDayPx (live)" });
+      btc.levels.sort(function (a, b) { return Math.abs(a.dist) - Math.abs(b.dist); });
+    }
+    state.prevBtc = btc;
+    return { instrument: btc, environment: env, clock: cryptoClock(now), asOf: now };
+  }
+
   function round2(n) { return Math.round(n * 100) / 100; }
   function roundDec(n, d) { var m = Math.pow(10, d); return Math.round(n * m) / m; }
   function emaSeries(vals, n) {
@@ -3615,7 +4033,6 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
   root.MVLive = { computeLive: computeLive, state: state };
   if (typeof module !== "undefined" && module.exports) module.exports = root.MVLive;
 })(typeof window !== "undefined" ? window : globalThis);
-
 </script>
 <!--MV-ENGINE-END-->
 <script>
@@ -3630,12 +4047,12 @@ const stateStyle=s=>STATE[s]||STATE['WAIT'];
 const VOTE={bullish:['#052e16','#4ade80','▲ BULLISH ENV'],bearish:['#2e0a0a','#f87171','▼ BEARISH ENV'],
 neutral:['#1c1917','#a8a29e','● NEUTRAL'],sit:['#2a1e05','#fbbf24','✋ SIT ON HANDS']};
 let D=null,prevState={},prevBounce={},briefOpen=false,mode=localStorage.getItem('mv-mode')||'index',selMag=localStorage.getItem('mv-mag')||'NVDA';
-const decOf=i=>i.dec??(i.symbol==='ES'?1:0);alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m'},sizeSel={};
+const decOf=i=>i.dec??(i.symbol==='ES'?1:0);alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m',BTC:'5m'},sizeSel={};
 let livePx={};
 let SEED=null,LIVE=null;
 function applyLive(){if(!SEED)return;D=JSON.parse(JSON.stringify(SEED));const p=D.payload;
 if(LIVE){p.instruments=LIVE.instruments;p.environment=LIVE.environment;p.session=LIVE.session;
-p.sessionClock=LIVE.sessionClock;if(LIVE.mag7)p.mag7=LIVE.mag7;p.cross.agreement=LIVE.agreement;
+p.sessionClock=LIVE.sessionClock;if(LIVE.mag7)p.mag7=LIVE.mag7;p.btc=LIVE.btc||null;p.cross.agreement=LIVE.agreement;
 p.liveEngine={asOf:LIVE.asOf,ok:true};
 if(p.dayBrief&&p.dayBrief.plans)for(const pl of p.dayBrief.plans){const i=LIVE.instruments.find(x=>x.symbol===pl.symbol);
 if(i){pl.signal=i.signal;pl.grade=i.grade;pl.regime=i.regime;pl.regimeScore=i.regimeScore;pl.price=i.price;pl.vwap=i.vwap;pl.target=i.target;pl.invalidation=i.invalidation;pl.bounce=i.bounce?{state:i.bounce.state,label:i.bounce.label,detail:i.bounce.detail}:pl.bounce;}}}
@@ -3649,7 +4066,11 @@ async function tick(){try{const r=await fetch('https://api.hyperliquid.xyz/info'
 for(const[sym,coin]of[['ES','xyz:SP500'],['NQ','xyz:XYZ100']]){const v=parseFloat(m[coin]);if(!v)continue;
 const e=document.getElementById('live-'+sym);if(e){const old=livePx[sym];e.textContent=fmt(v,sym==='ES'?1:0);
 if(old&&v!==old){e.classList.remove('tickup','tickdn');void e.offsetWidth;e.classList.add(v>old?'tickup':'tickdn');}}
-livePx[sym]=v;}}catch(e){}}
+livePx[sym]=v;}
+try{const r2=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'allMids'})});const m2=await r2.json();const v=parseFloat(m2.BTC);
+if(v){const e=document.getElementById('live-BTC');if(e){const old=livePx.BTC;e.textContent='$'+fmt(v,0);
+if(old&&v!==old){e.classList.remove('tickup','tickdn');void e.offsetWidth;e.classList.add(v>old?'tickup':'tickdn');}}livePx.BTC=v;}}catch(e){}
+}catch(e){}}
 async function load(){try{const r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});SEED=await r.json();applyLive();liveTick();}
 catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';}}
 function beep(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator(),g=ctx.createGain();
@@ -3769,15 +4190,15 @@ return `<div class="card"><h2 class="ph">Daily goal &amp; stops — goal $${goal
 <div class="row" style="align-items:baseline"><span class="mono" style="font-size:30px;font-weight:900;color:${realized>=goal?'#4ade80':realized<0?'#f87171':'#e6edf3'}">$${fmt(realized,0)}</span>
 <span class="mut">of $${goal} · $${fmt(rem,0)} to go · ${(pnl.trades||0)+local.length} trades logged</span></div>
 <div class="progress" style="margin:8px 0"><i style="width:${pct}%;${realized>=goal?'background:#22c55e':''}"></i></div>
-<p class="small mut">Sizing 1–20 micros (up to 2 minis); more size when safer, less when skeptical. Per-trade cap $${s.perTradeCap} · cooldown ${s.cooldownMins}m · giveback at $${s.givebackAt}. Trade log below is stored in this browser only (GitHub version) — it does not change the engine.</p>
+<p class="small mut">${mode==='btc'?'BTC sizing in dollar risk (grade bands $100/$75/$50 max risk); more $ when safer, less when skeptical.':'Sizing 1–20 micros (up to 2 minis); more size when safer, less when skeptical.'} Per-trade cap $${s.perTradeCap} · cooldown ${s.cooldownMins}m · giveback at $${s.givebackAt}. Trade log below is stored in this browser only (GitHub version) — it does not change the engine.</p>
 <div class="row"><label class="small mut">Log realized trade $ <input id="t-amt" type="number" step="any" style="width:100px" class="mono"></label>
-<label class="small mut">Instrument <select id="t-inst"><option>ES</option><option>NQ</option><option>Other</option></select></label>
-<label class="small mut">Size (micros) <input id="t-size" type="number" style="width:70px" class="mono"></label>
+<label class="small mut">Instrument <select id="t-inst"><option>ES</option><option>NQ</option><option>BTC</option><option>Other</option></select></label>
+<label class="small mut">Size ${mode==='btc'?'($ risk)':'(micros)'} <input id="t-size" type="number" style="width:70px" class="mono"></label>
 <label class="small mut">Direction <select id="t-dir"><option>Long</option><option>Short</option></select></label>
 <button class="cy" onclick="logTrade()">Log trade</button></div>
 ${local.map((t,ix)=>`<div class="row spread small" style="border-top:1px solid var(--border);padding:5px 0">
 <span><span class="mono mut">${esc(t.time)}</span> <b>${esc(t.inst)}</b> <span class="mono" style="font-weight:700;color:${t.amt>=0?'#4ade80':'#f87171'}">${t.amt>=0?'+':''}$${fmt(t.amt,0)}</span>
-<span class="mono mut">${t.size||'—'} micros ${esc(t.dir)}</span></span>
+<span class="mono mut">${t.size||'—'} ${t.inst==='BTC'?'$ risk':'micros'} ${esc(t.dir)}</span></span>
 <button onclick="delTrade(${ix})">remove</button></div>`).join('')}
 <details><summary>Risk parameters (adjustable) — goal/hard/soft/cap/cooldown/giveback</summary>
 <p class="small mut">Presets: $500 goal / -$300 hard · $300 / -$150 · $100 / -$50. Engine values above come from the Muse dashboard settings; change them there and they flow into this page on the next seed. Defaults: goal $500, hard -$300, soft -$150, cap $100.</p></details></div>`}
@@ -3830,7 +4251,7 @@ ${o.events.map(ev=>`<div class="small" style="padding:3px 0"><span class="mono m
 <li>Confirmation = two consecutive healthy 1m candles beyond the line (full body, body ≥60%).</li>
 <li>0.5× / 1× range extensions are the targets; played-out ORB is done — don't chase it as an ORB trade.</li></ul></details>
 </div>`}
-function readCards(p){const groups={};for(const r of p.environment.reads)(groups[r.group]=groups[r.group]||[]).push(r);
+function readCards(p,env){const groups={};for(const r of (env||p.environment).reads)(groups[r.group]=groups[r.group]||[]).push(r);
 return Object.entries(groups).map(([g,reads])=>`<div><h2 class="ph" style="margin:2px 0 8px">${esc(g)} — reading → meaning → action → effect on main signal</h2>
 <div class="grid2md">${reads.map(r=>{const[bg,fg,label]=VOTE[r.vote]||VOTE.neutral;
 const chip=r.weight>0?`${label} ${r.score>0?'+':''}${r.score}/${r.weight}`:label+(r.vote==='sit'?'':' · gate');
@@ -3899,7 +4320,7 @@ const y=v=>pad+(hi-v)/(hi-lo)*(H-2*pad),bw=(W-70)/candles.length;
 const line=(v,color,dash,label)=>v==null?'':`<line x1="0" x2="${W-64}" y1="${y(v)}" y2="${y(v)}" stroke="${color}" stroke-dasharray="${dash}" stroke-width="1"/><text x="${W-60}" y="${y(v)+3}" fill="${color}" font-size="10" font-family="monospace">${label} ${fmt(v,dec)}</text>`;
 const emaLine=(arr,color)=>arr&&arr.length?`<polyline fill="none" stroke="${color}" stroke-width="1.2" points="${arr.map((v,ix)=>`${(ix+.5)*bw},${y(v)}`).join(' ')}"/>`:'';
 return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:rgba(0,0,0,.25);border-radius:8px">
-<rect x="0" y="${y(o.high)}" width="${W-64}" height="${Math.max(0,y(o.low)-y(o.high))}" fill="#f59e0b" opacity="0.08"/>
+${o.high!=null?`<rect x="0" y="${y(o.high)}" width="${W-64}" height="${Math.max(0,y(o.low)-y(o.high))}" fill="#f59e0b" opacity="0.08"/>`:''}
 ${[...(i.zones?.demand||[]),...(i.zones?.supply||[])].slice(0,4).map(zz=>`<rect x="0" y="${y(zz.high)}" width="${W-64}" height="${Math.max(2,y(zz.low)-y(zz.high))}" fill="${zz.kind==='demand'?'#22c55e':'#ef4444'}" opacity="0.13"/><text x="4" y="${y(zz.high)+11}" fill="${zz.kind==='demand'?'#4ade80':'#f87171'}" font-size="10" font-family="monospace">${zz.kind.toUpperCase()} ${fmt(zz.low,dec)}–${fmt(zz.high,dec)} ${esc(zz.freshness)}</text>`).join('')}
 ${candles.map((c,ix)=>{const up=c[4]>=c[1],col=up?'#22c55e':'#ef4444',x=ix*bw+bw*.2,w=Math.max(1,bw*.6);
 return `<line x1="${ix*bw+bw/2}" x2="${ix*bw+bw/2}" y1="${y(c[2])}" y2="${y(c[3])}" stroke="${col}"/><rect x="${x}" y="${y(Math.max(c[1],c[4]))}" width="${w}" height="${Math.max(1,Math.abs(y(c[1])-y(c[4])))}" fill="${col}"/>`}).join('')}
@@ -4097,8 +4518,170 @@ ${c.todayEvents?.length?c.todayEvents.map(row).join(''):'<div class="small mut" 
 ${(c.events||[]).map(row).join('')}
 <p class="mut small">${esc(c.note||'')} Source: ${esc(c.source||'')}</p></details></div>`}
 
+const usdPts=s=>String(s??'').replace(/([\d][\d.,]*)\s?pts\b/g,'$$$1').replace(/([\d][\d.,]*)pt\b/g,'$$$1');
+function btcBanner(i,p){const[bg,fg,ring]=stateStyle(i.signal),sz=i.sizing||{},ctx=i.ctx||{};
+const changed=prevState.BTC&&prevState.BTC!==i.signal;
+const px=livePx.BTC||i.price;
+return `<div class="card ${changed?'flash':''}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
+<div class="row spread"><span style="font-size:18px;font-weight:700">BTC <span class="mut small" style="font-weight:500">Bitcoin · Hyperliquid perp — live, 24/7 · no ORB (no open/close)</span></span>
+<span class="mono" id="live-BTC" style="font-size:24px;font-weight:700">$${fmt(px,0)}</span></div>
+<div class="row" style="align-items:baseline"><span class="disp" style="font-size:34px;font-weight:700;color:${fg};line-height:1.1">${esc(i.signal)}</span>
+${i.grade?`<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(i.grade)}</span>`:''}
+<span class="mono ${cls(i.dayChangePct)}" style="font-weight:700">${sgn(i.dayChangePct)}% vs prior day</span>
+${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGED</span>':''}</div>
+<div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
+<ul>${(i.reasons||[]).map(r=>`<li>${esc(usdPts(r))}</li>`).join('')}</ul>
+${usdPts(bounceBlock(i))}
+${usdPts(zonesBlock(i))}
+<div class="grid2md" style="gap:10px;margin-top:10px">
+<div class="inset"><div class="lbl">Invalidation · $ level</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">$${fmt(i.invalidation,0)}</div><div class="mut small">${i.invalidation!=null?'$'+fmt(Math.abs(i.invalidation-px),0)+' away ('+fmt(Math.abs(i.invalidation-px)/px*100,2)+'%)':''}</div></div>
+<div class="inset"><div class="lbl">Target · $ level</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">$${fmt(i.target,0)}</div><div class="mut small">${i.target!=null?'$'+fmt(Math.abs(i.target-px),0)+' away ('+fmt(Math.abs(i.target-px)/px*100,2)+'%)':''}</div>
+<div class="mut small">${esc(usdPts(i.targetNote||''))}</div></div></div>
+<div class="inset" style="margin-top:10px"><div class="lbl">Size · $${sz.dailyGoal||500} goal · dollar risk, not micros</div>
+<div class="mono" style="font-size:20px;font-weight:900;color:${fg}">${sz.riskNow>0?'$'+sz.riskNow+' risk now':'$0 now'} · plan $${sz.plannedRisk??0} risk${sz.qtyBtc?` = ${sz.qtyBtc} BTC (~$${fmt(sz.notional,0)} notional)`:''}</div>
+<div class="mono mut small">$${fmt(sz.invDist,0)} to invalidation (${sz.invDistPct??'—'}%) · $${fmt(sz.tgtDist,0)} to target (${sz.tgtDistPct??'—'}%) · target pays ~$${fmt(sz.targetPays,0)} · $${fmt(sz.moveToGoal,0)} move (${sz.moveToGoalPct??'—'}%) = goal at planned size</div>
+<div>${esc(sz.waitGuidance||'')}</div>
+${(()=>{const z=(sz.entryZones||[]).find(z=>z.favored);return z?`<div class="small" style="margin-top:4px">⭐ Best entry zone: <b>${esc(z.name)} $${fmt(z.price,0)}</b> <span class="mut">(${sgn(z.distPts,0)} $) — trigger: pullback there + confirmation candle/structure trigger; $${sz.plannedRisk} risk only on confirm, $0 until then</span></div>`:''})()}
+<div class="mut small" style="margin-top:4px">${esc(sz.assumption||'')}</div></div>
+<p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(k=>esc(usdPts(k))).join(' · ')}</span></p>
+<div class="inset small" style="font-weight:500">🌐 Environment effect: ${esc(usdPts(i.envEffect||''))}</div>
+<div class="mono mut small" style="margin-top:8px">Hyperliquid BTC perp live $${fmt(i.price,0)} (ticks 5s in your browser) · mark $${fmt(ctx.markPx,0)} · oracle $${fmt(ctx.oraclePx,0)} · funding ${ctx.fundingPct!=null?sgn(ctx.fundingPct,4)+'%\/h':'—'} · OI ${ctx.openInterest!=null?fmt(ctx.openInterest,0)+' BTC':'—'} · premium ${ctx.premiumPct!=null?sgn(ctx.premiumPct,3)+'%':'—'} · prior day $${fmt(i.prevDayPx,0)}</div>
+</div>`}
+function btcEnvCard(p){const e=p.btc.environment,score=e.score;
+const[bg,tone]=/SIT/.test(e.state)?['#2a1e05','#fbbf24']:score>=15?['#052e16','#4ade80']:score<=-15?['#2e0a0a','#f87171']:['#1c1917','#a8a29e'];
+const votes=e.reads.filter(r=>r.weight>0&&r.score!==0).sort((a,b)=>Math.abs(b.score)-Math.abs(a.score));
+return `<div class="card" style="background:${bg};border:2px solid ${tone}">
+<div class="row spread"><h2 class="ph" style="margin:0">BTC environment composite — every vote below rolls up into this, and this gates the BTC signal above</h2>
+<span class="mono mut small">-100 risk-off · 0 mixed · +100 risk-on</span></div>
+<div class="row" style="align-items:baseline"><span class="mono" style="font-size:52px;font-weight:700;color:${tone}">${score>0?'+':''}${score}</span>
+<span class="disp" style="font-size:27px;font-weight:700;color:${tone}">${esc(e.state)}</span></div>
+<div class="gauge"><div class="zero"></div><div class="fill" style="left:${score<0?50+score/2:50}%;width:${Math.abs(score)/2}%;background:${tone}"></div></div>
+<p style="margin:6px 0">${esc(e.summary)}</p>
+<div class="grid2md">
+<div><h2 class="ph">How the votes add up (traceable roll-up)</h2>
+${votes.map(r=>{const w=Math.min(50,Math.abs(r.score)/Math.max(1,r.weight)*50);return `<div class="row" style="flex-wrap:nowrap;gap:8px;margin:3px 0">
+<span class="small" style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.title)}</span>
+<span class="minibar"><span class="fill" style="left:${r.score<0?50-w:50}%;width:${w}%;background:${r.score<0?'#f87171':'#4ade80'}"></span></span>
+<span class="mono small" style="font-weight:700;color:${r.score<0?'#f87171':'#4ade80'}">${r.score}/${r.weight}</span></div>`}).join('')}
+<p class="mut small">Composite is the weighted sum of votes, scaled −100…+100 — same math and gates as the ES/NQ environment. Stale seed votes drop to neutral.</p></div>
+<div><h2 class="ph">Gates in force on the BTC signal</h2>
+${(e.gateEffects||[]).length?`<ul>${e.gateEffects.map(g=>`<li>${esc(g)}</li>`).join('')}</ul>`:'<p class="mut small">No gates in force.</p>'}
+<p class="small mut">Companion seed age: ${e.seedAgeH!=null?e.seedAgeH+'h':'—'} (news/Fib/Kalshi/technicals/macro) · live votes: regime, VWAP, funding/OI/premium, ETH/SOL, Fear &amp; Greed.</p></div></div></div>`}
+function btcClockCard(p){const c=p.btc?.clock;if(!c)return'';
+const tone=/NEW YORK/.test(c.phase)?'#4ade80':/LONDON/.test(c.phase)?'#22d3ee':/ASIA/.test(c.phase)?'#fbbf24':'#e6edf3';
+return `<div class="card" style="border:2px solid ${tone};padding:12px 16px">
+<div class="row spread"><span class="disp" style="font-size:20px;font-weight:700;color:${tone}">🕐 ${esc(c.phase)} <span class="mono mut" style="font-size:13px">${esc(c.window)} ET</span></span>
+<span class="mono mut small">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET${c.next?` · next: ${esc(c.next.phase)} ${esc(c.next.window)}`:''}</span></div>
+<div class="small" style="margin:4px 0">${esc(c.detail)} <span class="mut">${esc(c.note)}</span></div>
+<div class="row" style="gap:6px">${(c.windows||[]).map(w=>`<span class="chip" style="border:1px solid ${w.active?tone:'var(--border)'};color:${w.active?tone:'var(--dim)'};${w.active?'font-weight:900':''}">${esc(w.window)} ${esc(w.phase)}</span>`).join('')}</div></div>`}
+function seedAgeLabel(p){const bs=p.btcSeed;if(!bs?.asOf)return'no companion seed yet';
+const h=(Date.now()-bs.asOf)/3600000;return 'seed '+etTime(bs.asOf)+' ET ('+(h<1?Math.max(1,Math.round(h*60))+'m':h.toFixed(1)+'h')+' old)'+(h>6?' · ⚠ STALE — seed votes neutral':'')}
+function btcFibCard(p){const bs=p.btcSeed,f=bs?.bounceFib,px=p.btc?.instrument?.price;
+if(!f)return`<div class="card"><h2 class="ph">Bounce Fib — Fresh template</h2><p class="mut small">No companion Fib in seed — never faked. ${esc(seedAgeLabel(p))}</p></div>`;
+if(!f.active)return`<div class="card"><h2 class="ph">Bounce Fib — Fresh template</h2><p class="small">No active drop template right now.</p><p class="mut small">${esc(seedAgeLabel(p))} · 0.618 confirmation = two consecutive full-body candles above the green line; double rejection voids.</p></div>`;
+return `<div class="card"><div class="row spread"><h2 class="ph" style="margin:0">Bounce Fib — Fresh template · ${esc(f.status)}</h2><span class="mono mut small">${esc(seedAgeLabel(p))}</span></div>
+<p class="small" style="margin:6px 0">Drop $${fmt(f.high,0)} → $${fmt(f.low,0)} (−$${fmt(f.dropDollars,0)}, ${fmt(f.dropPct)}%). Confirmation line (0.618) <b style="color:#4ade80">$${fmt(f.confirmationLine,0)}</b>${px?` · price $${fmt(px,0)} is ${px>=f.confirmationLine?'above':'below'} it`:''} · rejections (90m): ${f.rejectionCount90m??0}</p>
+${(f.levels||[]).map(l=>`<div class="kv small"><span><span style="color:${esc(l.color)}">●</span> ${l.ratio} ${esc(l.label)}</span><span class="v">$${fmt(l.price,0)}${px?' ('+sgn((l.price-px)/px*100)+'%)':''}</span></div>`).join('')}
+<p class="mut small">White 0 = drop low · green 0.618 = confirmation (two full-body candles above) · yellow 1.0 = pre-drop high. Double wick rejection at green within 90m voids the bounce read.</p></div>`}
+function btcKalshiCard(p){const bs=p.btcSeed,ks=bs?.kalshi||[];
+return `<div class="card"><div class="row spread"><h2 class="ph" style="margin:0">Kalshi hourly lens — BTC contracts</h2><span class="mono mut small">${esc(seedAgeLabel(p))}</span></div>
+${ks.length?ks.map(k=>{const mins=Math.round((Date.parse(k.closeTime)-Date.now())/60000);
+return `<div class="kv small"><span><b>${esc(k.series)}</b> ${esc(k.title)} strike $${fmt(k.strike,0)} <span class="mut">${mins>0?'closes in '+mins+'m':'expired '+Math.abs(mins)+'m ago'}</span></span>
+<span class="v">${Math.round(k.mid*100)}¢ YES · model ${Math.round(k.modelP*100)}% · ${esc(k.tier)}${k.netEdgePp!=null?' · edge '+sgn(k.netEdgePp,1)+'pp':''}</span></div>`}).join('')
+:'<p class="mut small">No Kalshi BTC contracts in seed — honest gap, nothing substituted.</p>'}
+<p class="mut small">Prediction-market lens only — model probability is an uncalibrated proxy, not a trade instruction. Expired contracts are labeled, never shown as live.</p></div>`}
+function btcMacroCard(p){const bs=p.btcSeed,m=bs?.macro||[],t=bs?.technicals,r=bs?.regime;
+return `<div class="card"><div class="row spread"><h2 class="ph" style="margin:0">Correlated assets &amp; companion stack</h2><span class="mono mut small">${esc(seedAgeLabel(p))}</span></div>
+${r?`<p class="small" style="margin:6px 0"><b>${esc(r.label)}</b> <span class="mut">${(r.reasons||[]).map(esc).join(' · ')}</span></p>`:''}
+${m.length?`<div style="overflow-x:auto"><table><tr><th>Asset</th><th>Last</th><th>1d</th><th>Corr 30d</th><th>Beta 30d</th></tr>
+${m.map(x=>`<tr><td><b>${esc(x.label)}</b> <span class="mut">${esc(x.key)}</span></td><td class="mono">${fmt(x.last)}</td><td class="mono ${cls(x.move1d)}">${sgn(x.move1d)}%</td><td class="mono">${fmt(x.corr30)}</td><td class="mono">${fmt(x.beta30)}</td></tr>`).join('')}</table></div>`:'<p class="mut small">Macro correlations unavailable in seed.</p>'}
+${t?`<div class="grid2md small" style="margin-top:8px;gap:4px 16px">
+<div class="kv"><span>RSI14 / z20 / z50</span><span class="v">${fmt(t.rsi14,0)} / ${sgn(t.z20)} / ${sgn(t.z50)}</span></div>
+<div class="kv"><span>20d VWAP distance</span><span class="v">${sgn(t.vwapDistancePct)}%</span></div>
+<div class="kv"><span>EMA 20/50/200</span><span class="v">$${fmt(t.ema20,0)} / $${fmt(t.ema50,0)} / $${fmt(t.ema200,0)}</span></div>
+<div class="kv"><span>Realized vol 30d</span><span class="v">${fmt((t.realizedVol30||0)*100,0)}% ann.</span></div></div>`:''}
+${bs?.backtest?`<p class="mut small">Backtested levels: ${esc(bs.backtest.window)} · ${bs.backtest.levels} levels · reversal rate ${Math.round(bs.backtest.reversalRate*100)}% · break-hold ${Math.round(bs.backtest.breakHoldRate*100)}%. ${esc(bs.backtest.note)}</p>`:''}
+</div>`}
+function btcNewsCard(p){const bs=p.btcSeed,news=bs?.news||[],nc=bs?.newsCounts;
+return `<div class="card"><div class="row spread"><h2 class="ph" style="margin:0">📰 BTC news feed</h2><span class="mono mut small">${esc(seedAgeLabel(p))}${nc?` · ${nc.positive} pos / ${nc.negative} neg / ${nc.neutral} neutral`:''}</span></div>
+${news.length?news.map(n=>`<div style="padding:6px 0;border-top:1px solid var(--border)">
+<span class="chip" style="background:rgba(0,0,0,.4);color:${n.signal==='positive'?'#4ade80':n.signal==='negative'?'#f87171':'#8b98a9'}">${esc(n.signal)} · impact ${n.impact}</span>
+<span class="mono mut small">${esc(n.source||'')} · ${n.published?etTime(Date.parse(n.published))+' ET':''}</span>
+<div>${n.link?`<a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a>`:esc(n.title)}</div></div>`).join('')
+:'<p class="mut small">No BTC headlines in seed — honest gap, nothing invented. Feed refreshes with the companion seed on server builds (market-hours cadence; age labeled above).</p>'}
+<p class="mut small">Cointelegraph / Decrypt / CoinDesk RSS via BTC Companion. Headlines are context and a small sentiment vote — never a standalone trigger.</p></div>`}
+function btcDetail(i){const sz=i.sizing||{},f=i.flow||{},vb=i.vwapBands||{},pr=i.pressure||{},ra=i.rangeAtr||{};
+return `<div class="card"><div class="row spread"><h2 class="ph" style="margin:0">BTC chart — live Hyperliquid perp candles</h2>
+<span><button class="${chartTf.BTC==='1m'?'on':''}" onclick="setTf('BTC','1m')">1m</button>
+<button class="${chartTf.BTC==='5m'?'on':''}" onclick="setTf('BTC','5m')">5m</button></span></div>
+${chartSvg(i)}
+<div class="mono mut small">Green demand / red supply zones · cyan ET-day VWAP · green target · red invalidation · no ORB band — BTC has no open</div></div>
+<div class="card"><h2 class="ph">BTC daily-goal map — $${sz.dailyGoal||500} in 1–3 trades (dollar risk)</h2>
+<div style="overflow-x:auto"><table><tr><th>$ risk to invalidation</th><th>BTC qty</th><th>Notional</th><th>$ move = goal</th><th>Target pays</th></tr>
+${(sz.rows||[]).map(r=>`<tr style="${r.riskDollars===sz.plannedRisk?'color:#22d3ee;font-weight:700':''}"><td class="mono">$${r.riskDollars}</td><td class="mono">${r.qtyBtc} BTC</td><td class="mono">$${fmt(r.notional,0)}</td><td class="mono">$${fmt(r.moveToGoal,0)} (${r.moveToGoalPct??'—'}%)</td><td class="mono">$${fmt(r.targetPays,0)}</td></tr>`).join('')}</table></div>
+<h2 class="ph" style="margin-top:12px">Best places to place it — ranked entry zones</h2>
+${(sz.entryZones||[]).map(z=>`<div class="kv small"><span>${z.favored?'⭐ ':''}<b>${esc(z.name)} $${fmt(z.price,0)}</b> <span class="mut">${esc(usdPts(z.note||''))}</span></span>
+<span class="v mut">${sgn(z.distPts,0)} $</span></div>`).join('')}
+<p class="mut small">${esc(sz.assumption||'')}</p></div>
+<div class="grid2md">
+<div class="card"><h2 class="ph">BTC regime</h2>
+<div class="kv small"><span>Classification</span><span class="v" style="font-weight:700;color:${stateStyle(i.signal)[1]}">${esc(i.regime)} (${i.regimeScore})</span></div>
+<div class="kv small"><span>Structure</span><span class="v" style="font-family:inherit">${esc(i.structure)}</span></div>
+<div class="kv small"><span>EMA stack 1m</span><span class="v" style="font-family:inherit">${esc(i.ema?.stack1m||'')}</span></div>
+<div class="kv small"><span>EMA stack 5m</span><span class="v" style="font-family:inherit">${esc(i.ema?.stack5m||'')}</span></div>
+<div class="kv small"><span>EMA 9/21/50 · 1m</span><span class="v">${(i.ema?.m1||[]).map(v=>'$'+fmt(v,0)).join(' / ')}</span></div>
+<div class="kv small"><span>EMA 9/21/50 · 5m</span><span class="v">${(i.ema?.m5||[]).map(v=>'$'+fmt(v,0)).join(' / ')}</span></div>
+<div class="kv small"><span>VWAP (ET day)</span><span class="v">$${fmt(i.vwap,0)} · ${esc(usdPts(i.vwapSide))}</span></div>
+<div class="kv small"><span>Trend efficiency</span><span class="v">${fmt(i.efficiency)}</span></div></div>
+<div class="card"><h2 class="ph">BTC flow &amp; structure triggers</h2>
+<div class="kv small"><span>Relative volume</span><span class="v">${f.relVol??'—'}×</span></div>
+<p class="small mut" style="margin:2px 0">${esc(f.relVolNote||'')}</p>
+<div class="kv small"><span>Last candle</span><span class="v" style="font-family:inherit">${esc(f.lastCandle||'—')}</span></div>
+${f.sweep?`<div class="kv small"><span style="color:#fbbf24">Sweep</span><span class="v" style="font-family:inherit">${esc(usdPts(f.sweep))}</span></div>`:''}
+${f.bos?`<div class="kv small"><span style="color:#38bdf8">BOS</span><span class="v" style="font-family:inherit">${esc(usdPts(f.bos))}</span></div>`:''}
+${f.fvg?`<div class="kv small"><span style="color:#e879f9">MSS+FVG / CE</span><span class="v" style="font-family:inherit">${esc(usdPts(f.fvg))}</span></div>`:''}
+${f.climax?`<div class="kv small"><span style="color:#fbbf24">Climax</span><span class="v" style="font-family:inherit">${esc(f.climax)}</span></div>`:''}
+<div class="kv small"><span>Displacement</span><span class="v">${f.displacement?'yes':'no'}</span></div></div></div>
+<div class="card"><h2 class="ph">BTC levels — live + companion backtested</h2>
+<p class="small" style="color:${i.locationOk?'#4ade80':'#fbbf24'}">${esc(usdPts(i.locationNote||''))}</p>
+${(i.levels||[]).slice(0,10).map(l=>`<div class="kv small"><span>${esc(l.name)} <span class="mut">· ${esc(l.source)}</span></span><span class="v">$${fmt(l.price,0)} (${sgn(l.dist,0)})</span></div>`).join('')}
+<div class="card" style="margin-top:12px"><h2 class="ph">BTC VWAP bands — stretched or fair?</h2>
+<div class="kv small"><span>VWAP / distance</span><span class="v">$${fmt(i.vwap,0)} · ${sgn(vb.distPts,0)} $ (${sgn(vb.z)}σ)</span></div>
+<div class="kv small"><span>1σ band</span><span class="v">$${fmt(vb.lower1,0)} – $${fmt(vb.upper1,0)}</span></div>
+<div class="kv small"><span>2σ band</span><span class="v">$${fmt(vb.lower2,0)} – $${fmt(vb.upper2,0)}</span></div>
+<div class="kv small"><span>Stretch</span><span class="v" style="font-family:inherit;${Math.abs(vb.z||0)>=2?'color:#fbbf24':''}">${esc(vb.stretch||'')}</span></div>
+<p class="small">${esc(usdPts(vb.translation||''))}</p></div>
+<div class="card" style="margin-top:12px"><h2 class="ph">BTC pressure — aggressor delta (perp trades)</h2>
+<div class="kv small"><span>Delta</span><span class="v" style="font-weight:700;color:${pr.deltaPct>=20?'#4ade80':pr.deltaPct<=-20?'#f87171':'var(--tx)'}">${sgn(pr.deltaPct,1)}%</span></div>
+<div class="kv small"><span>Buy / sell vol · trades</span><span class="v">${fmt(pr.buyVol,2)} / ${fmt(pr.sellVol,2)} BTC · ${pr.trades??'—'}</span></div>
+${pr.divergence?`<p class="small warn">${esc(pr.divergence)}</p>`:''}
+<p class="small">${esc(pr.translation||'')}</p></div>
+<div class="card" style="margin-top:12px"><h2 class="ph">BTC range / ATR vs remaining goal</h2>
+<div class="kv small"><span>ATR 5m</span><span class="v">$${fmt(ra.atr5m,0)}</span></div>
+<div class="kv small"><span>Session range</span><span class="v">$${fmt(ra.sessionRange,0)}</span></div>
+<div class="kv small"><span>Expected remaining</span><span class="v">$${fmt(ra.expectedRemaining,0)}</span></div>
+<p class="small"><b>${esc(usdPts(ra.enoughMove||'').replace(/at [\d.]+ micros/g,'at planned $ risk'))}</b></p>
+<p class="small">${esc(usdPts(ra.translation||''))}</p></div>
+</div>`}
+function btcView(p,d){const b=p.btc;
+if(!b||!b.instrument)return `<div class="card" style="border:2px solid #f59e0b"><h2 class="ph">BTC — live feed unavailable this minute</h2>
+<p class="small">Hyperliquid BTC candles did not return — no signal is shown rather than a stale one. Seed cards below are age-labeled; the live read retries every minute.</p></div>
+<div class="grid2md">${btcFibCard(p)}${btcKalshiCard(p)}</div>${btcMacroCard(p)}${btcNewsCard(p)}`;
+const i=b.instrument;
+return `${btcBanner(i,p)}
+${btcEnvCard(p)}
+${readCards(p,b.environment)}
+${goalCard(d)}
+<div class="grid2md">${btcFibCard(p)}${btcKalshiCard(p)}</div>
+${btcMacroCard(p)}
+${(p.btcSeed?.alerts||[]).length?`<div class="card"><h2 class="ph">Companion alerts <span class="mono mut small">${esc(seedAgeLabel(p))}</span></h2>
+${p.btcSeed.alerts.map(a=>`<p class="small" style="margin:4px 0"><span class="chip" style="background:rgba(0,0,0,.4);color:${a.severity==='HIGH'?'#f87171':a.severity==='MEDIUM'?'#fbbf24':'#8b98a9'}">${esc(a.severity)} · ${esc(a.type)}</span> ${esc(a.text)}</p>`).join('')}
+<p class="mut small">Alert text only — never a trade instruction.</p></div>`:''}
+${btcDetail(i)}
+${btcNewsCard(p)}`}
+
 function refreshWindowOpen(now=new Date()){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);const get=t=>parts.find(x=>x.type===t)?.value;const mins=(+get('hour'))*60+(+get('minute'));return !['Sat','Sun'].includes(get('weekday'))&&mins>=510&&mins<975}
-function render(){const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&refreshWindowOpen();const closedSnapshot=!refreshWindowOpen();window._bannerKind=staleLive?'stale':closedSnapshot?'closed':'none';
+function render(){const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const closedSnapshot=mode!=='btc'&&!refreshWindowOpen();window._bannerKind=staleLive?'stale':closedSnapshot?'closed':'none';
 const ph=p.sessionClock?.phase;if(alertsOn&&window._prevPhase&&ph&&window._prevPhase!==ph){beep();setTimeout(beep,350);
 if('Notification'in window&&Notification.permission==='granted')new Notification(ph==='FIRST HOUR — ORB LINES DRAWN'?'ORB lines drawn — first hour':'Session: '+ph);}
 if(ph)window._prevPhase=ph;
@@ -4106,28 +4689,32 @@ const cnx=p.catalysts?.next;if(alertsOn&&cnx&&cnx.impact==='High'){const m=(cnx.
 const key='mv-cat-'+cnx.at+'-'+cnx.title;
 if(m<=15&&m>=-1&&!localStorage.getItem(key)){localStorage.setItem(key,'1');beep();setTimeout(beep,350);
 if('Notification'in window&&Notification.permission==='granted')new Notification('Catalyst in ~'+Math.max(0,Math.round(m))+'m: '+cnx.title+' '+cnx.timeET);}}
+if(alertsOn&&p.btc?.instrument&&prevState.BTC&&prevState.BTC!==p.btc.instrument.signal){beep();
+if('Notification'in window&&Notification.permission==='granted')new Notification('BTC → '+p.btc.instrument.signal);}
 for(const i of p.instruments){if(alertsOn&&prevState[i.symbol]&&prevState[i.symbol]!==i.signal){beep();
 if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' → '+i.signal);}
 if(alertsOn&&i.bounce&&prevBounce[i.symbol]&&prevBounce[i.symbol]!==i.bounce.state&&['ALERT','TRIGGERED','FAILED'].includes(i.bounce.state)){beep();setTimeout(beep,350);
 if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' '+i.bounce.label);}}
 const html=`
 <div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span> <span class="chip mono" style="border:1px solid var(--accent);color:var(--accent);vertical-align:middle" title="Build number — increments every data refresh push, like Smackers">Build ${d.build}</span></div>
-<div class="mut small">${mode==='mag7'?'MAG-7 + QQQ options-scalp mode · tap a name for its full detail':'ES/NQ scalping assistant · readings → translation → regime signal'}</div></div>
+<div class="mut small">${mode==='btc'?'BTC mode · Bitcoin long/short scalp · 24/7 · dollar sizing · no ORB':mode==='mag7'?'MAG-7 + QQQ options-scalp mode · tap a name for its full detail':'ES/NQ scalping assistant · readings → translation → regime signal'}</div></div>
 <div style="text-align:right"><span class="mono" style="font-size:18px;font-weight:700">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET</span>
 <div style="font-weight:600;color:${p.session.cmeOpen?'#4ade80':'#f87171'}">${esc(p.session.phase)}</div></div></div>
 <div class="row spread" style="margin-top:6px"><span class="small">${p.session.silverBullet?`<span class="chip" style="background:#fbbf24;color:#000;font-weight:900">⚡ ${esc(p.session.silverBullet)}</span>`:`<span class="mut">${esc(p.session.nextWindow||'')}</span>`}
 <span class="mut" id="meta"> · build ${d.build} · ${p.liveEngine?'live engine '+age+'s old':'snapshot '+age+'s old'} · auto-refresh 30s</span>
 <span class="mut small"> · ${p.liveEngine?'⚡ signals computed in-page from live proxy candles each minute — server seed build '+d.build+' supplies Day Brief/calendar/Finnhub tape only':'server snapshot mode (in-page engine starting…)'}${p.engineAsOf?' · seed '+etTime(p.engineAsOf)+' ET':''}</span></span>
-<span><button class="${mode==='mag7'?'on':'cy'}" onclick="setMode(mode==='mag7'?'index':'mag7')">${mode==='mag7'?'📈 Index':'MAG 7'}</button>
+<span><button class="${mode==='index'?'on':'cy'}" onclick="setMode('index')">📈 Index</button>
+<button class="${mode==='mag7'?'on':'cy'}" onclick="setMode('mag7')">MAG 7</button>
+<button class="${mode==='btc'?'on':'cy'}" onclick="setMode('btc')">₿ BTC</button>
 <button class="cy" onclick="toggleBrief()">📰 Daily Brief</button>
 <a href="report-cards/"><button class="cy">📋 Report Card</button></a>
 <button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
 ${staleLive?`<div class="card" id="stale-banner" style="background:#7f1d1d;border:3px solid #ef4444;color:#fff;font-size:18px;font-weight:900;text-align:center;padding:14px">⚠ STALE DATA — live signal feed is ${Math.floor(age/60)}m ${age%60}s old (build ${d.build}). Signals below are NOT live — do not trade off them.</div>`:closedSnapshot?`<div class="card" id="closed-banner" style="text-align:center;padding:12px">Market closed — final snapshot ${etTime(p.liveEngine?p.liveEngine.asOf:p.asOf)} ET (build ${d.build}). In-page engine keeps grading the close; signals resume live next session.</div>`:''}
-${p.session.cmeOpen?'':'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>'}
-${clockCard(p)}
+${mode!=='btc'&&!p.session.cmeOpen?'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>':''}
+${mode==='btc'?btcClockCard(p):clockCard(p)}
 ${catalystStrip(p)}
-${mode==='mag7'&&p.mag7?`
+${mode==='btc'?btcView(p,d):mode==='mag7'&&p.mag7?`
 <div class="grid2">${p.mag7.names.map(magCard).join('')}</div>
 ${dayBriefCard(p)}
 ${magEnvCard(p)}
@@ -4162,8 +4749,8 @@ ${(d.log||[]).length?d.log.map(l=>`<div class="small" style="padding:5px 0;borde
 <b>${l.instrument}</b> <span class="mut">${esc(l.prevState||'')} →</span>
 <b style="color:${stateStyle(l.state)[1]}">${esc(l.state)}</b>${l.grade?` <span class="mono">Grade ${esc(l.grade)}</span>`:''}
 <span class="mono mut">· px ${fmt(l.price,1)} · ${esc(l.regime||'')}</span></div>`).join(''):'<p class="mut">No state changes logged yet.</p>'}</div>
-<p class="mut small" style="line-height:1.6">Paper/analysis only — never places trades. Environment votes roll up into the composite, which gates grade, size, and WAIT; sizing bands by grade (A 15–20, B 8–12, C 3–5, skeptical 1–2 micros). MES $5/pt/micro, MNQ $2/pt/micro. Defaults: $500 goal / -$300 hard / -$150 soft / $100 per-trade cap. Thresholds are uncalibrated priors from the Market Vision framework. Silver Bullet windows 3–4, 10–11, 14–15 ET. Signals are computed in this page every minute from live Hyperliquid proxy candles (regime/VWAP/ORB/zones/grade/sizing/MAG-7); the server seed (Day Brief, calendar, Finnhub tape/volume, delayed anchor) re-reads every 30s and ES/NQ proxy prices tick every 5s. A stalled server push can no longer freeze the signal.</p>`;
+<p class="mut small" style="line-height:1.6">Paper/analysis only — never places trades. Environment votes roll up into the composite, which gates grade, size, and WAIT; ${mode==='btc'?'BTC sizing bands by grade in dollar risk (A $100, B $75, C $50 max risk to invalidation; qty = $ risk ÷ $ distance, no leverage assumed). BTC has no ORB — it trades 24/7.':'sizing bands by grade (A 15–20, B 8–12, C 3–5, skeptical 1–2 micros). MES $5/pt/micro, MNQ $2/pt/micro.'} Defaults: $500 goal / -$300 hard / -$150 soft / $100 per-trade cap. Thresholds are uncalibrated priors from the Market Vision framework. Silver Bullet windows 3–4, 10–11, 14–15 ET. Signals are computed in this page every minute from live Hyperliquid proxy candles (regime/VWAP/ORB/zones/grade/sizing/MAG-7); the server seed (Day Brief, calendar, Finnhub tape/volume, delayed anchor) re-reads every 30s and ES/NQ proxy prices tick every 5s. A stalled server push can no longer freeze the signal.</p>`;
 document.title='Market Vision Dashboard · Build '+d.build;$('#app').innerHTML=html;
-for(const i of p.instruments){prevState[i.symbol]=i.signal;prevBounce[i.symbol]=i.bounce?.state;}}
-load();setInterval(load,30000);setInterval(liveTick,60000);setInterval(tick,5000);setInterval(()=>{const m=$('#meta');if(m&&D){const le=D.payload.liveEngine,age=Math.max(0,Math.round((Date.now()-(le?le.asOf:D.payload.asOf))/1000));const kind=refreshWindowOpen()?(age>180?'stale':'none'):'closed';m.textContent=` · build ${D.build} · ${le?'live engine':'snapshot'} ${age}s old · auto-refresh 30s`;if(kind!==window._bannerKind)render();}},1000);
+for(const i of p.instruments){prevState[i.symbol]=i.signal;prevBounce[i.symbol]=i.bounce?.state;}if(p.btc?.instrument){prevState.BTC=p.btc.instrument.signal;prevBounce.BTC=p.btc.instrument.bounce?.state;}}
+load();setInterval(load,30000);setInterval(liveTick,60000);setInterval(tick,5000);setInterval(()=>{const m=$('#meta');if(m&&D){const le=D.payload.liveEngine,age=Math.max(0,Math.round((Date.now()-(le?le.asOf:D.payload.asOf))/1000));const kind=mode==='btc'?(age>180?'stale':'none'):refreshWindowOpen()?(age>180?'stale':'none'):'closed';m.textContent=` · build ${D.build} · ${le?'live engine':'snapshot'} ${age}s old · auto-refresh 30s`;if(kind!==window._bannerKind)render();}},1000);
 </script></body></html>

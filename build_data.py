@@ -61,6 +61,8 @@ def seed_from_state(path):
             i.pop(k, None)
     old = json.load(open(DATA)) if os.path.exists(DATA) else {"build": 0}
     p["engineAsOf"] = p.get("asOf")
+    if (old.get("payload") or {}).get("btcSeed"):
+        p["btcSeed"] = old["payload"]["btcSeed"]
     prev_bounce = {i["symbol"]: i.get("bounce") for i in
                    (old.get("payload") or {}).get("instruments", [])}
     for i in p["instruments"]:
@@ -148,6 +150,7 @@ def refresh_tape(data):
     recompute_derived(data)
     build_day_brief(data)
     build_catalysts(data)
+    build_btc_seed(data)
     p["asOf"] = int(time.time() * 1000)
     data["build"] = data.get("build", 0) + 1
     return data
@@ -1048,6 +1051,59 @@ def build_catalysts(data):
                  "Fed speakers, press briefings, auctions and earnings show only when in the feed — "
                  "MAG-7 earnings are not in this feed and are never invented.")}
     return p["catalysts"]
+
+
+
+def build_btc_seed(data):
+    """BTC mode slow layer (Fresh Dec 14 6:08 PM ET): trim the latest BTC
+    Companion snapshot (app.db dashboard_snapshots, 5-min refresh) into
+    payload.btcSeed — news feed, bounce Fib, backtested levels, technicals,
+    macro correlations, Kalshi lens. Live BTC signal/env compute in-page;
+    this seed is age-labeled on the page and stale votes drop neutral.
+    Fail-open: keep prior seed, never fabricate headlines/levels."""
+    import sqlite3
+    from datetime import datetime
+    p = data["payload"]
+    db = os.path.expanduser("~/workspace/ts-spaces/btc-companion-dashboard/app.db")
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=10)
+        row = con.execute(
+            "select as_of, payload from dashboard_snapshots "
+            "where status='ok' order by id desc limit 1").fetchone()
+        con.close()
+        if not row:
+            raise RuntimeError("no companion snapshot")
+        d = json.loads(row[1])
+        as_of = int(datetime.fromisoformat(
+            d["asOf"].replace("Z", "+00:00")).timestamp() * 1000)
+        fib = dict(d.get("bounceFib") or {})
+        fib.pop("chart", None)
+        kal = d.get("kalshi") or []
+        kal15 = [k for k in kal if k.get("series") == "KXBTC15M"][:2]
+        kald = sorted([k for k in kal if k.get("series") != "KXBTC15M"],
+                      key=lambda k: abs((k.get("strike") or 0) -
+                                        (d.get("btc") or {}).get("spot", 0)))[:6]
+        p["btcSeed"] = {
+            "asOf": as_of,
+            "source": "BTC Companion snapshot (5-min refresh) via server seed",
+            "btc": d.get("btc"), "regime": d.get("regime"),
+            "bounceFib": fib,
+            "levels": sorted(d.get("levels") or [],
+                             key=lambda l: abs(l.get("distancePct") or 999))[:8],
+            "fibonacci": d.get("fibonacci"),
+            "technicals": d.get("technicals"),
+            "macro": d.get("macro"),
+            "news": (d.get("news") or [])[:12],
+            "newsCounts": d.get("newsCounts"),
+            "kalshi": kal15 + kald,
+            "backtest": d.get("backtest"),
+            "alerts": d.get("alerts") or [],
+            "sources": [x.get("name") for x in (d.get("sources") or [])],
+            "disclaimer": d.get("disclaimer"),
+        }
+    except Exception as e:
+        print("btc seed failed (keeping prior):", e)
+    return p.get("btcSeed")
 
 
 def recompute_derived(data):
