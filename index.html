@@ -3881,7 +3881,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         reads.filter(function (r) { return r.score !== 0; }).length + " of " + reads.length +
         " votes directional. Same composite gates as ES/NQ: hostile environment caps grade and halves $ risk." };
   }
-  function btcSizing(btc, risk, now) {
+  function btcSizing(btc, risk, now, env) {
     var px = btc.price, goal = (risk.settings && risk.settings.goal) || 500;
     var cap = (risk.settings && risk.settings.perTradeCap) || 100;
     var dir = btc.signal.indexOf("LONG") >= 0 ? 1 : btc.signal.indexOf("SHORT") >= 0 ? -1 : 0;
@@ -3890,12 +3890,21 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var plannedRisk = scalpOk || trendState
       ? (btc.grade === "A" ? cap : btc.grade === "B" ? Math.round(cap * 0.75) : Math.round(cap * 0.5))
       : 0;
+    /* same gates as ES/NQ: calendar caution / hostile composite halve $ risk */
+    var gateFactor = 1;
+    if (env && env.calendar && env.calendar.state === "caution") gateFactor *= 0.5;
+    if (env && ((dir > 0 && env.score <= -35) || (dir < 0 && env.score >= 35))) gateFactor *= 0.5;
+    plannedRisk = Math.round(plannedRisk * gateFactor);
     var riskNow = scalpOk ? plannedRisk : 0;
     var invDist = px !== null && btc.invalidation !== null ? Math.abs(px - btc.invalidation) : 200;
     var tgtDist = px !== null && btc.target !== null ? Math.abs(btc.target - px) : 200;
+    var NOTIONAL_CAP = 50000;
     function row(r) {
       var qty = invDist > 0 ? r / invDist : 0;
-      return { riskDollars: r, qtyBtc: Math.round(qty * 10000) / 10000,
+      var capped = false;
+      if (px && qty * px > NOTIONAL_CAP) { qty = NOTIONAL_CAP / px; capped = true; }
+      return { riskDollars: r, actualRisk: Math.round(qty * invDist), capped: capped,
+        qtyBtc: Math.round(qty * 10000) / 10000,
         notional: Math.round(qty * (px || 0)),
         moveToGoal: qty > 0 ? Math.round(goal / qty) : null,
         moveToGoalPct: qty > 0 && px ? Math.round(goal / qty / px * 10000) / 100 : null,
@@ -3915,7 +3924,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       assumption: "Dollar sizing: $ risk to invalidation ÷ $ distance = BTC quantity; notional = qty × price. " +
         "$1 move = $1 per BTC held (spot/perp, no leverage assumed, fees/funding excluded). " +
         "Grade bands: A $" + cap + " / B $" + Math.round(cap * 0.75) + " / C $" + Math.round(cap * 0.5) +
-        " max risk toward the $" + goal + " goal. Analysis only — no orders placed.",
+        " max risk toward the $" + goal + " goal; notional capped at $50,000 so a tight invalidation " +
+        "cannot imply outsized exposure (actual $ risk then runs below plan). Analysis only — no orders placed.",
       waitGuidance: scalpOk
         ? "GO window open (Grade " + (btc.grade || "C") + ") — risk $" + riskNow + " to invalidation " +
           (btc.invalidation !== null ? "$" + Math.round(btc.invalidation) : "—") + " (" + main.qtyBtc +
@@ -3998,9 +4008,16 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     btc.bounce = prev.bounce;
     try { X.recomputeBounce(btc, dayC, now); } catch (e) { /* zones/bounce stand down */ }
     if (btc.zones) btc.zones.note = "Supply/demand from live BTC perp candles (base + departure) — uncalibrated proposal, grade forward.";
+    var dirNow = btc.signal.indexOf("LONG") >= 0 ? 1 : btc.signal.indexOf("SHORT") >= 0 ? -1 : 0;
+    if (dirNow !== 0 && btc.price !== null && btc.invalidation !== null &&
+        (btc.invalidation - btc.price) * dirNow > 0) {
+      var anchorLvl = dirNow > 0 ? btc.nearestBelow : btc.nearestAbove;
+      btc.invalidation = anchorLvl ? Math.round(anchorLvl.price - dirNow * 25) : null;
+      btc.reasons.push("Invalidation reset to the nearest level on the correct side of price (trigger anchor had already been crossed).");
+    }
     var env = buildBtcEnv(btc, ctx, fng, seed, liveEnv, now);
     E.applyEnvironment(btc, env, true);
-    btc.sizing = btcSizing(btc, risk, now);
+    btc.sizing = btcSizing(btc, risk, now, env);
     /* companion backtested levels into the levels list (display; seed-labeled) */
     var bs = seed.payload.btcSeed || null;
     if (bs && bs.levels && btc.price !== null) {
