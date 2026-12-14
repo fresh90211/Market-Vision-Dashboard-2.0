@@ -147,6 +147,7 @@ def refresh_tape(data):
     build_session_clock(data)
     recompute_derived(data)
     build_day_brief(data)
+    build_catalysts(data)
     p["asOf"] = int(time.time() * 1000)
     data["build"] = data.get("build", 0) + 1
     return data
@@ -1006,6 +1007,47 @@ def build_session_clock(data):
         "asOf": int(time.time() * 1000),
         "note": "Fresh session windows; Silver Bullet (3-4, 10-11, 14-15 ET) secondary."}
     return data["payload"]["sessionClock"]
+
+
+def build_catalysts(data):
+    """Catalyst heads-up strip (Fresh Dec 14 1:22 PM ET): scheduled movers
+    from seeded engine calendar/Day Brief only — never invented. Fed
+    speakers/briefings/auctions/earnings appear only if in feed."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York"); now = datetime.now(et)
+    today = now.date().isoformat(); now_ms = int(time.time() * 1000)
+    p = data["payload"]
+    cal = (p.get("environment") or {}).get("calendar") or {}
+    seen, events = set(), []
+    for ev in (cal.get("upcoming") or []) + ([cal["next"]] if cal.get("next") else []):
+        key = (ev.get("title"), ev.get("at"))
+        if key in seen or not ev.get("at"):
+            continue
+        seen.add(key)
+        d = datetime.fromtimestamp(ev["at"] / 1000, et)
+        events.append({"title": ev.get("title"), "at": ev["at"],
+                       "dateET": d.date().isoformat(),
+                       "timeET": d.strftime("%-I:%M %p ET"),
+                       "dayLabel": d.strftime("%a %b %-d"),
+                       "impact": ev.get("impact"), "category": ev.get("category"),
+                       "forecast": ev.get("forecast"), "previous": ev.get("previous"),
+                       "past": ev["at"] < now_ms, "today": d.date().isoformat() == today})
+    events.sort(key=lambda e: e["at"])
+    nxt = next((e for e in events if not e["past"]), None)
+    engine_at = p.get("engineAsOf")
+    engine_date = (datetime.fromtimestamp(engine_at / 1000, et).date().isoformat()
+                   if engine_at else None)
+    p["catalysts"] = {
+        "dateET": today, "events": events[:10], "next": nxt,
+        "todayEvents": [e for e in events if e["today"]],
+        "state": cal.get("state"), "stateNote": cal.get("stateNote"),
+        "stale": engine_date != today, "engineDateET": engine_date,
+        "source": cal.get("sourceNote") or "Engine calendar / Day Brief seed",
+        "note": ("Scheduled movers from this morning's Daily Brief/calendar seed. "
+                 "Fed speakers, press briefings, auctions and earnings show only when in the feed — "
+                 "MAG-7 earnings are not in this feed and are never invented.")}
+    return p["catalysts"]
 
 
 def recompute_derived(data):

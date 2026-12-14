@@ -492,10 +492,30 @@ return `<div class="card" style="border:2px solid ${tone};padding:12px 16px">
 <div class="small" style="margin:4px 0">${esc(c.detail)}${c.orbDrawn?' · ORB lines drawn ✓':''}</div>
 <div class="row" style="gap:6px">${(c.windows||[]).map(w=>`<span class="chip" style="border:1px solid ${w.active?tone:'var(--border)'};color:${w.active?tone:'var(--dim)'};${w.active?'font-weight:900':''}">${esc(w.window)} ${esc(w.phase.split(' — ')[0])}</span>`).join('')}</div></div>`}
 
+function catalystStrip(p){const c=p.catalysts;if(!c)return'';
+const nxt=c.next,mins=nxt?Math.round((nxt.at-Date.now())/60000):null;
+const cd=mins==null?'':mins<60?`in ${Math.max(0,mins)}m`:mins<1440?`in ${Math.floor(mins/60)}h ${mins%60}m`:`in ${Math.floor(mins/1440)}d ${Math.floor(mins%1440/60)}h`;
+const soon=nxt&&nxt.impact==='High'&&mins!=null&&mins<=15&&mins>=0;
+const row=e=>`<div class="row spread small" style="padding:4px 0;border-top:1px solid var(--border);${e.past?'opacity:.45':''}">
+<span>${e===nxt||(nxt&&e.at===nxt.at&&e.title===nxt.title)?'⭐ ':''}<b>${esc(e.title)}</b> <span class="mut">${esc(e.category||'')}</span></span>
+<span class="mono">${esc(e.dayLabel)} ${esc(e.timeET)} · <span style="color:${e.impact==='High'?'#f87171':'#fbbf24'};font-weight:700">${esc(e.impact||'')}</span>${e.forecast?` · fcst ${esc(e.forecast)}`:''}${e.past?' · past':''}</span></div>`;
+return `<div class="card" style="border:2px solid ${soon?'#f87171':'var(--border)'};padding:10px 16px">
+<div class="row spread"><span class="disp" style="font-size:16px;font-weight:700">⚡ Catalysts today${c.stale?' <span class="warn small">⚠ STALE seed '+esc(c.engineDateET||'')+'</span>':''}</span>
+<span class="small">${nxt?`NEXT: <b style="color:${nxt.impact==='High'?'#f87171':'#fbbf24'}">${esc(nxt.title)}</b> ${esc(nxt.dayLabel)} ${esc(nxt.timeET)} <span class="mono" style="font-weight:900">(${cd})</span>`:'No scheduled catalyst in feed'}
+<span class="mut">· ${esc(c.state||'')} — ${esc(c.stateNote||'')}</span></span></div>
+${c.todayEvents?.length?c.todayEvents.map(row).join(''):'<div class="small mut" style="padding:4px 0">No scheduled movers left today in the calendar feed.</div>'}
+<details><summary>Full catalyst rundown (${(c.events||[]).length} scheduled)</summary>
+${(c.events||[]).map(row).join('')}
+<p class="mut small">${esc(c.note||'')} Source: ${esc(c.source||'')}</p></details></div>`}
+
 function render(){const d=D,p=d.payload,age=Math.max(0,Math.round((Date.now()-p.asOf)/1000));
 const ph=p.sessionClock?.phase;if(alertsOn&&window._prevPhase&&ph&&window._prevPhase!==ph){beep();setTimeout(beep,350);
 if('Notification'in window&&Notification.permission==='granted')new Notification(ph==='FIRST HOUR — ORB LINES DRAWN'?'ORB lines drawn — first hour':'Session: '+ph);}
 if(ph)window._prevPhase=ph;
+const cnx=p.catalysts?.next;if(alertsOn&&cnx&&cnx.impact==='High'){const m=(cnx.at-Date.now())/60000;
+const key='mv-cat-'+cnx.at+'-'+cnx.title;
+if(m<=15&&m>=-1&&!localStorage.getItem(key)){localStorage.setItem(key,'1');beep();setTimeout(beep,350);
+if('Notification'in window&&Notification.permission==='granted')new Notification('Catalyst in ~'+Math.max(0,Math.round(m))+'m: '+cnx.title+' '+cnx.timeET);}}
 for(const i of p.instruments){if(alertsOn&&prevState[i.symbol]&&prevState[i.symbol]!==i.signal){beep();
 if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' → '+i.signal);}
 if(alertsOn&&i.bounce&&prevBounce[i.symbol]&&prevBounce[i.symbol]!==i.bounce.state&&['ALERT','TRIGGERED','FAILED'].includes(i.bounce.state)){beep();setTimeout(beep,350);
@@ -514,6 +534,7 @@ const html=`
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
 ${p.session.cmeOpen?'':'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>'}
 ${clockCard(p)}
+${catalystStrip(p)}
 ${mode==='mag7'&&p.mag7?`
 <div class="grid2">${p.mag7.names.map(magCard).join('')}</div>
 ${dayBriefCard(p)}
