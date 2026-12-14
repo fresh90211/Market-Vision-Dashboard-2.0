@@ -4120,6 +4120,7 @@ const html=`
 <span class="mut small"> · ${p.liveEngine?'⚡ signals computed in-page from live proxy candles each minute — server seed build '+d.build+' supplies Day Brief/calendar/Finnhub tape only':'server snapshot mode (in-page engine starting…)'}${p.engineAsOf?' · seed '+etTime(p.engineAsOf)+' ET':''}</span></span>
 <span><button class="${mode==='mag7'?'on':'cy'}" onclick="setMode(mode==='mag7'?'index':'mag7')">${mode==='mag7'?'📈 Index':'MAG 7'}</button>
 <button class="cy" onclick="toggleBrief()">📰 Daily Brief</button>
+<a href="report-cards/"><button class="cy">📋 Report Card</button></a>
 <button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
 ${staleLive?`<div class="card" id="stale-banner" style="background:#7f1d1d;border:3px solid #ef4444;color:#fff;font-size:18px;font-weight:900;text-align:center;padding:14px">⚠ STALE DATA — live signal feed is ${Math.floor(age/60)}m ${age%60}s old (build ${d.build}). Signals below are NOT live — do not trade off them.</div>`:closedSnapshot?`<div class="card" id="closed-banner" style="text-align:center;padding:12px">Market closed — final snapshot ${etTime(p.liveEngine?p.liveEngine.asOf:p.asOf)} ET (build ${d.build}). In-page engine keeps grading the close; signals resume live next session.</div>`:''}
