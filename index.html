@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
+<title>Market Vision Dashboard</title>
+<style>
+:root{--bg:#0b0e13;--card:#141a22;--line:#232c38;--tx:#e8edf3;--mut:#93a1b3;--grn:#2ecc71;--red:#ff5c5c;--yel:#f5c542;--blu:#4da3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;padding:14px;max-width:1100px;margin:auto}
+h1{font-size:22px;margin:4px 0}h2{font-size:16px;margin:0 0 8px}h3{font-size:14px;margin:0 0 6px;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.banner{border-radius:12px;padding:16px;border:1px solid var(--line)}
+.long{background:#0e2a1a}.short{background:#2a1214}.wait{background:#1a1f28}
+.big{font-size:26px;font-weight:700}.price{font-size:30px;font-weight:800}
+.mut{color:var(--mut);font-size:13px}.pos{color:var(--grn)}.neg{color:var(--red)}.warn{color:var(--yel)}
+table{width:100%;border-collapse:collapse}td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
+.bar{height:12px;background:#232c38;border-radius:6px;position:relative;margin:8px 0}.bar i{position:absolute;top:0;bottom:0;border-radius:6px}
+ul{margin:6px 0;padding-left:18px}li{margin:3px 0}.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:12px;margin-right:6px}
+</style></head><body>
+<h1>Market Vision Dashboard</h1>
+<div class="mut" id="meta">Loading…</div>
+<div class="grid" id="banners"></div>
+<div class="card" id="composite"></div>
+<div class="card" id="goal"></div>
+<div class="grid" id="orbs"></div>
+<div class="card" id="tape"></div>
+<div class="grid" id="cards"></div>
+<div class="card"><h2>Dealer flow / Greeks</h2>
+<p class="warn">Awaiting data — Tradier approval pending. Gamma walls, zero-gamma, skew, vanna, charm and Gas Meter will populate from real option chains once connected. Nothing here is estimated or faked.</p></div>
+<div class="card" id="reads"></div>
+<div class="card" id="log"></div>
+<div class="card"><h2>Data sources</h2><div id="sources"></div>
+<p class="mut">Analysis only — never places trades. Delayed data is display-only and never votes. ES/NQ prices are Hyperliquid index-perp proxies, not CME futures; basis vs delayed anchor shown on each banner.</p></div>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=(n,d=2)=>n==null?'—':Number(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const cls=n=>n>0?'pos':n<0?'neg':'';
+let live={};
+async function tick(){try{const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'allMids',dex:'xyz'})});const m=await r.json();
+live={ES:parseFloat(m['xyz:SP500']),NQ:parseFloat(m['xyz:XYZ100'])};
+for(const s of['ES','NQ']){const e=$('live-'+s);if(e&&live[s])e.textContent=fmt(live[s],s==='ES'?1:0);}}catch(e){}}
+async function load(){try{const r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});render(await r.json());}catch(e){$('meta').textContent='Data load failed — retrying…';}}
+function render(d){const p=d.payload,age=Math.round((Date.now()-p.asOf)/1000);
+$('meta').innerHTML=`Build ${d.build} · ${esc(p.session.phase)} · ${esc(p.session.etClock)} · snapshot ${age}s old · ${esc(p.session.nextWindow||'')} · auto-refresh 30s`;
+$('banners').innerHTML=p.instruments.map(i=>{const dir=/LONG/.test(i.signal)?'long':/SHORT/.test(i.signal)?'short':'wait';return `<div class="banner ${dir}">
+<div class="mut">${i.symbol} · ${esc(i.proxyCoin)} proxy (live) · basis ${fmt(i.basis,1)} vs delayed anchor ${fmt(i.futuresAnchor,1)}</div>
+<div class="price" id="live-${i.symbol}">${fmt(i.price,i.symbol==='ES'?1:0)}</div>
+<div class="big">${esc(i.signal)}${i.grade?' · Grade '+esc(i.grade):''}</div>
+<div>${esc(i.regime)} (${i.regimeScore}) · ${esc(i.structure)} · ${esc(i.vwapSide)}</div>
+<div class="mut">${esc(i.archetype)} · target ${fmt(i.target,1)} · invalidation ${fmt(i.invalidation,1)}</div>
+<ul>${(i.reasons||[]).slice(0,5).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
+<div class="mut">Kill: ${(i.killConditions||[]).map(esc).join(' · ')}</div></div>`}).join('');
+const e=p.environment,pct=Math.max(-100,Math.min(100,e.score));
+$('composite').innerHTML=`<h2>Environment composite: <span class="${cls(e.score)}">${e.score>0?'+':''}${e.score} — ${esc(e.state)}</span></h2>
+<div class="bar"><i style="left:${pct<0?50+pct/2:50}%;width:${Math.abs(pct)/2}%;background:${pct<0?'var(--red)':'var(--grn)'}"></i></div>
+<p>${esc(e.summary)}</p>${(e.gateEffects||[]).map(g=>`<span class="pill warn">${esc(g)}</span>`).join('')}
+<p class="mut">${esc(p.cross.agreement)} · ${esc(p.cross.riskRead||'')}</p>`;
+const pnl=d.pnl,s=pnl.settings;
+$('goal').innerHTML=`<h2>Daily Goal &amp; Stops</h2>
+<span class="pill">Goal $${s.goal}</span><span class="pill">Realized $${fmt(pnl.realized,0)}</span><span class="pill">Remaining $${fmt(pnl.remaining,0)}</span>
+<span class="pill">Hard stop −$${s.hardStop}</span><span class="pill">Soft stop −$${s.softStop}</span><span class="pill">Per-trade cap $${s.perTradeCap}</span>
+<p class="mut">Sizing 1–20 micros (up to 2 minis); more size when safer, less when skeptical. Signal report card today: ${d.todayStats.fired} fired · ${d.todayStats.hits} hit / ${d.todayStats.misses} miss · hit rate ${d.todayStats.hitRate}% · hypothetical $${fmt(d.todayStats.hypotheticalDollars,0)} (proxy prices, uncalibrated).</p>`;
+$('orbs').innerHTML=p.instruments.map(i=>{const o=i.orb;return `<div class="card" style="margin:0"><h2>${i.symbol} ORB — ${esc(o.statusLabel)}</h2>
+<div>Range ${fmt(o.low,1)} – ${fmt(o.high,1)} · mid ${fmt(o.mid,1)} · ${esc(o.dateLabel)}</div>
+<p>${esc(o.detail||'')}</p><div class="mut">0.5×/1× targets up ${fmt(o.targetUpHalf,1)}/${fmt(o.targetUp1,1)} · down ${fmt(o.targetDownHalf,1)}/${fmt(o.targetDown1,1)} · extension ${o.extensionMultiple??'—'}× · ${esc(o.retest||'')}</div></div>`}).join('');
+const t=p.cross.tape;
+$('tape').innerHTML=`<h2>Confirming tape — Finnhub real-time</h2>`+(t.ok?`<table><tr><th>Symbol</th><th>Price</th><th>Change</th><th>%</th><th>Day range</th><th>Vol 1m</th><th>Rel vol</th><th>Cum vol*</th></tr>
+${t.quotes.map(q=>`<tr><td>${q.symbol}</td><td>${fmt(q.price)}</td><td class="${cls(q.change)}">${fmt(q.change)}</td><td class="${cls(q.changePct)}">${fmt(q.changePct)}%</td><td class="mut">${fmt(q.dayLow)} – ${fmt(q.dayHigh)}</td><td>${q.volume?fmt(q.volume.minuteVolume,0):'—'}</td><td>${q.volume?.relVolume!=null?q.volume.relVolume+'×':'—'}</td><td>${q.volume?fmt(q.volume.cumulativeSinceConnect,0):'—'}</td></tr>`).join('')}</table>
+<p class="mut">MAG-7 breadth: ${p.cross.mag7.up} up / ${p.cross.mag7.down} down — ${esc(p.cross.mag7.note)} (${esc(p.cross.mag7.source)}). ${t.volumeSource?`Volume: ${esc(t.volumeSource)}; *cumulative since collector connect, not full-day.`:'Volume: websocket collector not connected yet — shown as —, never estimated.'}</p>`
+:`<p class="warn">Tape unavailable: ${esc(t.error||'no quotes')} — delayed data never substituted.</p>`);
+$('cards').innerHTML=p.instruments.map(i=>`<div class="card" style="margin:0"><h2>${i.symbol} detail</h2>
+<p><b>Location:</b> ${esc(i.locationNote)}<br><b>VWAP:</b> ${fmt(i.vwap,1)} · ${esc(i.vwapBands?.stretch||'')} — ${esc(i.vwapBands?.translation||'')}</p>
+<p><b>Pressure:</b> ${esc(i.pressure?.translation||'—')}</p>
+<p><b>Range left:</b> ${esc(i.rangeAtr?.enoughMove||'—')}</p>
+<p><b>Size:</b> planned ${i.sizing?.planMicros??'—'} micros · now ${i.sizing?.recommendedNow??'—'} — ${esc((i.sizing?.sizeRationale||[]).join(' '))}</p>
+<p class="mut">${esc(i.envEffect||'')}</p></div>`).join('');
+$('reads').innerHTML=`<h2>Environment votes</h2><table><tr><th>Read</th><th>Vote</th><th>Score</th></tr>
+${e.reads.map(r=>`<tr><td>${esc(r.title)}<div class="mut">${esc(r.reading)}</div></td><td>${esc(r.vote)}</td><td class="${cls(r.score)}">${r.score}/${r.weight}</td></tr>`).join('')}</table>`;
+$('log').innerHTML=`<h2>Recent signal changes</h2>`+(d.log||[]).map(l=>`<p><b>${l.instrument} ${esc(l.state)}</b>${l.grade?' · '+l.grade:''} <span class="mut">@ ${fmt(l.price,1)} · ${new Date(l.at).toLocaleTimeString('en-US',{timeZone:'America/New_York'})} ET</span></p>`).join('');
+$('sources').innerHTML=p.sources.map(s=>`<p><b>${esc(s.name)}</b> ${s.ok?'✅':'⚠️'}<br><span class="mut">${esc(s.detail)}</span></p>`).join('');
+tick();}
+load();setInterval(load,30000);setInterval(tick,5000);
+</script></body></html>
