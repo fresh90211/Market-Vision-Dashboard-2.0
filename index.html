@@ -521,7 +521,7 @@ if('Notification'in window&&Notification.permission==='granted')new Notification
 if(alertsOn&&i.bounce&&prevBounce[i.symbol]&&prevBounce[i.symbol]!==i.bounce.state&&['ALERT','TRIGGERED','FAILED'].includes(i.bounce.state)){beep();setTimeout(beep,350);
 if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' '+i.bounce.label);}}
 const html=`
-<div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span></div>
+<div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span> <span class="chip mono" style="border:1px solid var(--accent);color:var(--accent);vertical-align:middle" title="Build number — increments every data refresh push, like Smackers">Build ${d.build}</span></div>
 <div class="mut small">${mode==='mag7'?'MAG-7 + QQQ options-scalp mode · tap a name for its full detail':'ES/NQ scalping assistant · readings → translation → regime signal'}</div></div>
 <div style="text-align:right"><span class="mono" style="font-size:18px;font-weight:700">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET</span>
 <div style="font-weight:600;color:${p.session.cmeOpen?'#4ade80':'#f87171'}">${esc(p.session.phase)}</div></div></div>
@@ -571,7 +571,7 @@ ${(d.log||[]).length?d.log.map(l=>`<div class="small" style="padding:5px 0;borde
 <b style="color:${stateStyle(l.state)[1]}">${esc(l.state)}</b>${l.grade?` <span class="mono">Grade ${esc(l.grade)}</span>`:''}
 <span class="mono mut">· px ${fmt(l.price,1)} · ${esc(l.regime||'')}</span></div>`).join(''):'<p class="mut">No state changes logged yet.</p>'}</div>
 <p class="mut small" style="line-height:1.6">Paper/analysis only — never places trades. Environment votes roll up into the composite, which gates grade, size, and WAIT; sizing bands by grade (A 15–20, B 8–12, C 3–5, skeptical 1–2 micros). MES $5/pt/micro, MNQ $2/pt/micro. Defaults: $500 goal / -$300 hard / -$150 soft / $100 per-trade cap. Thresholds are uncalibrated priors from the Market Vision framework. Silver Bullet windows 3–4, 10–11, 14–15 ET. Data refreshes every minute server-side; this page re-reads every 30s and ticks ES/NQ proxy prices every 5s.</p>`;
-$('#app').innerHTML=html;
+document.title='Market Vision Dashboard · Build '+d.build;$('#app').innerHTML=html;
 for(const i of p.instruments){prevState[i.symbol]=i.signal;prevBounce[i.symbol]=i.bounce?.state;}}
 load();setInterval(load,30000);setInterval(tick,5000);setInterval(()=>{const m=$('#meta');if(m&&D){const age=Math.max(0,Math.round((Date.now()-D.payload.asOf)/1000));m.textContent=` · build ${D.build} · snapshot ${age}s old · auto-refresh 30s`;}},1000);
 </script></body></html>
