@@ -2,18 +2,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
 <title>Market Vision Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0a0e14;--surface:#11161f;--tx:#e6edf3;--dim:#8b98a9;--border:#1e2735;--accent:#22d3ee;
 --grn:#4ade80;--grn2:#22c55e;--red:#f87171;--red2:#ef4444;--amb:#fbbf24;--amb2:#f59e0b;--stone:#a8a29e}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:12px 16px}
-.wrap{max-width:72rem;margin:0 auto;display:flex;flex-direction:column;gap:12px}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
-h2.ph{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;color:var(--dim);margin:0 0 10px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;letter-spacing:.01em;padding:12px 16px}
+.wrap{max-width:72rem;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.mono{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+.disp{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.01em}
+.card{background:linear-gradient(180deg,#131a26,#10151f);border:1px solid var(--border);border-radius:14px;padding:16px 18px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+h2.ph{font-family:"Space Grotesk",Inter,sans-serif;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.16em;color:var(--dim);margin:0 0 12px;padding-left:10px;border-left:3px solid var(--accent)}
 .grid2{display:grid;grid-template-columns:1fr;gap:12px}@media(min-width:1024px){.grid2{grid-template-columns:1fr 1fr}}
 .grid2md{display:grid;grid-template-columns:1fr;gap:12px}@media(min-width:768px){.grid2md{grid-template-columns:1fr 1fr}}
 .mut{color:var(--dim)}.small{font-size:12px}.pos{color:var(--grn)}.neg{color:var(--red)}.warn{color:var(--amb)}
-.inset{background:rgba(0,0,0,.3);border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+.inset{background:rgba(0,0,0,.35);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
 .lbl{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
 button{min-height:32px;background:transparent;border:1px solid var(--border);color:var(--dim);border-radius:8px;padding:4px 12px;cursor:pointer;font:inherit;font-size:13px}
 button.on,button.cy{border-color:var(--accent);color:var(--accent);font-weight:600}
@@ -66,7 +69,7 @@ const changed=prevState[i.symbol]&&prevState[i.symbol]!==i.signal;
 return `<div class="card ${changed?'flash':''}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
 <div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol}</span>
 <span class="mono" id="live-${i.symbol}" style="font-size:24px;font-weight:700">${fmt(livePx[i.symbol]||i.price,dec)}</span></div>
-<div class="row" style="align-items:baseline"><span style="font-size:32px;font-weight:900;color:${fg};line-height:1.1">${esc(i.signal)}</span>
+<div class="row" style="align-items:baseline"><span class="disp" style="font-size:34px;font-weight:700;color:${fg};line-height:1.1">${esc(i.signal)}</span>
 ${i.grade?`<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(i.grade)}</span>`:''}
 ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGED</span>':''}</div>
 <div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
@@ -79,6 +82,8 @@ ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGE
 <div class="mono" style="font-size:20px;font-weight:900;color:${fg}">${sz.recommendedNow??0} micros now · plan ${sz.planMicros??'—'}${sz.plannedRange?` (range ${sz.plannedRange[0]}–${sz.plannedRange[1]})`:''}</div>
 <div class="mono mut small">${sz.planMicros??'—'} micros = $${fmt(sz.dollarsPerPoint,0)}/pt · ${fmt(sz.pointsToGoal,1)} pts = goal</div>
 <div>${esc(sz.waitGuidance||'')}</div>
+${(()=>{const z=(sz.entryZones||[]).find(z=>z.favored);return z?`<div class="small" style="margin-top:4px">⭐ Best entry zone: <b>${esc(z.name)} ${fmt(z.price,dec)}</b> <span class="mut">(${sgn(z.distPts,dec)} pts) — trigger: pullback there + confirmation candle/structure trigger; ${sz.planMicros} micros only on confirm, 0 until then</span></div>`:''})()}
+${i.targetPassed?'<div class="small warn" style="margin-top:4px">⚠ Target already reached/passed on proxy — plan played out, wait for fresh setup.</div>':''}
 <div class="mono mut small">risk to invalidation $${fmt(sz.riskDollars,0)} · target pays $${fmt(sz.rewardDollars,0)} (${fmt(sz.rewardGoalPct,0)}% of goal) · ${sz.tradesAtTargetToGoal??'—'} trades at target to goal</div></div>
 <p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(esc).join(' · ')}</span></p>
 <div class="inset small" style="font-weight:500">🌐 Environment effect: ${esc(i.envEffect||'')}</div>
@@ -91,8 +96,8 @@ const sits=e.reads.filter(r=>r.vote==='sit');
 return `<div class="card" style="background:${bg};border:2px solid ${tone}">
 <div class="row spread"><h2 class="ph" style="margin:0">Environment composite — every reading below rolls up into this, and this feeds the ES/NQ signals above</h2>
 <span class="mono mut small">-100 bearish · 0 mixed · +100 bullish</span></div>
-<div class="row" style="align-items:baseline"><span class="mono" style="font-size:48px;font-weight:900;color:${tone}">${score>0?'+':''}${score}</span>
-<span style="font-size:26px;font-weight:900;color:${tone}">${esc(e.state)}</span></div>
+<div class="row" style="align-items:baseline"><span class="mono" style="font-size:52px;font-weight:700;color:${tone}">${score>0?'+':''}${score}</span>
+<span class="disp" style="font-size:27px;font-weight:700;color:${tone}">${esc(e.state)}</span></div>
 <div class="gauge"><div class="zero"></div><div class="fill" style="left:${score<0?50+score/2:50}%;width:${Math.abs(score)/2}%;background:${tone}"></div></div>
 <p style="margin:6px 0">${esc(e.summary)}</p>
 <div class="grid2md">
@@ -142,7 +147,7 @@ const ext=o.extensionMultiple;
 return `<div class="card" style="background:${bg};border:2px solid ${ring}">
 <div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
 <span class="mono mut small">${esc(o.dateLabel)} · live proxy candles · levels ${o.official?'OFFICIAL':'not official yet'}</span></div>
-<div class="row" style="align-items:baseline"><span style="font-size:26px;font-weight:900;color:${tone}">${dir>0?'▲ ':dir<0?'▼ ':''}${esc(o.statusLabel)}</span>
+<div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:${tone}">${dir>0?'▲ ':dir<0?'▼ ':''}${esc(o.statusLabel)}</span>
 ${o.inPlay?`<span class="chip" style="border:1px solid ${ring};color:${tone}">IN PLAY</span>`:''}</div>
 <p style="margin:6px 0">${esc(o.detail||'')}</p>
 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
@@ -328,12 +333,13 @@ function render(){const d=D,p=d.payload,age=Math.max(0,Math.round((Date.now()-p.
 for(const i of p.instruments){if(alertsOn&&prevState[i.symbol]&&prevState[i.symbol]!==i.signal){beep();
 if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' → '+i.signal);}}
 const html=`
-<div class="card"><div class="row spread"><div><div style="font-size:16px;font-weight:900">Market Vision Dashboard</div>
+<div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span></div>
 <div class="mut small">ES/NQ scalping assistant · readings → translation → regime signal</div></div>
 <div style="text-align:right"><span class="mono" style="font-size:18px;font-weight:700">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET</span>
 <div style="font-weight:600;color:${p.session.cmeOpen?'#4ade80':'#f87171'}">${esc(p.session.phase)}</div></div></div>
 <div class="row spread" style="margin-top:6px"><span class="small">${p.session.silverBullet?`<span class="chip" style="background:#fbbf24;color:#000;font-weight:900">⚡ ${esc(p.session.silverBullet)}</span>`:`<span class="mut">${esc(p.session.nextWindow||'')}</span>`}
-<span class="mut" id="meta"> · build ${d.build} · snapshot ${age}s old · auto-refresh 30s</span></span>
+<span class="mut" id="meta"> · build ${d.build} · snapshot ${age}s old · auto-refresh 30s</span>
+<span class="mut small"> · tape/price/candles/sizing live each minute; signal/regime/environment from engine seed${p.engineAsOf?' '+etTime(p.engineAsOf)+' ET':''}</span></span>
 <span><button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
 ${p.session.cmeOpen?'':'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>'}

@@ -59,6 +59,7 @@ def seed_from_state(path):
         for k in ("candles1m", "candles5m", "ema9_1m", "ema21_1m", "vwapSeries"):
             i.pop(k, None)
     old = json.load(open(DATA)) if os.path.exists(DATA) else {"build": 0}
+    p["engineAsOf"] = p.get("asOf")
     return {"build": old.get("build", 0) + 1, "payload": p, "pnl": d["pnl"],
             "todayStats": d["outcomes"]["todayStats"], "log": d["log"][:8]}
 
@@ -129,8 +130,79 @@ def refresh_tape(data):
         p["session"]["etClock"] = datetime.now(ZoneInfo("America/New_York")).strftime("%-I:%M %p ET")
     except Exception:
         pass
+    recompute_derived(data)
     p["asOf"] = int(time.time() * 1000)
     data["build"] = data.get("build", 0) + 1
+    return data
+
+
+GRADE_BAND = {"A": (15, 20), "B": (8, 12), "C": (3, 5)}
+
+def recompute_derived(data):
+    """Recompute goal/sizing/entry-zone math from CURRENT proxy price each
+    build (seed values go stale within minutes). Signal/grade/regime/env
+    still come from the artifact engine seed — labeled on the page."""
+    p = data["payload"]
+    goal = (data.get("pnl") or {}).get("settings", {}).get("goal", 500)
+    remaining = (data.get("pnl") or {}).get("remaining", goal)
+    cap = (data.get("pnl") or {}).get("settings", {}).get("perTradeCap", 100)
+    for i in p["instruments"]:
+        px, dec = i["price"], (1 if i["symbol"] == "ES" else 0)
+        short = "SHORT" in i["signal"]
+        for lv in i.get("levels", []):
+            lv["dist"] = round(lv["price"] - px, dec)
+        above = [l for l in i.get("levels", []) if l["price"] > px]
+        below = [l for l in i.get("levels", []) if l["price"] < px]
+        if above: i["nearestAbove"] = min(above, key=lambda l: l["price"])
+        if below: i["nearestBelow"] = max(below, key=lambda l: l["price"])
+        sz = i.setdefault("sizing", {})
+        pv = sz.get("pointValuePerMicro") or (5 if i["symbol"] == "ES" else 2)
+        band = GRADE_BAND.get(i.get("grade"), (1, 2))
+        zones = sz.get("entryZones") or []
+        for z in zones:
+            z["distPts"] = round(z["price"] - px, dec)
+            z["side"] = "above" if z["price"] > px else "below"
+        pullback = [z for z in zones if (z["price"] > px) == short] or zones
+        fav = min(pullback, key=lambda z: abs(z["price"] - px)) if pullback else None
+        for z in zones: z["favored"] = z is fav
+        entry = fav["price"] if fav else px
+        risk_pts = abs(i["invalidation"] - entry) if i.get("invalidation") else 0
+        max_by_cap = int(cap // (risk_pts * pv)) if risk_pts else band[1]
+        plan = max(1, min(band[1], max_by_cap or 1, sz.get("planMicros") or band[0]))
+        if max_by_cap >= band[0]:
+            plan = max(band[0], min(plan, band[1])) if (sz.get("planMicros") or 0) >= band[0] else plan
+        sz.update(dailyGoal=goal, pointValuePerMicro=pv, planMicros=plan,
+                  plannedRange=[min(plan, band[0]) if max_by_cap < band[0] else band[0], band[1]],
+                  dollarsPerPoint=plan * pv,
+                  pointsToGoal=round(remaining / (plan * pv), 1) if plan else None,
+                  riskDollars=round(risk_pts * plan * pv),
+                  rewardDollars=round(abs(entry - i["target"]) * plan * pv) if i.get("target") else None,
+                  maxMicrosByCap=max_by_cap, perTradeCap=cap)
+        if sz["rewardDollars"] is not None:
+            sz["rewardGoalPct"] = round(sz["rewardDollars"] / goal * 100)
+            sz["tradesAtTargetToGoal"] = max(1, round(goal / sz["rewardDollars"])) if sz["rewardDollars"] else None
+        sz["goalPriceLong"] = round(px + remaining / (plan * pv), dec)
+        sz["goalPriceShort"] = round(px - remaining / (plan * pv), dec)
+        for pth in sz.get("paths", []):
+            dpp = pth["micros"] * pv
+            pth["dollarsPerPoint"] = dpp
+            pth["pointsOneTrade"] = round(remaining / dpp, 2)
+            pth["pointsPerTradeTwo"] = round(remaining / dpp / 2, 2)
+            pth["pointsPerTradeThree"] = round(remaining / dpp / 3, 2)
+        i["targetPassed"] = bool(i.get("target") and ((short and px <= i["target"]) or (not short and px >= i["target"] and "LONG" in i["signal"])))
+        if i["targetPassed"]:
+            sz["waitGuidance"] = ("Target already reached/passed on the proxy — this plan is played out. "
+                "Wait for a fresh engine setup; don't chase the move already made.")
+            sz["recommendedNow"] = 0
+        elif fav and i["signal"] not in ("NO TRADE", "WAIT"):
+            sz["waitGuidance"] = (f"WAIT for the pullback — best place to place it is {fav['name']} "
+                f"{fav['price']:,.{dec}f} ({abs(fav['distPts'])} pts {'above' if fav['distPts']>0 else 'below'}); "
+                f"planned {plan} micros only when a trigger confirms there. "
+                f"Chasing mid-range risks the goal for a worse entry.")
+        sz["goalNote"] = (f"${goal} goal: {plan} micros = ${plan*pv}/pt · "
+            f"{sz['pointsToGoal']} pts = goal in one trade "
+            f"(grade {i.get('grade') or '—'} band {band[0]}–{band[1]} micros, "
+            f"cap ${cap}/trade allows {max_by_cap} at this invalidation distance).")
     return data
 
 
