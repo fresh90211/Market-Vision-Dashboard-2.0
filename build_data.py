@@ -682,6 +682,36 @@ def recompute_derived(data):
             f"cap ${cap}/trade allows {max_by_cap} at this invalidation distance).")
     return data
 
+def latest_dos_brief(today):
+    """Fresh's existing D.O.S. Morning Brief (~8:45 AM ET daily) — embed the
+    latest dated brief file; stale-labeled when it is not today's. Public
+    link re-shared daily under Fresh's Nov 5 standing approval."""
+    import glob, re
+    roots = [os.path.expanduser("~/workspace/goals/d-o-s-morning-brief/briefs"),
+             os.path.expanduser("~/workspace/goals/d-o-s-morning-brief/hidden_files")]
+    best = None
+    for root in roots:
+        for path in glob.glob(os.path.join(root, "*.md")):
+            m = re.search(r"(20\d\d-\d\d-\d\d)", os.path.basename(path))
+            if not m or "run_log" in os.path.basename(path):
+                continue
+            if best is None or m.group(1) > best[0]:
+                best = (m.group(1), path)
+    if not best:
+        return {"dateET": None, "markdown": "", "stale": True,
+                "staleNote": "No D.O.S. Morning Brief file found.",
+                "url": "https://muse.ai/s/d-o-s-morning-brief-yh6xcxtxv3qxvxbe/gHR2NWd4csT1GZzKVz6-dzrU1bPAOAExfoMLYH6Z76E"}
+    date, path = best
+    try:
+        md = open(path, encoding="utf-8", errors="replace").read()[:24000]
+    except Exception:
+        md = ""
+    return {"dateET": date, "markdown": md, "sourceFile": os.path.basename(path),
+            "stale": date != today,
+            "staleNote": None if date == today else
+                         f"Latest D.O.S. Morning Brief is {date} ET — not today's yet.",
+            "url": "https://muse.ai/s/d-o-s-morning-brief-yh6xcxtxv3qxvxbe/gHR2NWd4csT1GZzKVz6-dzrU1bPAOAExfoMLYH6Z76E"}
+
 
 def build_day_brief(data):
     """Day Brief regenerated every build (premarket + intraday), date-stamped.
@@ -750,7 +780,8 @@ def build_day_brief(data):
         "staleNote": (None if engine_date == today else
                       f"Engine seed is from {engine_date or 'unknown date'} ET — "
                       "macro/calendar/regime may be stale; tape/bounce/zones are live."),
-        "note": "Auto-regenerated every build (premarket from 8:30 AM ET + intraday). Proxy levels, analysis only.",
+        "dosBrief": latest_dos_brief(today),
+        "note": "Daily Brief = Fresh's D.O.S. Morning Brief (8:45 AM ET) embedded automatically + live Market Vision plan below. Proxy levels, analysis only.",
     }
     return p["dayBrief"]
 

@@ -119,12 +119,19 @@ function dayBriefCard(p){const b=p.dayBrief;if(!b)return'';
 const todayET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
 const stale=b.stale||b.dateET!==todayET;
 return `<div class="card" style="border:2px solid var(--accent)">
-<div class="row spread"><h2 class="ph" style="margin:0">📰 Day Brief — ${esc(b.dateET)} ET · ${esc(b.phase)} · auto-updates daily</h2>
-<button class="cy" onclick="toggleBrief()">${briefOpen?'Close':'Expand Day Brief'}</button></div>
+<div class="row spread"><h2 class="ph" style="margin:0">📰 Daily Brief — D.O.S. Morning Brief + live plan · ${esc(b.dateET)} ET · ${esc(b.phase)} · auto-updates daily</h2>
+<button class="cy" onclick="toggleBrief()">${briefOpen?'Close':'Expand Daily Brief'}</button></div>
 <div class="disp" style="font-size:20px;font-weight:700;margin:6px 0">${esc(b.headline)}</div>
 <p style="margin:4px 0">${esc(b.summary)}</p>
 <div class="mono mut small">generated ${etTime(b.generatedAt)} ET · engine seed ${b.engineAsOf?etTime(b.engineAsOf)+' ET':'—'}${stale?' · ⚠ STALE — '+esc(b.staleNote||'not today'):''}</div>
-${briefOpen?`<div style="margin-top:10px">
+${briefOpen?`<div style="position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:50;overflow:auto;padding:18px" onclick="if(event.target===this)toggleBrief()">
+<div class="card" style="max-width:56rem;margin:0 auto;border:2px solid var(--accent)">
+<div class="row spread"><h2 class="ph" style="margin:0">📰 Daily Brief — ${esc(b.dosBrief?.dateET||b.dateET)} ET</h2>
+<span><a href="${esc(b.dosBrief?.url||'#')}" target="_blank" rel="noopener">Open D.O.S. page</a>
+<button class="cy" onclick="toggleBrief()">Close</button></span></div>
+${b.dosBrief?.stale?`<p class="warn small">⚠ STALE — ${esc(b.dosBrief.staleNote||'')}</p>`:''}
+<pre style="white-space:pre-wrap;font:13px/1.55 Inter,sans-serif;margin:10px 0">${esc(b.dosBrief?.markdown||'D.O.S. Morning Brief content unavailable — use the D.O.S. page link above.')}</pre>
+<h2 class="ph" style="margin-top:14px">Live Market Vision plan — updated ${etTime(b.generatedAt)} ET</h2>
 <p>${esc(b.brief||'')}</p>
 <h2 class="ph">Overnight / macro</h2>
 ${(b.overnight||[]).map(m=>`<div class="kv small"><span>${esc(m.label)}</span><span class="v ${cls(m.changePct)}">${fmt(m.price)} (${sgn(m.changePct)}%)</span></div>`).join('')}
@@ -141,7 +148,7 @@ ${(b.plans||[]).map(pl=>{const dec=pl.symbol==='ES'?1:0;return `<div class="inse
 <p class="small" style="margin:4px 0">${esc(pl.plan)}</p>
 <p class="small mut" style="margin:4px 0"><b>Kill it if:</b> ${(pl.killConditions||[]).map(esc).join(' · ')}</p></div>`}).join('')}
 ${(b.headlines||[]).length?`<h2 class="ph" style="margin-top:10px">Catalyst headlines</h2>${b.headlines.map(h=>`<div class="small" style="padding:4px 0;border-top:1px solid var(--border)"><span class="chip" style="background:rgba(0,0,0,.4);color:${h.direction==='bullish'?'#4ade80':h.direction==='bearish'?'#f87171':'#8b98a9'}">${esc(h.tag)} · ${esc(h.direction)}</span> ${esc(h.title)}</div>`).join('')}`:''}
-<p class="mut small">${esc(b.note||'')}</p></div>`:''}</div>`}
+<p class="mut small">${esc(b.note||'')}</p></div></div>`:''}</div>`}
 window.toggleBrief=()=>{briefOpen=!briefOpen;render();};
 function envCard(p){const e=p.environment,score=e.score;
 const[bg,tone]=/SIT/.test(e.state)?['#2a1e05','#fbbf24']:score>=15?['#052e16','#4ade80']:score<=-15?['#2e0a0a','#f87171']:['#1c1917','#a8a29e'];
@@ -397,7 +404,7 @@ const html=`
 <div class="row spread" style="margin-top:6px"><span class="small">${p.session.silverBullet?`<span class="chip" style="background:#fbbf24;color:#000;font-weight:900">⚡ ${esc(p.session.silverBullet)}</span>`:`<span class="mut">${esc(p.session.nextWindow||'')}</span>`}
 <span class="mut" id="meta"> · build ${d.build} · snapshot ${age}s old · auto-refresh 30s</span>
 <span class="mut small"> · tape/price/candles/sizing/bounce live each minute; signal/regime/environment re-seeded from engine every ~5 min${p.engineAsOf?' '+etTime(p.engineAsOf)+' ET':''}</span></span>
-<span><button class="cy" onclick="toggleBrief()">📰 Day Brief</button>
+<span><button class="cy" onclick="toggleBrief()">📰 Daily Brief</button>
 <button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
 ${p.session.cmeOpen?'':'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>'}
