@@ -217,6 +217,10 @@ def recompute_derived(data):
             past = [c for c in candles if c[0] <= anch_at]
             if past:  # anchor + proxy move since anchor time (basis assumed constant)
                 i["futuresEstimate"] = round(anch + (px - past[-1][4]), dec)
+                i["futuresShift"] = round(i["futuresEstimate"] - px, dec)
+                age_min = (time.time() * 1000 - anch_at) / 60000
+                i["futuresUncertainty"] = ("±a few pts" if age_min <= 15 else
+                    "±10+ pts — anchor stale, treat as rough zone only")
                 i["futuresEstimateNote"] = "delayed anchor + proxy move since anchor time; basis assumed constant — estimate, not a CME print"
         except Exception as e:
             print("yahoo anchor failed", i["symbol"], e)

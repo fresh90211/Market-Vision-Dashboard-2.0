@@ -64,6 +64,7 @@ async function load(){try{const r=await fetch('data.json?v='+Date.now(),{cache:'
 catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';}}
 function beep(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator(),g=ctx.createGain();
 o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.25);}catch(e){}}
+const fut=(i,v,dec)=>i.futuresShift!=null&&v!=null?` <span class="mut small">≈ futures ${fmt(v+i.futuresShift,dec)} (${esc(i.futuresUncertainty||'estimate')})</span>`:'';
 function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=i.symbol==='ES'?1:0,sz=i.sizing||{};
 const changed=prevState[i.symbol]&&prevState[i.symbol]!==i.signal;
 return `<div class="card ${changed?'flash':''}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
@@ -75,14 +76,14 @@ ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGE
 <div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
 <ul>${(i.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
 <div class="grid2md" style="gap:10px;margin-top:10px">
-<div class="inset"><div class="lbl">Invalidation</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">${fmt(i.invalidation,dec)}</div></div>
-<div class="inset"><div class="lbl">Target</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">${fmt(i.target,dec)}</div>
+<div class="inset"><div class="lbl">Invalidation · proxy level</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">${fmt(i.invalidation,dec)}${fut(i,i.invalidation,dec)}</div><div class="mut small">${i.invalidation!=null?fmt(Math.abs(i.invalidation-(livePx[i.symbol]||i.price)),dec)+' pts away':''}</div></div>
+<div class="inset"><div class="lbl">Target · proxy level</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">${fmt(i.target,dec)}${fut(i,i.target,dec)}</div><div class="mut small">${i.target!=null?fmt(Math.abs(i.target-(livePx[i.symbol]||i.price)),dec)+' pts away':''}</div>
 <div class="mut small">${esc(i.targetNote||'')}</div></div></div>
 <div class="inset" style="margin-top:10px"><div class="lbl">Size · $${sz.dailyGoal||500} goal</div>
 <div class="mono" style="font-size:20px;font-weight:900;color:${fg}">${sz.recommendedNow??0} micros now · plan ${sz.planMicros??'—'}${sz.plannedRange?` (range ${sz.plannedRange[0]}–${sz.plannedRange[1]})`:''}</div>
 <div class="mono mut small">${sz.planMicros??'—'} micros = $${fmt(sz.dollarsPerPoint,0)}/pt · ${fmt(sz.pointsToGoal,1)} pts = goal</div>
 <div>${esc(sz.waitGuidance||'')}</div>
-${(()=>{const z=(sz.entryZones||[]).find(z=>z.favored);return z?`<div class="small" style="margin-top:4px">⭐ Best entry zone: <b>${esc(z.name)} ${fmt(z.price,dec)}</b> <span class="mut">(${sgn(z.distPts,dec)} pts) — trigger: pullback there + confirmation candle/structure trigger; ${sz.planMicros} micros only on confirm, 0 until then</span></div>`:''})()}
+${(()=>{const z=(sz.entryZones||[]).find(z=>z.favored);return z?`<div class="small" style="margin-top:4px">⭐ Best entry zone: <b>${esc(z.name)} ${fmt(z.price,dec)} proxy</b>${fut(i,z.price,dec)} <span class="mut">(${sgn(z.distPts,dec)} pts) — trigger: pullback there + confirmation candle/structure trigger; ${sz.planMicros} micros only on confirm, 0 until then</span></div>`:''})()}
 ${i.targetPassed?'<div class="small warn" style="margin-top:4px">⚠ Target already reached/passed on proxy — plan played out, wait for fresh setup.</div>':''}
 <div class="mono mut small">risk to invalidation $${fmt(sz.riskDollars,0)} · target pays $${fmt(sz.rewardDollars,0)} (${fmt(sz.rewardGoalPct,0)}% of goal) · ${sz.tradesAtTargetToGoal??'—'} trades at target to goal</div></div>
 <p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(esc).join(' · ')}</span></p>
