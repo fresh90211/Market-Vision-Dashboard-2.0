@@ -130,6 +130,8 @@ def refresh_tape(data):
         p["session"]["etClock"] = datetime.now(ZoneInfo("America/New_York")).strftime("%-I:%M %p ET")
     except Exception:
         pass
+    for _i in p["instruments"]:
+        recompute_orb(_i)
     recompute_derived(data)
     p["asOf"] = int(time.time() * 1000)
     data["build"] = data.get("build", 0) + 1
@@ -146,6 +148,105 @@ def yahoo_anchor(sym):
     with urllib.request.urlopen(req, timeout=15) as f:
         m = json.load(f)["chart"]["result"][0]["meta"]
     return float(m["regularMarketPrice"]), int(m["regularMarketTime"]) * 1000
+
+
+def recompute_orb(i):
+    """Recompute ORB confirmation/extension from today's full 1m proxy
+    candles (seed state goes stale; NQ confirmed 12:05 PM ET Dec 14 while
+    seed still said TESTING 0/2 with price 200+ pts through the low)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    o = i.get("orb") or {}
+    if not o.get("high") or not o.get("low"):
+        return
+    px, dec = i["price"], (1 if i["symbol"] == "ES" else 0)
+    o["distToHigh"] = round(px - o["high"], dec)
+    o["distToLow"] = round(px - o["low"], dec)
+    rng = o["range"] or (o["high"] - o["low"])
+    try:
+        et = ZoneInfo("America/New_York")
+        now_et = datetime.now(et)
+        start = int(now_et.replace(hour=9, minute=25, second=0, microsecond=0).timestamp() * 1000)
+        req = urllib.request.Request("https://api.hyperliquid.xyz/info",
+            data=json.dumps({"type": "candleSnapshot", "req": {"coin": i["proxyCoin"],
+                "interval": "1m", "startTime": start,
+                "endTime": int(time.time() * 1000)}}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as f:
+            candles = json.load(f)
+    except Exception as e:
+        print("orb scan failed", i["symbol"], e)
+        return
+    def healthy(c, direction):
+        op, hi, lo, cl = (float(c[k]) for k in ("o", "h", "l", "c"))
+        if hi - lo <= 0 or abs(cl - op) / (hi - lo) < 0.60:
+            return False
+        return (cl < op and op < o["low"] and cl < o["low"]) if direction < 0 else \
+               (cl > op and op > o["high"] and cl > o["high"])
+    marked = o.get("markedAt") or (start + 20 * 60000)
+    found = None
+    for direction in (-1, 1):
+        run = []
+        for c in candles:
+            if c["t"] < marked:
+                continue
+            run = run + [c] if healthy(c, direction) else []
+            if len(run) >= 2:
+                found = (direction, run[-2:])
+                break
+        if found:
+            break
+    if found:
+        direction, pair = found
+        o["direction"] = direction
+        o["confirmCount"] = 2
+        o["confirmDirection"] = direction
+        if not o.get("confirmedAt") or abs((o.get("confirmDirection") or 0)) != 1:
+            o["confirmedAt"] = pair[-1]["t"] + 60000
+            o["confirmationPrice"] = float(pair[-1]["c"])
+        o["confirmCandles"] = [{"at": c["t"], "close": float(c["c"]),
+            "bodyPct": round(abs(float(c["c"]) - float(c["o"])) /
+                             max(1e-9, float(c["h"]) - float(c["l"])) * 100)}
+            for c in pair]
+        o["confirmQuality"] = ("Confirmation quality — bodies " +
+            " / ".join(f"{c['bodyPct']}%" for c in o["confirmCandles"]) +
+            " of range (builder candle scan)")
+        extreme = (min(float(c["l"]) for c in candles) if direction < 0
+                   else max(float(c["h"]) for c in candles))
+        ext_pts = (o["low"] - extreme) if direction < 0 else (extreme - o["high"])
+        o["extremePrice"] = extreme
+        o["maxExtensionPts"] = round(max(0, ext_pts), dec)
+        cur = (o["low"] - px) if direction < 0 else (px - o["high"])
+        o["currentExtensionPts"] = round(cur, dec)
+        o["extensionMultiple"] = round(max(0, ext_pts) / rng, 2) if rng else None
+        o["targetMultipleReached"] = (1 if o["extensionMultiple"] >= 1 else
+                                      0.5 if o["extensionMultiple"] >= 0.5 else None)
+        for t in (o.get("downTargets") if direction < 0 else o.get("upTargets")) or []:
+            t["reached"] = bool(extreme <= t["price"]) if direction < 0 else bool(extreme >= t["price"])
+        word = "DOWN" if direction < 0 else "UP"
+        when = datetime.fromtimestamp(o["confirmedAt"] / 1000, et).strftime("%-I:%M %p ET")
+        if o["extensionMultiple"] >= 1:
+            o["statusLabel"] = f"ORB COMPLETE {word} — PLAYED OUT · DONE"
+            o["phase"] = "complete"; o["inPlay"] = False
+            o["outcome"] = f"1x extension reached (max {o['extensionMultiple']}x)"
+            o["detail"] = (f"Confirmed {word.lower()} {when} (two healthy 1m candles, builder scan); "
+                           f"1x range extension reached — ORB play finished, don't chase it as an ORB trade.")
+        else:
+            o["statusLabel"] = f"ORB CONFIRMED {word} — IN PLAY"
+            o["phase"] = "confirmed"; o["inPlay"] = True
+            o["detail"] = (f"Confirmed {word.lower()} {when} (two healthy 1m candles, builder scan); "
+                           f"max extension {o['extensionMultiple']}x range so far.")
+    elif px < o["low"] or px > o["high"]:
+        # Sustained beyond line but no healthy pair in data: say so honestly.
+        direction = -1 if px < o["low"] else 1
+        o["direction"] = direction
+        cur = (o["low"] - px) if direction < 0 else (px - o["high"])
+        o["currentExtensionPts"] = round(cur, dec)
+        o["extensionMultiple"] = round(max(0, cur) / rng, 2) if rng else None
+        o["statusLabel"] = ("ORB BEYOND LOW — confirmation missed/unconfirmed"
+                            if direction < 0 else "ORB BEYOND HIGH — confirmation missed/unconfirmed")
+        o["detail"] = ("Price is sustained beyond the ORB line but no two consecutive healthy "
+                       "1m candles printed in the proxy data — flagged honestly, not confirmed.")
 
 
 def recompute_derived(data):
