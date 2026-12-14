@@ -138,6 +138,16 @@ def refresh_tape(data):
 
 GRADE_BAND = {"A": (15, 20), "B": (8, 12), "C": (3, 5)}
 
+def yahoo_anchor(sym):
+    import urllib.parse
+    u = ("https://query1.finance.yahoo.com/v8/finance/chart/"
+         + urllib.parse.quote(sym) + "?interval=1m&range=1d")
+    req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=15) as f:
+        m = json.load(f)["chart"]["result"][0]["meta"]
+    return float(m["regularMarketPrice"]), int(m["regularMarketTime"]) * 1000
+
+
 def recompute_derived(data):
     """Recompute goal/sizing/entry-zone math from CURRENT proxy price each
     build (seed values go stale within minutes). Signal/grade/regime/env
@@ -199,6 +209,17 @@ def recompute_derived(data):
                 f"{fav['price']:,.{dec}f} ({abs(fav['distPts'])} pts {'above' if fav['distPts']>0 else 'below'}); "
                 f"planned {plan} micros only when a trigger confirms there. "
                 f"Chasing mid-range risks the goal for a worse entry.")
+        try:  # delayed Yahoo futures anchor, refreshed each build
+            anch, anch_at = yahoo_anchor("ES=F" if i["symbol"] == "ES" else "NQ=F")
+            i["futuresAnchor"], i["futuresAnchorAt"] = anch, anch_at
+            i["basis"] = round(px - anch, dec)
+            candles = i.get("candles1m") or []
+            past = [c for c in candles if c[0] <= anch_at]
+            if past:  # anchor + proxy move since anchor time (basis assumed constant)
+                i["futuresEstimate"] = round(anch + (px - past[-1][4]), dec)
+                i["futuresEstimateNote"] = "delayed anchor + proxy move since anchor time; basis assumed constant — estimate, not a CME print"
+        except Exception as e:
+            print("yahoo anchor failed", i["symbol"], e)
         sz["goalNote"] = (f"${goal} goal: {plan} micros = ${plan*pv}/pt · "
             f"{sz['pointsToGoal']} pts = goal in one trade "
             f"(grade {i.get('grade') or '—'} band {band[0]}–{band[1]} micros, "

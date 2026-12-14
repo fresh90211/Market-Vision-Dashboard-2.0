@@ -67,7 +67,7 @@ o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(ctx.destination);o
 function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=i.symbol==='ES'?1:0,sz=i.sizing||{};
 const changed=prevState[i.symbol]&&prevState[i.symbol]!==i.signal;
 return `<div class="card ${changed?'flash':''}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
-<div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol}</span>
+<div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol} <span class="mut small" style="font-weight:500">Hyperliquid index proxy — real-time, NOT CME futures print</span></span>
 <span class="mono" id="live-${i.symbol}" style="font-size:24px;font-weight:700">${fmt(livePx[i.symbol]||i.price,dec)}</span></div>
 <div class="row" style="align-items:baseline"><span class="disp" style="font-size:34px;font-weight:700;color:${fg};line-height:1.1">${esc(i.signal)}</span>
 ${i.grade?`<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(i.grade)}</span>`:''}
@@ -87,7 +87,8 @@ ${i.targetPassed?'<div class="small warn" style="margin-top:4px">⚠ Target alre
 <div class="mono mut small">risk to invalidation $${fmt(sz.riskDollars,0)} · target pays $${fmt(sz.rewardDollars,0)} (${fmt(sz.rewardGoalPct,0)}% of goal) · ${sz.tradesAtTargetToGoal??'—'} trades at target to goal</div></div>
 <p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(esc).join(' · ')}</span></p>
 <div class="inset small" style="font-weight:500">🌐 Environment effect: ${esc(i.envEffect||'')}</div>
-<div class="mono mut small" style="margin-top:8px">${esc(i.proxyCoin)} proxy live ${fmt(i.price,dec)} · Yahoo delayed anchor ${fmt(i.futuresAnchor,dec)} @ ${etTime(i.futuresAnchorAt)} ET (not in signal) · basis ${sgn(i.basis,1)} · day ${sgn(i.dayChangePct)}%</div>
+<div class="mono mut small" style="margin-top:8px">${esc(i.proxyCoin)} proxy live ${fmt(i.price,dec)} (ticks 5s in your browser) · Yahoo delayed futures anchor ${fmt(i.futuresAnchor,dec)} @ ${etTime(i.futuresAnchorAt)} ET (${i.futuresAnchorAt?Math.max(0,Math.round((Date.now()-i.futuresAnchorAt)/60000)): '—'}m old, not in signal) · proxy−anchor ${sgn(i.basis,1)} (includes delay gap) · day ${sgn(i.dayChangePct)}%</div>
+${i.futuresEstimate?`<div class="mono small" style="margin-top:2px">≈ futures estimate <b>${fmt(i.futuresEstimate,dec)}</b> <span class="mut">(${esc(i.futuresEstimateNote||'estimate, not a CME print')})</span></div>`:''}
 </div>`}
 function envCard(p){const e=p.environment,score=e.score;
 const[bg,tone]=/SIT/.test(e.state)?['#2a1e05','#fbbf24']:score>=15?['#052e16','#4ade80']:score<=-15?['#2e0a0a','#f87171']:['#1c1917','#a8a29e'];
