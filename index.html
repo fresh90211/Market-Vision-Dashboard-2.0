@@ -53,8 +53,7 @@ const STATE={'LONG SCALP OK':['#052e16','#4ade80','#22c55e'],'TREND LONG':['#052
 const stateStyle=s=>STATE[s]||STATE['WAIT'];
 const VOTE={bullish:['#052e16','#4ade80','▲ BULLISH ENV'],bearish:['#2e0a0a','#f87171','▼ BEARISH ENV'],
 neutral:['#1c1917','#a8a29e','● NEUTRAL'],sit:['#2a1e05','#fbbf24','✋ SIT ON HANDS']};
-let D=null,prevState={},prevBounce={},briefOpen=false,mode=localStorage.getItem('mv-mode')||'index',selMag=localStorage.getItem('mv-mag')||'NVDA';
-const decOf=i=>i.dec??(i.symbol==='ES'?1:0);alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m'},sizeSel={};
+let D=null,prevState={},prevBounce={},briefOpen=false;alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m'},sizeSel={};
 let livePx={};
 async function tick(){try{const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'allMids',dex:'xyz'})});const m=await r.json();
 for(const[sym,coin]of[['ES','xyz:SP500'],['NQ','xyz:XYZ100']]){const v=parseFloat(m[coin]);if(!v)continue;
@@ -67,11 +66,11 @@ function beep(){try{const ctx=new(window.AudioContext||window.webkitAudioContext
 o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.25);}catch(e){}}
 const fut=(i,v,dec)=>i.futuresShift!=null&&v!=null?` <span class="mut small">≈ futures ${fmt(v+i.futuresShift,dec)} (${esc(i.futuresUncertainty||'estimate')})</span>`:'';
 function bounceBlock(i){const b=i.bounce;if(!b||b.state==='NONE')return b?`<div class="inset small" style="margin-top:10px"><span class="lbl">Countertrend bounce</span> <span class="mut">${esc(b.detail||'No bounce setup — trend intact, no countertrend scalp alert.')}</span></div>`:'';
-const dec=decOf(i),tone=b.state==='TRIGGERED'?'#4ade80':b.state==='ALERT'?'#22d3ee':b.state==='FAILED'?'#f87171':'#fbbf24';
+const dec=i.symbol==='ES'?1:0,tone=b.state==='TRIGGERED'?'#4ade80':b.state==='ALERT'?'#22d3ee':b.state==='FAILED'?'#f87171':'#fbbf24';
 const changed=prevBounce[i.symbol]&&prevBounce[i.symbol]!==b.state;
 return `<div class="inset ${changed?'flash':''}" style="margin-top:10px;border:2px solid ${tone};--ring:${tone};background:rgba(0,0,0,.45)">
 <div class="row spread"><span class="disp" style="font-size:18px;font-weight:700;color:${tone}">↩ ${esc(b.label)}</span>
-<span class="chip" style="border:1px solid ${tone};color:${tone}">scalp only · ${b.sizeLabel||((b.suggestedMicros??1)+' micros')}</span></div>
+<span class="chip" style="border:1px solid ${tone};color:${tone}">scalp only · ${b.suggestedMicros??1} micros</span></div>
 <div class="small" style="margin:4px 0">${esc(b.detail||'')}</div>
 <div class="grid2md small" style="gap:4px 16px">
 <div class="kv"><span class="mut">Off recent extreme</span><span class="v">${fmt(b.offRecentExtremePts,dec)} pts (${fmt(b.recentExtreme,dec)} @ ${etTime(b.recentExtremeAt)} ET)</span></div>
@@ -81,14 +80,14 @@ return `<div class="inset ${changed?'flash':''}" style="margin-top:10px;border:2
 <div class="kv"><span class="mut">Tight invalidation</span><span class="v" style="color:#f87171;font-weight:700">${fmt(b.invalidation,dec)} proxy${fut(i,b.invalidation,dec)}</span></div>
 <div class="kv"><span class="mut">First target</span><span class="v" style="color:#4ade80;font-weight:700">${fmt(b.target,dec)} proxy${fut(i,b.target,dec)} (+${b.targetPts} pts)</span></div></div>
 <div class="mut small" style="margin-top:4px">${esc(b.note||'')}</div></div>`}
-function zonesBlock(i){const z=i.zones;if(!z)return'';const dec=decOf(i);
+function zonesBlock(i){const z=i.zones;if(!z)return'';const dec=i.symbol==='ES'?1:0;
 const row=(zz,tone)=>zz?`<div class="kv small"><span style="color:${tone};font-weight:700">${zz.kind.toUpperCase()} ${fmt(zz.low,dec)}–${fmt(zz.high,dec)}</span>
 <span class="v">${zz.inZone?'IN ZONE':fmt(Math.abs(zz.distPts),dec)+' pts away'} · ${esc(zz.freshness)} · ${zz.strengthAtr}×ATR departure · ${etTime(zz.createdAt)} ET${fut(i,zz.mid,dec)}</span></div>`
 :`<div class="kv small"><span class="mut">No live ${tone==='#4ade80'?'demand below':'supply above'} zone</span><span class="v mut">—</span></div>`;
 return `<div class="inset" style="margin-top:10px"><div class="lbl">Supply / demand zones · proxy-derived, uncalibrated</div>
 ${row(z.nearestDemand,'#4ade80')}${row(z.nearestSupply,'#f87171')}
 <div class="mut small">${esc(z.note||'')}</div></div>`}
-function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=decOf(i),sz=i.sizing||{};
+function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=i.symbol==='ES'?1:0,sz=i.sizing||{};
 const changed=prevState[i.symbol]&&prevState[i.symbol]!==i.signal;
 return `<div class="card ${changed?'flash':''}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
 <div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol} <span class="mut small" style="font-weight:500">Hyperliquid index proxy — real-time, NOT CME futures print</span></span>
@@ -199,7 +198,7 @@ time:new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'nu
 localStorage.setItem('mv-trades',JSON.stringify(local));render();};
 window.delTrade=ix=>{const local=JSON.parse(localStorage.getItem('mv-trades')||'[]');local.splice(ix,1);
 localStorage.setItem('mv-trades',JSON.stringify(local));render();};
-function orbCard(i){const o=i.orb,dec=decOf(i),dir=o.direction;
+function orbCard(i){const o=i.orb,dec=i.symbol==='ES'?1:0,dir=o.direction;
 const done=/COMPLETE|DONE/.test(o.statusLabel||''),testing=/TEST|ARM|FORM/.test(o.statusLabel||'');
 const[bg,tone,ring]=dir>0&&(done||o.confirmDirection>0)?['#052e16','#4ade80','#22c55e']:
 dir<0&&(done||o.confirmDirection<0)?['#2e0a0a','#f87171','#ef4444']:
@@ -303,9 +302,9 @@ ${t.quotes.map(q=>`<tr><td><b>${q.symbol}</b></td><td class="mono">${fmt(q.price
 <div class="kv"><span>Risk read</span><span class="v" style="font-family:inherit">${esc(p.cross.riskRead||'')}</span></div></div></div>`}
 function chartSvg(i){const tf=chartTf[i.symbol],candles=(tf==='1m'?i.candles1m:i.candles5m)||[];
 if(!candles.length)return `<p class="mut small">Chart candles refresh with the next data build — never faked.</p>`;
-const W=640,H=220,pad=8,dec=decOf(i);
+const W=640,H=220,pad=8,dec=i.symbol==='ES'?1:0;
 let lo=Math.min(...candles.map(c=>c[3])),hi=Math.max(...candles.map(c=>c[2]));
-const o=i.orb||{};if(o.low!=null)lo=Math.min(lo,o.low);if(o.high!=null)hi=Math.max(hi,o.high);for(const zz of[...(i.zones?.demand||[]),...(i.zones?.supply||[])].slice(0,4)){lo=Math.min(lo,zz.low);hi=Math.max(hi,zz.high);}const span=(hi-lo)||1;lo-=span*.05;hi+=span*.05;
+const o=i.orb;lo=Math.min(lo,o.low);hi=Math.max(hi,o.high);for(const zz of[...(i.zones?.demand||[]),...(i.zones?.supply||[])].slice(0,4)){lo=Math.min(lo,zz.low);hi=Math.max(hi,zz.high);}const span=(hi-lo)||1;lo-=span*.05;hi+=span*.05;
 const y=v=>pad+(hi-v)/(hi-lo)*(H-2*pad),bw=(W-70)/candles.length;
 const line=(v,color,dash,label)=>v==null?'':`<line x1="0" x2="${W-64}" y1="${y(v)}" y2="${y(v)}" stroke="${color}" stroke-dasharray="${dash}" stroke-width="1"/><text x="${W-60}" y="${y(v)+3}" fill="${color}" font-size="10" font-family="monospace">${label} ${fmt(v,dec)}</text>`;
 const emaLine=(arr,color)=>arr&&arr.length?`<polyline fill="none" stroke="${color}" stroke-width="1.2" points="${arr.map((v,ix)=>`${(ix+.5)*bw},${y(v)}`).join(' ')}"/>`:'';
@@ -319,7 +318,7 @@ ${line(o.high,'#f59e0b','5 4','ORB H')}${line(o.low,'#f59e0b','5 4','ORB L')}${l
 ${line(i.vwap,'#22d3ee','6 4','VWAP')}${line(i.target,'#4ade80','2 3','TGT')}${line(i.invalidation,'#f87171','2 3','INV')}
 ${line(livePx[i.symbol]||i.price,'#e6edf3','1 3','px')}</svg>
 <div class="mono mut small">live proxy candles · amber ORB band · green demand / red supply zones · cyan VWAP${tf==='1m'?' · sky EMA9 · violet EMA21':''} · green target · red invalidation</div>`}
-function detailStack(i){const dec=decOf(i),sz=i.sizing||{},sel=sizeSel[i.symbol]||sz.planMicros||3;
+function detailStack(i){const dec=i.symbol==='ES'?1:0,sz=i.sizing||{},sel=sizeSel[i.symbol]||sz.planMicros||3;
 const pv=sz.pointValuePerMicro||(i.symbol==='ES'?5:2),goal=sz.dailyGoal||500;
 const f=i.flow||{},vb=i.vwapBands||{},pr=i.pressure||{},ra=i.rangeAtr||{};
 return `<div class="card"><div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} chart — drawn from live proxy candles</h2>
@@ -392,98 +391,6 @@ window.setTf=(s,tf)=>{chartTf[s]=tf;render();};
 window.setSize=(s,v)=>{sizeSel[s]=parseInt(v);render();};
 window.toggleAlerts=()=>{alertsOn=!alertsOn;localStorage.setItem('mv-alerts',alertsOn?'1':'0');
 if(alertsOn&&'Notification'in window)Notification.requestPermission();render();};
-function magCard(n){const[bg,fg,ring]=stateStyle(n.signal),sel=selMag===n.symbol,v=n.volume||{};
-return `<div class="card" onclick="selectMag('${n.symbol}')" style="background:${bg};border:${sel?'3px':'2px'} solid ${sel?'var(--accent)':ring};cursor:pointer;padding:16px" title="Tap for ${n.symbol} ORB + detail">
-<div class="row spread"><span style="font-size:20px;font-weight:700">${n.symbol}${n.symbol==='QQQ'?' <span class="mut small" style="font-weight:500">the Qs</span>':''}</span>
-<span class="mono" style="font-size:24px;font-weight:700">${fmt(n.price)}</span></div>
-<div class="row" style="align-items:baseline"><span class="disp" style="font-size:26px;font-weight:700;color:${fg};line-height:1.1">${esc(n.signal)}</span>
-<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(n.grade||'C')} · score ${n.score??'—'}</span>
-<span class="mono ${cls(n.changePct)}" style="font-weight:700">${sgn(n.changePct)}% today</span></div>
-<ul>${(n.reasons||[]).slice(0,4).map(r=>`<li class="small">${esc(r)}</li>`).join('')}</ul>
-<div class="grid2md small" style="gap:4px 16px">
-<div class="kv"><span class="mut">Day high / low</span><span class="v">${fmt(n.dayHigh)} / ${fmt(n.dayLow)}</span></div>
-<div class="kv"><span class="mut">Open / prev close</span><span class="v">${fmt(n.dayOpen)} / ${fmt(n.prevClose)}</span></div>
-<div class="kv"><span class="mut">Volume (WS sampled)</span><span class="v">${v.minuteVolume!=null?fmt(v.minuteVolume,0)+'/min':'—'} · rel ${v.relVolume??'—'}×</span></div>
-<div class="kv"><span class="mut">VWAP (proxy)</span><span class="v">${fmt(n.vwap)} · ${esc(n.vwapSide||'')}</span></div>
-<div class="kv"><span class="mut">ORB</span><span class="v" style="font-family:inherit">${esc(n.orb?.statusLabel||'—')}</span></div>
-<div class="kv"><span class="mut">30m momentum</span><span class="v ${cls(n.mom30Pct)}">${n.mom30Pct!=null?sgn(n.mom30Pct)+'%':'—'}</span></div></div>
-${bounceBlock(n)}
-${zonesBlock(n)}
-<div class="grid2md" style="gap:10px;margin-top:10px">
-<div class="inset"><div class="lbl">Invalidation · underlying $</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">${fmt(n.invalidation)}</div></div>
-<div class="inset"><div class="lbl">Target · underlying $</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">${fmt(n.target)}</div><div class="mut small">${esc(n.targetNote||'')}</div></div></div>
-<div class="inset small" style="margin-top:10px"><div class="lbl">Options scalp · paper/analysis only</div>
-<b>${esc(n.options?.contract||'')}</b> · premium targets +25% then +50% · risk cap $${n.options?.riskCap??100}/trade toward $${n.options?.dailyGoal??500} goal
-<div class="mut">${esc(n.options?.note||'')}</div>
-<div class="mut">Stop: ${esc(n.options?.stopNote||'')}</div></div>
-<p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(n.killConditions||[]).map(esc).join(' · ')}</span></p>
-<div class="mono mut small">Finnhub real-time ${fmt(n.price)} @ ${etTime(n.quoteAt)} ET · candles/ORB/zones: ${esc(n.proxyCoin)} stock-perp proxy scaled to underlying $ (basis ${sgn(n.proxyBasisPct,3)}%) · tap card for ORB + chart detail</div>
-</div>`}
-function magEnvCard(p){const m=p.mag7;if(!m)return'<div class="card"><h2 class="ph">MAG-7 environment</h2><p class="mut">MAG-7 data refreshes with the next build — never faked.</p></div>';
-const e=m.env,score=e.score,tone=score>=25?'#4ade80':score<=-25?'#f87171':'#a8a29e',bg=score>=25?'#052e16':score<=-25?'#2e0a0a':'#1c1917';
-return `<div class="card" style="background:${bg};border:2px solid ${tone}">
-<div class="row spread"><h2 class="ph" style="margin:0">MAG-7 environment — breadth &amp; momentum (rewired for MAG 7 mode)</h2>
-<span class="mono mut small">-100 risk-off · 0 split · +100 risk-on</span></div>
-<div class="row" style="align-items:baseline"><span class="mono" style="font-size:52px;font-weight:700;color:${tone}">${score>0?'+':''}${score}</span>
-<span class="disp" style="font-size:27px;font-weight:700;color:${tone}">${esc(e.state)}</span></div>
-<div class="gauge"><div class="zero"></div><div class="fill" style="left:${score<0?50+score/2:50}%;width:${Math.abs(score)/2}%;background:${tone}"></div></div>
-<p style="margin:6px 0">${esc(e.summary)}</p>
-<div class="grid2md small">
-<div class="kv"><span>Breadth</span><span class="v"><span class="pos">${e.up} up</span> / <span class="neg">${e.down} down</span> / ${e.flat} flat</span></div>
-<div class="kv"><span>Average day move</span><span class="v ${cls(e.avgPct)}">${sgn(e.avgPct)}%</span></div>
-<div class="kv"><span>30m momentum avg (proxy)</span><span class="v ${cls(e.avgMom30Pct)}">${e.avgMom30Pct!=null?sgn(e.avgMom30Pct)+'%':'—'}</span></div>
-<div class="kv"><span>Rel volume avg (WS sampled)</span><span class="v">${e.avgRelVolume??'—'}×</span></div></div>
-<p class="mut small">${esc(m.note||'')}</p></div>`}
-function magDetail(n,p){if(!n)return'';const[bg,fg,ring]=stateStyle(n.signal),sess=p?.session||{};
-return `<div id="mag-detail">
-<div class="card" style="background:${bg};border:2px solid ${ring};margin-bottom:12px">
-<div class="row spread"><span style="font-size:20px;font-weight:700">${n.symbol} detail — everything switched to this name</span>
-<span class="mono" style="font-size:24px;font-weight:700">${fmt(n.price)} <span class="${cls(n.changePct)}" style="font-size:15px">${sgn(n.changePct)}%</span></span></div>
-<div class="row" style="align-items:baseline"><span class="disp" style="font-size:34px;font-weight:700;color:${fg}">${esc(n.signal)}</span>
-<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(n.grade||'C')} · score ${n.score??'—'}</span>
-<span class="mono mut">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET · ${esc(sess.phase||'')}</span></div>
-<div class="small mut">${sess.silverBullet?`⚡ ${esc(sess.silverBullet)} · `:''}${esc(sess.nextWindow||'')} · session clock ET · RTH 9:30–16:00 · ORB marked 9:45</div>
-<ul>${(n.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
-${bounceBlock(n)}${zonesBlock(n)}
-<div class="grid2md" style="gap:10px;margin-top:10px">
-<div class="inset"><div class="lbl">Invalidation · underlying $</div><div class="mono" style="font-size:18px;font-weight:700;color:#f87171">${fmt(n.invalidation)}</div></div>
-<div class="inset"><div class="lbl">Target · underlying $</div><div class="mono" style="font-size:18px;font-weight:700;color:#4ade80">${fmt(n.target)}</div><div class="mut small">${esc(n.targetNote||'')}</div></div></div>
-<p class="small"><b>Kill it if:</b> <span class="mut">${(n.killConditions||[]).map(esc).join(' · ')}</span></p>
-<div class="mono mut small">Finnhub real print ${fmt(n.price)} @ ${etTime(n.quoteAt)} ET · ${esc(n.proxyCoin)} 24/7 stock-perp proxy ${fmt(n.proxyPrice)} (basis ${sgn(n.proxyBasisPct,3)}% vs Finnhub) — candles/ORB/zones proxy scaled to underlying $, like ES/NQ</div></div>
-<div class="grid2md" style="margin-bottom:12px">
-<div class="card"><h2 class="ph">${n.symbol} risk profile — risk on/off</h2>
-<div class="kv small"><span>Volatility today</span><span class="v" style="font-weight:700;color:${n.risk?.volatility==='HIGH'?'#f87171':n.risk?.volatility==='MEDIUM'?'#fbbf24':'#4ade80'}">${esc(n.risk?.volatility||'—')}</span></div>
-<div class="kv small"><span>Day range</span><span class="v">${fmt(n.risk?.dayRangePct)}% · position ${n.risk?.dayRangePositionPct??'—'}% of range</span></div>
-<div class="kv small"><span>ATR 5m</span><span class="v">${fmt(n.atr5m)} pts (${fmt(n.risk?.atr5mPct,3)}%)</span></div>
-<div class="kv small"><span>Rel volume (WS sampled)</span><span class="v">${n.risk?.relVolume??'—'}× · ${n.volume?fmt(n.volume.minuteVolume,0)+'/min':'—'}</span></div>
-<p class="small">${esc(n.risk?.read||'')}</p></div>
-<div class="card"><h2 class="ph">${n.symbol} news — Finnhub company news</h2>
-${(n.news||[]).length?n.news.map(x=>`<div style="padding:6px 0;border-top:1px solid var(--border)">
-<span class="mono mut small">${etTime(x.at)} ET · ${esc(x.source||'')}</span>
-<div>${x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.headline)}</a>`:esc(x.headline)}</div></div>`).join('')
-:'<p class="mut small">No name-mentioning headlines in the last 2 days — honest gap, nothing substituted.</p>'}
-<p class="mut small">Headlines filtered to those naming ${n.symbol}; catalyst context only, not a vote.</p></div></div>
-${orbCard(n)}
-<div class="card" style="margin-top:12px"><div class="row spread"><h2 class="ph" style="margin:0">${n.symbol} chart — scaled proxy candles</h2>
-<span><button class="${(chartTf[n.symbol]||'5m')==='1m'?'on':''}" onclick="setTf('${n.symbol}','1m')">1m</button>
-<button class="${(chartTf[n.symbol]||'5m')==='5m'?'on':''}" onclick="setTf('${n.symbol}','5m')">5m</button></span></div>
-${chartSvg(n)}
-<div class="grid2md small" style="margin-top:8px;gap:4px 16px">
-<div class="kv"><span>EMA 9/21/50 · 1m</span><span class="v">${(n.ema?.m1||[]).map(v=>fmt(v)).join(' / ')}</span></div>
-<div class="kv"><span>EMA 9/21/50 · 5m</span><span class="v">${(n.ema?.m5||[]).map(v=>fmt(v)).join(' / ')}</span></div>
-<div class="kv"><span>Session high / low (proxy)</span><span class="v">${fmt(n.sessionHigh)} / ${fmt(n.sessionLow)}</span></div>
-<div class="kv"><span>ATR 5m</span><span class="v">${fmt(n.atr5m)} pts</span></div>
-<div class="kv"><span>Day high / low (Finnhub)</span><span class="v">${fmt(n.dayHigh)} / ${fmt(n.dayLow)}</span></div>
-<div class="kv"><span>Cum volume* (WS sampled)</span><span class="v">${n.volume?fmt(n.volume.cumulativeSinceConnect,0):'—'}</span></div></div>
-<p class="mut small">*Cumulative since collector connect, sampled prints — not full consolidated tape. ORB/zones/VWAP from Hyperliquid xyz stock-perp candles scaled to underlying dollars; price/day range/volume are Finnhub real-time. Option chain/Greeks awaiting Tradier — placeholders, never faked.</p></div>
-<div class="card" style="margin-top:12px"><h2 class="ph">${n.symbol} options / dealer gamma — awaiting Tradier</h2>
-<p class="mut small">Populates from real ${n.symbol} option chains once Tradier is approved and connected. Nothing here is estimated.</p>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
-${['Gamma / zero-gamma','Call wall','Put wall','Skew','Charm','Vanna','0DTE chain + Greeks','Expected move'].map(x=>`<div class="tile">${x}: <span style="color:#e6edf3">awaiting data</span></div>`).join('')}</div></div></div>`}
-window.setMode=m=>{mode=m;localStorage.setItem('mv-mode',m);render();window.scrollTo({top:0,behavior:'smooth'});};
-window.selectMag=s=>{selMag=s;localStorage.setItem('mv-mag',s);render();
-setTimeout(()=>document.getElementById('mag-detail')?.scrollIntoView({behavior:'smooth',block:'start'}),50);};
-
 function render(){const d=D,p=d.payload,age=Math.max(0,Math.round((Date.now()-p.asOf)/1000));
 for(const i of p.instruments){if(alertsOn&&prevState[i.symbol]&&prevState[i.symbol]!==i.signal){beep();
 if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' → '+i.signal);}
@@ -491,24 +398,16 @@ if(alertsOn&&i.bounce&&prevBounce[i.symbol]&&prevBounce[i.symbol]!==i.bounce.sta
 if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' '+i.bounce.label);}}
 const html=`
 <div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span></div>
-<div class="mut small">${mode==='mag7'?'MAG-7 + QQQ options-scalp mode · tap a name for its full detail':'ES/NQ scalping assistant · readings → translation → regime signal'}</div></div>
+<div class="mut small">ES/NQ scalping assistant · readings → translation → regime signal</div></div>
 <div style="text-align:right"><span class="mono" style="font-size:18px;font-weight:700">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET</span>
 <div style="font-weight:600;color:${p.session.cmeOpen?'#4ade80':'#f87171'}">${esc(p.session.phase)}</div></div></div>
 <div class="row spread" style="margin-top:6px"><span class="small">${p.session.silverBullet?`<span class="chip" style="background:#fbbf24;color:#000;font-weight:900">⚡ ${esc(p.session.silverBullet)}</span>`:`<span class="mut">${esc(p.session.nextWindow||'')}</span>`}
 <span class="mut" id="meta"> · build ${d.build} · snapshot ${age}s old · auto-refresh 30s</span>
 <span class="mut small"> · tape/price/candles/sizing/bounce live each minute; signal/regime/environment re-seeded from engine every ~5 min${p.engineAsOf?' '+etTime(p.engineAsOf)+' ET':''}</span></span>
-<span><button class="${mode==='mag7'?'on':'cy'}" onclick="setMode(mode==='mag7'?'index':'mag7')">${mode==='mag7'?'📈 Index':'MAG 7'}</button>
-<button class="cy" onclick="toggleBrief()">📰 Daily Brief</button>
+<span><button class="cy" onclick="toggleBrief()">📰 Daily Brief</button>
 <button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
 ${p.session.cmeOpen?'':'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>'}
-${mode==='mag7'&&p.mag7?`
-<div class="grid2">${p.mag7.names.map(magCard).join('')}</div>
-${dayBriefCard(p)}
-${magEnvCard(p)}
-${goalCard(d)}
-${magDetail(p.mag7.names.find(n=>n.symbol===selMag)||p.mag7.names[0],p)}
-${tapeCard(p)}`:`
 <div class="grid2">${p.instruments.map(banner).join('')}</div>
 ${dayBriefCard(p)}
 ${envCard(p)}
@@ -517,7 +416,7 @@ ${goalCard(d)}
 ${readCards(p)}
 ${briefGrid(p)}
 ${tapeCard(p)}
-${p.instruments.map(detailStack).join('')}`}
+${p.instruments.map(detailStack).join('')}
 <div class="grid2md">
 <div class="card"><h2 class="ph">Awaiting options / paid data — placeholders, never faked</h2>
 <p class="mut small">Dealer flow / Greeks populate from real option chains once Tradier is approved and connected. Nothing here is estimated.</p>
