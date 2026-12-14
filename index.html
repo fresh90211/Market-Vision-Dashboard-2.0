@@ -53,7 +53,7 @@ const STATE={'LONG SCALP OK':['#052e16','#4ade80','#22c55e'],'TREND LONG':['#052
 const stateStyle=s=>STATE[s]||STATE['WAIT'];
 const VOTE={bullish:['#052e16','#4ade80','▲ BULLISH ENV'],bearish:['#2e0a0a','#f87171','▼ BEARISH ENV'],
 neutral:['#1c1917','#a8a29e','● NEUTRAL'],sit:['#2a1e05','#fbbf24','✋ SIT ON HANDS']};
-let D=null,prevState={},alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m'},sizeSel={};
+let D=null,prevState={},prevBounce={},alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m'},sizeSel={};
 let livePx={};
 async function tick(){try{const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'allMids',dex:'xyz'})});const m=await r.json();
 for(const[sym,coin]of[['ES','xyz:SP500'],['NQ','xyz:XYZ100']]){const v=parseFloat(m[coin]);if(!v)continue;
@@ -65,6 +65,28 @@ catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed
 function beep(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator(),g=ctx.createGain();
 o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.25);}catch(e){}}
 const fut=(i,v,dec)=>i.futuresShift!=null&&v!=null?` <span class="mut small">≈ futures ${fmt(v+i.futuresShift,dec)} (${esc(i.futuresUncertainty||'estimate')})</span>`:'';
+function bounceBlock(i){const b=i.bounce;if(!b||b.state==='NONE')return b?`<div class="inset small" style="margin-top:10px"><span class="lbl">Countertrend bounce</span> <span class="mut">${esc(b.detail||'No bounce setup — trend intact, no countertrend scalp alert.')}</span></div>`:'';
+const dec=i.symbol==='ES'?1:0,tone=b.state==='TRIGGERED'?'#4ade80':b.state==='ALERT'?'#22d3ee':b.state==='FAILED'?'#f87171':'#fbbf24';
+const changed=prevBounce[i.symbol]&&prevBounce[i.symbol]!==b.state;
+return `<div class="inset ${changed?'flash':''}" style="margin-top:10px;border:2px solid ${tone};--ring:${tone};background:rgba(0,0,0,.45)">
+<div class="row spread"><span class="disp" style="font-size:18px;font-weight:700;color:${tone}">↩ ${esc(b.label)}</span>
+<span class="chip" style="border:1px solid ${tone};color:${tone}">scalp only · ${b.suggestedMicros??1} micros</span></div>
+<div class="small" style="margin:4px 0">${esc(b.detail||'')}</div>
+<div class="grid2md small" style="gap:4px 16px">
+<div class="kv"><span class="mut">Off recent extreme</span><span class="v">${fmt(b.offRecentExtremePts,dec)} pts (${fmt(b.recentExtreme,dec)} @ ${etTime(b.recentExtremeAt)} ET)</span></div>
+<div class="kv"><span class="mut">Green candles closed</span><span class="v">${b.green1m??'—'}× 1m · ${b.green5m??'—'}× 5m</span></div>
+<div class="kv"><span class="mut">Structure</span><span class="v" style="font-family:inherit">${b.higherLow?'higher low '+fmt(b.structureLevel,dec):b.lowerHigh?'lower high '+fmt(b.structureLevel,dec):'no higher low yet'}${b.sweep?' · sweep':''}${b.bos?' · BOS':''}</span></div>
+<div class="kv"><span class="mut">VWAP</span><span class="v" style="font-family:inherit">${esc(b.vwapState||'')} (${fmt(Math.abs(b.vwapDistPts??0),dec)} pts)</span></div>
+<div class="kv"><span class="mut">Tight invalidation</span><span class="v" style="color:#f87171;font-weight:700">${fmt(b.invalidation,dec)} proxy${fut(i,b.invalidation,dec)}</span></div>
+<div class="kv"><span class="mut">First target</span><span class="v" style="color:#4ade80;font-weight:700">${fmt(b.target,dec)} proxy${fut(i,b.target,dec)} (+${b.targetPts} pts)</span></div></div>
+<div class="mut small" style="margin-top:4px">${esc(b.note||'')}</div></div>`}
+function zonesBlock(i){const z=i.zones;if(!z)return'';const dec=i.symbol==='ES'?1:0;
+const row=(zz,tone)=>zz?`<div class="kv small"><span style="color:${tone};font-weight:700">${zz.kind.toUpperCase()} ${fmt(zz.low,dec)}–${fmt(zz.high,dec)}</span>
+<span class="v">${zz.inZone?'IN ZONE':fmt(Math.abs(zz.distPts),dec)+' pts away'} · ${esc(zz.freshness)} · ${zz.strengthAtr}×ATR departure · ${etTime(zz.createdAt)} ET${fut(i,zz.mid,dec)}</span></div>`
+:`<div class="kv small"><span class="mut">No live ${tone==='#4ade80'?'demand below':'supply above'} zone</span><span class="v mut">—</span></div>`;
+return `<div class="inset" style="margin-top:10px"><div class="lbl">Supply / demand zones · proxy-derived, uncalibrated</div>
+${row(z.nearestDemand,'#4ade80')}${row(z.nearestSupply,'#f87171')}
+<div class="mut small">${esc(z.note||'')}</div></div>`}
 function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=i.symbol==='ES'?1:0,sz=i.sizing||{};
 const changed=prevState[i.symbol]&&prevState[i.symbol]!==i.signal;
 return `<div class="card ${changed?'flash':''}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
@@ -75,6 +97,8 @@ ${i.grade?`<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade
 ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGED</span>':''}</div>
 <div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
 <ul>${(i.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
+${bounceBlock(i)}
+${zonesBlock(i)}
 <div class="grid2md" style="gap:10px;margin-top:10px">
 <div class="inset"><div class="lbl">Invalidation · proxy level</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">${fmt(i.invalidation,dec)}${fut(i,i.invalidation,dec)}</div><div class="mut small">${i.invalidation!=null?fmt(Math.abs(i.invalidation-(livePx[i.symbol]||i.price)),dec)+' pts away':''}</div></div>
 <div class="inset"><div class="lbl">Target · proxy level</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">${fmt(i.target,dec)}${fut(i,i.target,dec)}</div><div class="mut small">${i.target!=null?fmt(Math.abs(i.target-(livePx[i.symbol]||i.price)),dec)+' pts away':''}</div>
@@ -245,19 +269,20 @@ function chartSvg(i){const tf=chartTf[i.symbol],candles=(tf==='1m'?i.candles1m:i
 if(!candles.length)return `<p class="mut small">Chart candles refresh with the next data build — never faked.</p>`;
 const W=640,H=220,pad=8,dec=i.symbol==='ES'?1:0;
 let lo=Math.min(...candles.map(c=>c[3])),hi=Math.max(...candles.map(c=>c[2]));
-const o=i.orb;lo=Math.min(lo,o.low);hi=Math.max(hi,o.high);const span=(hi-lo)||1;lo-=span*.05;hi+=span*.05;
+const o=i.orb;lo=Math.min(lo,o.low);hi=Math.max(hi,o.high);for(const zz of[...(i.zones?.demand||[]),...(i.zones?.supply||[])].slice(0,4)){lo=Math.min(lo,zz.low);hi=Math.max(hi,zz.high);}const span=(hi-lo)||1;lo-=span*.05;hi+=span*.05;
 const y=v=>pad+(hi-v)/(hi-lo)*(H-2*pad),bw=(W-70)/candles.length;
 const line=(v,color,dash,label)=>v==null?'':`<line x1="0" x2="${W-64}" y1="${y(v)}" y2="${y(v)}" stroke="${color}" stroke-dasharray="${dash}" stroke-width="1"/><text x="${W-60}" y="${y(v)+3}" fill="${color}" font-size="10" font-family="monospace">${label} ${fmt(v,dec)}</text>`;
 const emaLine=(arr,color)=>arr&&arr.length?`<polyline fill="none" stroke="${color}" stroke-width="1.2" points="${arr.map((v,ix)=>`${(ix+.5)*bw},${y(v)}`).join(' ')}"/>`:'';
 return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:rgba(0,0,0,.25);border-radius:8px">
 <rect x="0" y="${y(o.high)}" width="${W-64}" height="${Math.max(0,y(o.low)-y(o.high))}" fill="#f59e0b" opacity="0.08"/>
+${[...(i.zones?.demand||[]),...(i.zones?.supply||[])].slice(0,4).map(zz=>`<rect x="0" y="${y(zz.high)}" width="${W-64}" height="${Math.max(2,y(zz.low)-y(zz.high))}" fill="${zz.kind==='demand'?'#22c55e':'#ef4444'}" opacity="0.13"/><text x="4" y="${y(zz.high)+11}" fill="${zz.kind==='demand'?'#4ade80':'#f87171'}" font-size="10" font-family="monospace">${zz.kind.toUpperCase()} ${fmt(zz.low,dec)}–${fmt(zz.high,dec)} ${esc(zz.freshness)}</text>`).join('')}
 ${candles.map((c,ix)=>{const up=c[4]>=c[1],col=up?'#22c55e':'#ef4444',x=ix*bw+bw*.2,w=Math.max(1,bw*.6);
 return `<line x1="${ix*bw+bw/2}" x2="${ix*bw+bw/2}" y1="${y(c[2])}" y2="${y(c[3])}" stroke="${col}"/><rect x="${x}" y="${y(Math.max(c[1],c[4]))}" width="${w}" height="${Math.max(1,Math.abs(y(c[1])-y(c[4])))}" fill="${col}"/>`}).join('')}
 ${tf==='1m'?emaLine(i.emaSeries9,'#38bdf8')+emaLine(i.emaSeries21,'#a78bfa'):''}
 ${line(o.high,'#f59e0b','5 4','ORB H')}${line(o.low,'#f59e0b','5 4','ORB L')}${line(o.mid,'#b45309','2 3','ORB M')}
 ${line(i.vwap,'#22d3ee','6 4','VWAP')}${line(i.target,'#4ade80','2 3','TGT')}${line(i.invalidation,'#f87171','2 3','INV')}
 ${line(livePx[i.symbol]||i.price,'#e6edf3','1 3','px')}</svg>
-<div class="mono mut small">live proxy candles · amber ORB band · cyan VWAP${tf==='1m'?' · sky EMA9 · violet EMA21':''} · green target · red invalidation</div>`}
+<div class="mono mut small">live proxy candles · amber ORB band · green demand / red supply zones · cyan VWAP${tf==='1m'?' · sky EMA9 · violet EMA21':''} · green target · red invalidation</div>`}
 function detailStack(i){const dec=i.symbol==='ES'?1:0,sz=i.sizing||{},sel=sizeSel[i.symbol]||sz.planMicros||3;
 const pv=sz.pointValuePerMicro||(i.symbol==='ES'?5:2),goal=sz.dailyGoal||500;
 const f=i.flow||{},vb=i.vwapBands||{},pr=i.pressure||{},ra=i.rangeAtr||{};
@@ -333,7 +358,9 @@ window.toggleAlerts=()=>{alertsOn=!alertsOn;localStorage.setItem('mv-alerts',ale
 if(alertsOn&&'Notification'in window)Notification.requestPermission();render();};
 function render(){const d=D,p=d.payload,age=Math.max(0,Math.round((Date.now()-p.asOf)/1000));
 for(const i of p.instruments){if(alertsOn&&prevState[i.symbol]&&prevState[i.symbol]!==i.signal){beep();
-if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' → '+i.signal);}}
+if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' → '+i.signal);}
+if(alertsOn&&i.bounce&&prevBounce[i.symbol]&&prevBounce[i.symbol]!==i.bounce.state&&['ALERT','TRIGGERED','FAILED'].includes(i.bounce.state)){beep();setTimeout(beep,350);
+if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' '+i.bounce.label);}}
 const html=`
 <div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span></div>
 <div class="mut small">ES/NQ scalping assistant · readings → translation → regime signal</div></div>
@@ -341,7 +368,7 @@ const html=`
 <div style="font-weight:600;color:${p.session.cmeOpen?'#4ade80':'#f87171'}">${esc(p.session.phase)}</div></div></div>
 <div class="row spread" style="margin-top:6px"><span class="small">${p.session.silverBullet?`<span class="chip" style="background:#fbbf24;color:#000;font-weight:900">⚡ ${esc(p.session.silverBullet)}</span>`:`<span class="mut">${esc(p.session.nextWindow||'')}</span>`}
 <span class="mut" id="meta"> · build ${d.build} · snapshot ${age}s old · auto-refresh 30s</span>
-<span class="mut small"> · tape/price/candles/sizing live each minute; signal/regime/environment from engine seed${p.engineAsOf?' '+etTime(p.engineAsOf)+' ET':''}</span></span>
+<span class="mut small"> · tape/price/candles/sizing/bounce live each minute; signal/regime/environment re-seeded from engine every ~5 min${p.engineAsOf?' '+etTime(p.engineAsOf)+' ET':''}</span></span>
 <span><button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
 ${p.session.cmeOpen?'':'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>'}
@@ -374,6 +401,6 @@ ${(d.log||[]).length?d.log.map(l=>`<div class="small" style="padding:5px 0;borde
 <span class="mono mut">· px ${fmt(l.price,1)} · ${esc(l.regime||'')}</span></div>`).join(''):'<p class="mut">No state changes logged yet.</p>'}</div>
 <p class="mut small" style="line-height:1.6">Paper/analysis only — never places trades. Environment votes roll up into the composite, which gates grade, size, and WAIT; sizing bands by grade (A 15–20, B 8–12, C 3–5, skeptical 1–2 micros). MES $5/pt/micro, MNQ $2/pt/micro. Defaults: $500 goal / -$300 hard / -$150 soft / $100 per-trade cap. Thresholds are uncalibrated priors from the Market Vision framework. Silver Bullet windows 3–4, 10–11, 14–15 ET. Data refreshes every minute server-side; this page re-reads every 30s and ticks ES/NQ proxy prices every 5s.</p>`;
 $('#app').innerHTML=html;
-for(const i of p.instruments)prevState[i.symbol]=i.signal;}
+for(const i of p.instruments){prevState[i.symbol]=i.signal;prevBounce[i.symbol]=i.bounce?.state;}}
 load();setInterval(load,30000);setInterval(tick,5000);setInterval(()=>{const m=$('#meta');if(m&&D){const age=Math.max(0,Math.round((Date.now()-D.payload.asOf)/1000));m.textContent=` · build ${D.build} · snapshot ${age}s old · auto-refresh 30s`;}},1000);
 </script></body></html>

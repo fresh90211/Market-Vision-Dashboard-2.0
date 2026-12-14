@@ -10,6 +10,7 @@ values land in data.json.
 Modes:
   build_data.py                tape+price refresh only (Finnhub + Hyperliquid mids)
   build_data.py --state-file F full engine re-seed from an artifact getstate JSON dump
+  add --refresh after --state-file to re-seed then live tape/bounce refresh in one run
   add --push to publish data.json (and index.html/README.md when changed)
 """
 import json, os, re, subprocess, sys, time, urllib.request
@@ -60,6 +61,11 @@ def seed_from_state(path):
             i.pop(k, None)
     old = json.load(open(DATA)) if os.path.exists(DATA) else {"build": 0}
     p["engineAsOf"] = p.get("asOf")
+    prev_bounce = {i["symbol"]: i.get("bounce") for i in
+                   (old.get("payload") or {}).get("instruments", [])}
+    for i in p["instruments"]:
+        if prev_bounce.get(i["symbol"]):
+            i["bounce"] = prev_bounce[i["symbol"]]  # state-change tracking survives re-seed
     return {"build": old.get("build", 0) + 1, "payload": p, "pnl": d["pnl"],
             "todayStats": d["outcomes"]["todayStats"], "log": d["log"][:8]}
 
@@ -132,6 +138,8 @@ def refresh_tape(data):
         pass
     for _i in p["instruments"]:
         recompute_orb(_i)
+        recompute_bounce(_i)
+        _i.pop("_sessionCandles", None)
     recompute_derived(data)
     p["asOf"] = int(time.time() * 1000)
     data["build"] = data.get("build", 0) + 1
@@ -174,6 +182,7 @@ def recompute_orb(i):
             headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=20) as f:
             candles = json.load(f)
+        i["_sessionCandles"] = candles
     except Exception as e:
         print("orb scan failed", i["symbol"], e)
         return
@@ -247,6 +256,315 @@ def recompute_orb(i):
                             if direction < 0 else "ORB BEYOND HIGH — confirmation missed/unconfirmed")
         o["detail"] = ("Price is sustained beyond the ORB line but no two consecutive healthy "
                        "1m candles printed in the proxy data — flagged honestly, not confirmed.")
+
+
+def _ema_last(vals, n):
+    if not vals:
+        return None
+    k, e = 2 / (n + 1), vals[0]
+    for v in vals[1:]:
+        e = v * k + e * (1 - k)
+    return e
+
+
+def recompute_zones(i, sess, atr, dec, now_ms):
+    """Supply/demand zones from proxy candles (Fresh Dec 14 12:43 PM ET).
+
+    Base consolidation (3x 5m candles, tight range) + strong departure
+    (>=0.6 ATR close beyond base within 2 candles). Demand = base before
+    an up-departure, supply = base before a down-departure. Freshness:
+    untested / tested xN / broken (close through far side). Proxy-derived,
+    uncalibrated proposal — grade forward, never a CME level claim.
+    """
+    # aggregate session 1m -> 5m
+    buckets = {}
+    for c in sess:
+        k = c["t"] - c["t"] % 300000
+        b = buckets.setdefault(k, {"t": k, "o": c["o"], "h": c["h"],
+                                   "l": c["l"], "c": c["c"]})
+        b["h"] = max(b["h"], c["h"]); b["l"] = min(b["l"], c["l"]); b["c"] = c["c"]
+    c5 = [buckets[k] for k in sorted(buckets)]
+    px = i["price"]
+    found = []
+    for ix in range(len(c5) - 4):
+        base = c5[ix:ix + 3]
+        hi = max(c["h"] for c in base); lo = min(c["l"] for c in base)
+        if hi - lo > 1.3 * atr or hi - lo <= 0:
+            continue
+        dep = c5[ix + 3:ix + 5]
+        up = max(c["c"] for c in dep) - hi
+        dn = lo - min(c["c"] for c in dep)
+        if up >= 0.6 * atr and up > dn:
+            kind, strength = "demand", up / atr
+        elif dn >= 0.6 * atr:
+            kind, strength = "supply", dn / atr
+        else:
+            continue
+        created = dep[-1]["t"] + 300000
+        after = [c for c in sess if c["t"] >= created]
+        tests = sum(1 for c in after if c["l"] <= hi and c["h"] >= lo)
+        # count distinct test episodes (entries into zone), not minutes
+        episodes, inside = 0, False
+        for c in after:
+            now_in = c["l"] <= hi and c["h"] >= lo
+            if now_in and not inside:
+                episodes += 1
+            inside = now_in
+        broken = any((c["c"] < lo) if kind == "demand" else (c["c"] > hi)
+                     for c in after)
+        found.append({"kind": kind, "low": round(lo, dec), "high": round(hi, dec),
+                      "mid": round((lo + hi) / 2, dec), "createdAt": created,
+                      "strengthAtr": round(strength, 2),
+                      "freshness": "broken" if broken else
+                                   ("untested" if episodes == 0 else f"tested x{episodes}"),
+                      "tests": episodes, "broken": broken})
+    # dedupe overlapping same-kind zones: keep strongest, then newest
+    found.sort(key=lambda z: (z["strengthAtr"], z["createdAt"]), reverse=True)
+    kept = []
+    for z in found:
+        if any(z["kind"] == k["kind"] and z["low"] <= k["high"] and z["high"] >= k["low"]
+               for k in kept):
+            continue
+        kept.append(z)
+    live = [z for z in kept if not z["broken"]]
+    for z in live:
+        z["distPts"] = round((z["low"] - px) if px < z["low"] else
+                             (z["high"] - px) if px > z["high"] else 0, dec)
+        z["inZone"] = z["low"] <= px <= z["high"]
+    demand = sorted([z for z in live if z["kind"] == "demand" and z["high"] <= px + 0.1 * atr],
+                    key=lambda z: abs(z["distPts"]))
+    supply = sorted([z for z in live if z["kind"] == "supply" and z["low"] >= px - 0.1 * atr],
+                    key=lambda z: abs(z["distPts"]))
+    i["zones"] = {
+        "demand": demand[:3], "supply": supply[:3],
+        "nearestDemand": demand[0] if demand else None,
+        "nearestSupply": supply[0] if supply else None,
+        "all": sorted(live, key=lambda z: z["createdAt"])[-8:],
+        "asOf": now_ms,
+        "note": "Proxy-derived supply/demand (base + departure, 5m) — uncalibrated proposal, grade forward. Levels are proxy; futures estimate = proxy + shift.",
+    }
+    return i["zones"]
+
+
+def recompute_bounce(i):
+    """Countertrend bounce / mean-reversion alert layer (Fresh Dec 14).
+
+    TREND SHORT can stay correct on the higher timeframe while a real
+    bounce scalp sets up against it. This never flips the main signal:
+    it flags distance off the session extreme, green-candle streaks,
+    higher-low / sweep / BOS structure, and VWAP reclaim progress, with
+    smaller size + tight invalidation. Proxy candles, analysis only.
+    """
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    now_ms = int(time.time() * 1000)
+    dec = 1 if i["symbol"] == "ES" else 0
+    px = i["price"]
+    raw = i.get("_sessionCandles") or []
+    sess = [{"t": c["t"], "o": float(c["o"]), "h": float(c["h"]),
+             "l": float(c["l"]), "c": float(c["c"]),
+             "v": float(c.get("v") or 0)} for c in raw]
+    c1 = [{"t": c[0], "o": c[1], "h": c[2], "l": c[3], "c": c[4]}
+          for c in (i.get("candles1m") or [])]
+    c5 = [{"t": c[0], "o": c[1], "h": c[2], "l": c[3], "c": c[4]}
+          for c in (i.get("candles5m") or [])]
+    if not sess:
+        sess = c1
+    if not sess or not c1:
+        return
+    # --- live VWAP + EMAs (seed values freeze; recompute every build) ---
+    tv = sum(((c["h"] + c["l"] + c["c"]) / 3) * c["v"] for c in sess)
+    vv = sum(c["v"] for c in sess)
+    if vv > 0:
+        i["vwap"] = round(tv / vv, dec)
+        i["vwapSide"] = "above VWAP" if px >= i["vwap"] else "below VWAP"
+        vb = i.get("vwapBands") or {}
+        sigma = (vb.get("upper1") or 0) - (vb.get("vwap") or i["vwap"])
+        if sigma > 0:
+            vb.update(vwap=i["vwap"], distPts=round(px - i["vwap"], dec),
+                      z=round((px - i["vwap"]) / sigma, 2),
+                      upper1=round(i["vwap"] + sigma, dec),
+                      lower1=round(i["vwap"] - sigma, dec),
+                      upper2=round(i["vwap"] + 2 * sigma, dec),
+                      lower2=round(i["vwap"] - 2 * sigma, dec))
+            i["vwapBands"] = vb
+    ema = i.setdefault("ema", {})
+    for key, candles in (("m1", c1), ("m5", c5)):
+        closes = [c["c"] for c in candles]
+        if len(closes) >= 50:
+            ema[key] = [round(_ema_last(closes, n), dec) for n in (9, 21, 50)]
+    def stack(vals):
+        if not vals or len(vals) < 3:
+            return ema.get("stack5m", "")
+        if px < vals[0] < vals[1] < vals[2]:
+            return "bearish stack (price<9<21<50)"
+        if px > vals[0] > vals[1] > vals[2]:
+            return "bullish stack (price>9>21>50)"
+        return "mixed / transitioning stack"
+    if ema.get("m1"):
+        ema["stack1m"] = stack(ema["m1"]) + (" — price bouncing" if px > c1[-6]["c"] else "")
+    if ema.get("m5"):
+        ema["stack5m"] = stack(ema["m5"])
+    # --- bounce direction: against the prevailing trend ---
+    down_trend = "DOWN" in (i.get("regime") or "") or "SHORT" in (i.get("signal") or "")
+    up_trend = "UP" in (i.get("regime") or "") or "LONG" in (i.get("signal") or "")
+    if not (down_trend or up_trend):
+        i["bounce"] = {"state": "NONE", "label": "No trend — no countertrend bounce layer",
+                       "detail": "Regime is not trending; bounce layer stands down.",
+                       "asOf": now_ms}
+        return
+    d = 1 if down_trend else -1  # bounce direction
+    atr = (i.get("rangeAtr") or {}).get("atr5m") or (10 if dec else 50)
+    extreme_c = min(sess, key=lambda c: c["l"]) if d > 0 else max(sess, key=lambda c: c["h"])
+    extreme = extreme_c["l"] if d > 0 else extreme_c["h"]
+    off = round((px - extreme) * d, dec)
+    # recent extreme (last 60m) — the bounce is measured off the push low/high
+    recent = [c for c in sess if c["t"] >= now_ms - 3600_000] or sess
+    rec_c = min(recent, key=lambda c: c["l"]) if d > 0 else max(recent, key=lambda c: c["h"])
+    rec_extreme = rec_c["l"] if d > 0 else rec_c["h"]
+    off_recent = round((px - rec_extreme) * d, dec)
+    def streak(candles, mins):
+        closed = [c for c in candles if c["t"] + mins * 60000 <= now_ms]
+        n = 0
+        for c in reversed(closed):
+            if (c["c"] - c["o"]) * d > 0:
+                n += 1
+            else:
+                break
+        return n, closed
+    green1, closed1 = streak(c1, 1)
+    green5, closed5 = streak(c5, 5)
+    # swing structure on closed 1m (fractal, 2 bars each side)
+    swings_lo, swings_hi = [], []
+    for ix in range(2, len(closed1) - 2):
+        w = closed1[ix - 2:ix + 3]
+        if closed1[ix]["l"] == min(c["l"] for c in w):
+            swings_lo.append(closed1[ix])
+        if closed1[ix]["h"] == max(c["h"] for c in w):
+            swings_hi.append(closed1[ix])
+    higher_low = bool(d > 0 and len(swings_lo) >= 2 and
+                      swings_lo[-1]["l"] > swings_lo[-2]["l"] and
+                      swings_lo[-1]["t"] >= now_ms - 1800_000)
+    lower_high = bool(d < 0 and len(swings_hi) >= 2 and
+                      swings_hi[-1]["h"] < swings_hi[-2]["h"] and
+                      swings_hi[-1]["t"] >= now_ms - 1800_000)
+    hl = higher_low if d > 0 else lower_high
+    hl_price = (swings_lo[-1]["l"] if higher_low else
+                swings_hi[-1]["h"] if lower_high else None)
+    # sweep: wick through prior swing extreme, close back inside (last 20m)
+    sweep = None
+    for ix, c in enumerate(closed1):
+        if c["t"] < now_ms - 1200_000 or ix < 5:
+            continue
+        prior = closed1[max(0, ix - 30):ix]
+        if d > 0 and c["l"] < min(x["l"] for x in prior) and c["c"] > min(x["l"] for x in prior):
+            sweep = {"at": c["t"], "price": round(c["l"], dec),
+                     "note": "liquidity sweep of prior low, closed back above"}
+        if d < 0 and c["h"] > max(x["h"] for x in prior) and c["c"] < max(x["h"] for x in prior):
+            sweep = {"at": c["t"], "price": round(c["h"], dec),
+                     "note": "liquidity sweep of prior high, closed back below"}
+    # BOS: close through most recent opposing swing
+    bos = None
+    if d > 0 and swings_hi and closed1 and closed1[-1]["c"] > swings_hi[-1]["h"]:
+        bos = {"at": closed1[-1]["t"], "level": round(swings_hi[-1]["h"], dec),
+               "note": "BOS up — closed above last lower high"}
+    if d < 0 and swings_lo and closed1 and closed1[-1]["c"] < swings_lo[-1]["l"]:
+        bos = {"at": closed1[-1]["t"], "level": round(swings_lo[-1]["l"], dec),
+               "note": "BOS down — closed below last higher low"}
+    # VWAP reclaim progress
+    vwap = i.get("vwap")
+    vwap_dist = round((px - vwap) * d, dec) if vwap else None  # >0 = reclaimed
+    crossed = bool(vwap and any((c["c"] - vwap) * d > 0 for c in closed1[-15:]))
+    if vwap_dist is not None and vwap_dist >= 0:
+        vwap_state = "VWAP reclaimed"
+    elif crossed:
+        vwap_state = "VWAP reclaim attempted, not held"
+    elif vwap_dist is not None and vwap_dist >= -0.5 * atr:
+        vwap_state = "VWAP reclaim attempt in range"
+    else:
+        vwap_state = "no VWAP reclaim attempt yet"
+    zones = recompute_zones(i, sess, atr, dec, now_ms)
+    nd, ns = zones["nearestDemand"], zones["nearestSupply"]
+    # bounce quality: recent extreme tested demand / supply overhead caps target
+    demand_test = bool(nd and rec_extreme <= nd["high"] + 0.3 * atr and d > 0)
+    supply_overhead = bool(ns and d > 0)
+    # --- state machine ---
+    watch_pts = max(0.75 * atr, 6 if dec else 25)
+    structure_ok = bool(hl or sweep or bos)
+    candles_ok = green1 >= 3 or green5 >= 2
+    if off_recent < watch_pts and not candles_ok:
+        state = "NONE"
+    elif bos and candles_ok and off_recent >= watch_pts:
+        state = "TRIGGERED"
+    elif off_recent >= watch_pts and candles_ok and structure_ok:
+        state = "ALERT"
+    elif off_recent >= watch_pts or candles_ok:
+        state = "WATCH"
+    else:
+        state = "NONE"
+    prev = i.get("bounce") or {}
+    # failed: was alerting, price made a fresh session extreme against bounce
+    if prev.get("state") in ("ALERT", "TRIGGERED") and off <= 0:
+        state = "FAILED"
+    changed = prev.get("state") != state
+    label = {"NONE": "No countertrend bounce",
+             "WATCH": "COUNTERTREND BOUNCE — WATCH",
+             "ALERT": "COUNTERTREND BOUNCE — ALERT",
+             "TRIGGERED": "COUNTERTREND BOUNCE — TRIGGERED",
+             "FAILED": "COUNTERTREND BOUNCE — FAILED"}[state]
+    if d < 0:
+        label = label.replace("BOUNCE", "DIP")
+    buf = 3 if dec else 10
+    inv = round((hl_price if hl_price is not None else rec_extreme) - d * buf, dec)
+    risk_pts = round(abs(px - inv), dec)
+    pv = 5 if dec else 2
+    micros = max(1, min(2, int(100 // (risk_pts * pv)) if risk_pts else 1))
+    tgt_pts = 10 if dec else 25
+    target = round(px + d * tgt_pts, dec)
+    if d > 0 and ns and px < ns["low"] < target:
+        target = round(ns["low"], dec); tgt_pts = round(target - px, dec)
+    if d < 0 and nd and px > nd["high"] > target:
+        target = round(nd["high"], dec); tgt_pts = round(px - target, dec)
+    trend_word = "TREND DOWN" if down_trend else "TREND UP"
+    detail = (
+        f"{off_recent} pts off the {'low' if d>0 else 'high'} "
+        f"({fmt_et(rec_c['t'], et)} ET, session extreme {round(extreme, dec)}); "
+        f"{green1} green 1m / {green5} green 5m closed candles; "
+        f"{'higher low ' + str(round(hl_price, dec)) if higher_low else 'lower high ' + str(round(hl_price, dec)) if lower_high else 'no higher low yet'}; "
+        f"{sweep['note'] if sweep else 'no sweep'}; "
+        f"{bos['note'] if bos else 'no BOS yet'}; {vwap_state}"
+        f"{' (' + str(abs(vwap_dist)) + ' pts from VWAP)' if vwap_dist is not None else ''}. "
+        f"{'Bounce off demand zone ' + str(nd['low']) + '–' + str(nd['high']) + ' (' + nd['freshness'] + ') — higher-quality countertrend scalp. ' if demand_test else ''}"
+        f"{'Supply overhead ' + str(ns['low']) + '–' + str(ns['high']) + ' (' + ns['freshness'] + ', ' + str(abs(ns['distPts'])) + ' pts up) caps the bounce target. ' if supply_overhead else ''}"
+        f"Trend still {trend_word} until regime flips — scalp only, smaller size "
+        f"({micros} micros), tight invalidation {inv}, first target {target} "
+        f"({tgt_pts} pts). Never fade size into the trend.")
+    i["bounce"] = {
+        "state": state, "label": label, "direction": d, "detail": detail,
+        "offExtremePts": off, "offRecentExtremePts": off_recent,
+        "sessionExtreme": round(extreme, dec),
+        "sessionExtremeAt": extreme_c["t"],
+        "recentExtreme": round(rec_extreme, dec), "recentExtremeAt": rec_c["t"],
+        "green1m": green1, "green5m": green5,
+        "higherLow": higher_low, "lowerHigh": lower_high,
+        "structureLevel": round(hl_price, dec) if hl_price is not None else None,
+        "sweep": sweep, "bos": bos,
+        "vwap": vwap, "vwapDistPts": vwap_dist, "vwapState": vwap_state,
+        "invalidation": inv, "target": target, "targetPts": tgt_pts,
+        "riskPts": risk_pts, "suggestedMicros": micros,
+        "watchThresholdPts": round(watch_pts, dec),
+        "stateChangedAt": now_ms if changed else prev.get("stateChangedAt", now_ms),
+        "prevState": prev.get("state"), "asOf": now_ms,
+        "demandTest": demand_test, "supplyOverhead": supply_overhead,
+        "nearestDemand": nd, "nearestSupply": ns,
+        "note": "Countertrend layer only — main signal/regime unchanged until engine flips it. Uncalibrated priors, proxy prices, analysis only.",
+    }
+
+
+def fmt_et(ms, et):
+    from datetime import datetime
+    return datetime.fromtimestamp(ms / 1000, et).strftime("%-I:%M %p")
 
 
 def recompute_derived(data):
@@ -375,6 +693,8 @@ def push():
 if __name__ == "__main__":
     if "--state-file" in sys.argv:
         data = seed_from_state(sys.argv[sys.argv.index("--state-file") + 1])
+        if "--refresh" in sys.argv:
+            data = refresh_tape(data)
     else:
         data = refresh_tape(json.load(open(DATA)))
     json.dump(data, open(DATA, "w"))
