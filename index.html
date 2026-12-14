@@ -532,6 +532,7 @@ const html=`
 <button class="cy" onclick="toggleBrief()">📰 Daily Brief</button>
 <button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
+${age>180?`<div class="card" id="stale-banner" style="background:#7f1d1d;border:3px solid #ef4444;color:#fff;font-size:18px;font-weight:900;text-align:center;padding:14px">⚠ STALE DATA — snapshot is ${Math.floor(age/60)}m ${age%60}s old (build ${d.build}, as of ${etTime(p.asOf)} ET). Signals below are NOT live — do not trade off them. Live proxy prices still tick; regime/signal refresh is stalled.</div>`:''}
 ${p.session.cmeOpen?'':'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>'}
 ${clockCard(p)}
 ${catalystStrip(p)}
@@ -542,7 +543,7 @@ ${magEnvCard(p)}
 ${goalCard(d)}
 ${magDetail(p.mag7.names.find(n=>n.symbol===selMag)||p.mag7.names[0],p)}
 ${tapeCard(p)}`:`
-<div class="grid2">${p.instruments.map(banner).join('')}</div>
+<div class="grid2" ${age>180?'style="opacity:.55;filter:grayscale(.6)"':''}>${p.instruments.map(banner).join('')}</div>
 ${dayBriefCard(p)}
 ${envCard(p)}
 ${goalCard(d)}
@@ -573,5 +574,5 @@ ${(d.log||[]).length?d.log.map(l=>`<div class="small" style="padding:5px 0;borde
 <p class="mut small" style="line-height:1.6">Paper/analysis only — never places trades. Environment votes roll up into the composite, which gates grade, size, and WAIT; sizing bands by grade (A 15–20, B 8–12, C 3–5, skeptical 1–2 micros). MES $5/pt/micro, MNQ $2/pt/micro. Defaults: $500 goal / -$300 hard / -$150 soft / $100 per-trade cap. Thresholds are uncalibrated priors from the Market Vision framework. Silver Bullet windows 3–4, 10–11, 14–15 ET. Data refreshes every minute server-side; this page re-reads every 30s and ticks ES/NQ proxy prices every 5s.</p>`;
 document.title='Market Vision Dashboard · Build '+d.build;$('#app').innerHTML=html;
 for(const i of p.instruments){prevState[i.symbol]=i.signal;prevBounce[i.symbol]=i.bounce?.state;}}
-load();setInterval(load,30000);setInterval(tick,5000);setInterval(()=>{const m=$('#meta');if(m&&D){const age=Math.max(0,Math.round((Date.now()-D.payload.asOf)/1000));m.textContent=` · build ${D.build} · snapshot ${age}s old · auto-refresh 30s`;}},1000);
+load();setInterval(load,30000);setInterval(tick,5000);setInterval(()=>{const m=$('#meta');if(m&&D){const age=Math.max(0,Math.round((Date.now()-D.payload.asOf)/1000));m.textContent=` · build ${D.build} · snapshot ${age}s old · auto-refresh 30s`;if(age>180&&!document.getElementById('stale-banner'))render();}},1000);
 </script></body></html>
