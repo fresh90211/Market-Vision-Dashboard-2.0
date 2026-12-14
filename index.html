@@ -53,7 +53,7 @@ const STATE={'LONG SCALP OK':['#052e16','#4ade80','#22c55e'],'TREND LONG':['#052
 const stateStyle=s=>STATE[s]||STATE['WAIT'];
 const VOTE={bullish:['#052e16','#4ade80','▲ BULLISH ENV'],bearish:['#2e0a0a','#f87171','▼ BEARISH ENV'],
 neutral:['#1c1917','#a8a29e','● NEUTRAL'],sit:['#2a1e05','#fbbf24','✋ SIT ON HANDS']};
-let D=null,prevState={},prevBounce={},alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m'},sizeSel={};
+let D=null,prevState={},prevBounce={},briefOpen=false;alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m'},sizeSel={};
 let livePx={};
 async function tick(){try{const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'allMids',dex:'xyz'})});const m=await r.json();
 for(const[sym,coin]of[['ES','xyz:SP500'],['NQ','xyz:XYZ100']]){const v=parseFloat(m[coin]);if(!v)continue;
@@ -115,6 +115,34 @@ ${i.targetPassed?'<div class="small warn" style="margin-top:4px">⚠ Target alre
 <div class="mono mut small" style="margin-top:8px">${esc(i.proxyCoin)} proxy live ${fmt(i.price,dec)} (ticks 5s in your browser) · Yahoo delayed futures anchor ${fmt(i.futuresAnchor,dec)} @ ${etTime(i.futuresAnchorAt)} ET (${i.futuresAnchorAt?Math.max(0,Math.round((Date.now()-i.futuresAnchorAt)/60000)): '—'}m old, not in signal) · proxy−anchor ${sgn(i.basis,1)} (includes delay gap) · day ${sgn(i.dayChangePct)}%</div>
 ${i.futuresEstimate?`<div class="mono small" style="margin-top:2px">≈ futures estimate <b>${fmt(i.futuresEstimate,dec)}</b> <span class="mut">(${esc(i.futuresEstimateNote||'estimate, not a CME print')})</span></div>`:''}
 </div>`}
+function dayBriefCard(p){const b=p.dayBrief;if(!b)return'';
+const todayET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+const stale=b.stale||b.dateET!==todayET;
+return `<div class="card" style="border:2px solid var(--accent)">
+<div class="row spread"><h2 class="ph" style="margin:0">📰 Day Brief — ${esc(b.dateET)} ET · ${esc(b.phase)} · auto-updates daily</h2>
+<button class="cy" onclick="toggleBrief()">${briefOpen?'Close':'Expand Day Brief'}</button></div>
+<div class="disp" style="font-size:20px;font-weight:700;margin:6px 0">${esc(b.headline)}</div>
+<p style="margin:4px 0">${esc(b.summary)}</p>
+<div class="mono mut small">generated ${etTime(b.generatedAt)} ET · engine seed ${b.engineAsOf?etTime(b.engineAsOf)+' ET':'—'}${stale?' · ⚠ STALE — '+esc(b.staleNote||'not today'):''}</div>
+${briefOpen?`<div style="margin-top:10px">
+<p>${esc(b.brief||'')}</p>
+<h2 class="ph">Overnight / macro</h2>
+${(b.overnight||[]).map(m=>`<div class="kv small"><span>${esc(m.label)}</span><span class="v ${cls(m.changePct)}">${fmt(m.price)} (${sgn(m.changePct)}%)</span></div>`).join('')}
+${(b.macro||[]).map(m=>`<div class="kv small"><span>${esc(m.label)}</span><span class="v ${cls(m.changePct)}">${fmt(m.price)} (${sgn(m.changePct)}%)</span></div>`).join('')}
+<h2 class="ph" style="margin-top:10px">Calendar</h2>
+<p class="small">${esc(b.calendar?.state||'')} — ${esc(b.calendar?.stateNote||'')}</p>
+${(b.calendar?.upcoming||[]).map(ev=>`<div class="kv small"><span><b>${esc(ev.title)}</b></span><span class="v">${etTime(ev.at)} ET · ${esc(ev.impact||'')} · fcst ${esc(ev.forecast||'—')}</span></div>`).join('')}
+<h2 class="ph" style="margin-top:10px">Levels &amp; regime plan</h2>
+${(b.plans||[]).map(pl=>{const dec=pl.symbol==='ES'?1:0;return `<div class="inset" style="margin:8px 0">
+<div class="row spread"><b>${pl.symbol} ${esc(pl.signal)} · Grade ${esc(pl.grade||'—')} · ${esc(pl.regime)} (${pl.regimeScore})</b><span class="mono">${fmt(pl.price,dec)} proxy</span></div>
+<div class="kv small"><span class="mut">ORB high / mid / low</span><span class="v">${fmt(pl.orb?.high,dec)} / ${fmt(pl.orb?.mid,dec)} / ${fmt(pl.orb?.low,dec)} · ${esc(pl.orb?.statusLabel||'')}</span></div>
+<div class="kv small"><span class="mut">VWAP · target · invalidation</span><span class="v">${fmt(pl.vwap,dec)} · ${fmt(pl.target,dec)} · ${fmt(pl.invalidation,dec)}</span></div>
+<div class="kv small"><span class="mut">Demand / supply</span><span class="v">${pl.nearestDemand?fmt(pl.nearestDemand.low,dec)+'–'+fmt(pl.nearestDemand.high,dec)+' ('+esc(pl.nearestDemand.freshness)+')':'none'} / ${pl.nearestSupply?fmt(pl.nearestSupply.low,dec)+'–'+fmt(pl.nearestSupply.high,dec)+' ('+esc(pl.nearestSupply.freshness)+')':'none'}</span></div>
+<p class="small" style="margin:4px 0">${esc(pl.plan)}</p>
+<p class="small mut" style="margin:4px 0"><b>Kill it if:</b> ${(pl.killConditions||[]).map(esc).join(' · ')}</p></div>`}).join('')}
+${(b.headlines||[]).length?`<h2 class="ph" style="margin-top:10px">Catalyst headlines</h2>${b.headlines.map(h=>`<div class="small" style="padding:4px 0;border-top:1px solid var(--border)"><span class="chip" style="background:rgba(0,0,0,.4);color:${h.direction==='bullish'?'#4ade80':h.direction==='bearish'?'#f87171':'#8b98a9'}">${esc(h.tag)} · ${esc(h.direction)}</span> ${esc(h.title)}</div>`).join('')}`:''}
+<p class="mut small">${esc(b.note||'')}</p></div>`:''}</div>`}
+window.toggleBrief=()=>{briefOpen=!briefOpen;render();};
 function envCard(p){const e=p.environment,score=e.score;
 const[bg,tone]=/SIT/.test(e.state)?['#2a1e05','#fbbf24']:score>=15?['#052e16','#4ade80']:score<=-15?['#2e0a0a','#f87171']:['#1c1917','#a8a29e'];
 const votes=e.reads.filter(r=>r.weight>0&&r.score!==0).sort((a,b)=>Math.abs(b.score)-Math.abs(a.score));
@@ -369,10 +397,12 @@ const html=`
 <div class="row spread" style="margin-top:6px"><span class="small">${p.session.silverBullet?`<span class="chip" style="background:#fbbf24;color:#000;font-weight:900">⚡ ${esc(p.session.silverBullet)}</span>`:`<span class="mut">${esc(p.session.nextWindow||'')}</span>`}
 <span class="mut" id="meta"> · build ${d.build} · snapshot ${age}s old · auto-refresh 30s</span>
 <span class="mut small"> · tape/price/candles/sizing/bounce live each minute; signal/regime/environment re-seeded from engine every ~5 min${p.engineAsOf?' '+etTime(p.engineAsOf)+' ET':''}</span></span>
-<span><button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
+<span><button class="cy" onclick="toggleBrief()">📰 Day Brief</button>
+<button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
 ${p.session.cmeOpen?'':'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>'}
 <div class="grid2">${p.instruments.map(banner).join('')}</div>
+${dayBriefCard(p)}
 ${envCard(p)}
 ${goalCard(d)}
 <div class="grid2">${p.instruments.map(orbCard).join('')}</div>

@@ -141,6 +141,7 @@ def refresh_tape(data):
         recompute_bounce(_i)
         _i.pop("_sessionCandles", None)
     recompute_derived(data)
+    build_day_brief(data)
     p["asOf"] = int(time.time() * 1000)
     data["build"] = data.get("build", 0) + 1
     return data
@@ -318,6 +319,38 @@ def recompute_zones(i, sess, atr, dec, now_ms):
                       "freshness": "broken" if broken else
                                    ("untested" if episodes == 0 else f"tested x{episodes}"),
                       "tests": episodes, "broken": broken})
+    # 1m bases too (5-candle base, tighter) — trend days form few 5m bases
+    for ix in range(len(sess) - 8):
+        base = sess[ix:ix + 5]
+        hi = max(c["h"] for c in base); lo = min(c["l"] for c in base)
+        if hi - lo > 0.7 * atr or hi - lo <= 0:
+            continue
+        dep = sess[ix + 5:ix + 8]
+        up = max(c["c"] for c in dep) - hi
+        dn = lo - min(c["c"] for c in dep)
+        if up >= 0.6 * atr and up > dn:
+            kind, strength = "demand", up / atr
+        elif dn >= 0.6 * atr:
+            kind, strength = "supply", dn / atr
+        else:
+            continue
+        created = dep[-1]["t"] + 60000
+        after = [c for c in sess if c["t"] >= created]
+        episodes, inside = 0, False
+        for c in after:
+            now_in = c["l"] <= hi and c["h"] >= lo
+            if now_in and not inside:
+                episodes += 1
+            inside = now_in
+        broken = any((c["c"] < lo) if kind == "demand" else (c["c"] > hi) for c in after)
+        found.append({"kind": kind, "low": round(lo, dec), "high": round(hi, dec),
+                      "mid": round((lo + hi) / 2, dec), "createdAt": created,
+                      "strengthAtr": round(strength, 2), "timeframe": "1m",
+                      "freshness": "broken" if broken else
+                                   ("untested" if episodes == 0 else f"tested x{episodes}"),
+                      "tests": episodes, "broken": broken})
+    for z in found:
+        z.setdefault("timeframe", "5m")
     # dedupe overlapping same-kind zones: keep strongest, then newest
     found.sort(key=lambda z: (z["strengthAtr"], z["createdAt"]), reverse=True)
     kept = []
@@ -648,6 +681,78 @@ def recompute_derived(data):
             f"(grade {i.get('grade') or '—'} band {band[0]}–{band[1]} micros, "
             f"cap ${cap}/trade allows {max_by_cap} at this invalidation distance).")
     return data
+
+
+def build_day_brief(data):
+    """Day Brief regenerated every build (premarket + intraday), date-stamped.
+
+    Composed from live builder data + latest engine re-seed (macro/overnight/
+    calendar). Stale-labeled when the engine seed is not from today ET.
+    """
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    now = datetime.now(et)
+    p = data["payload"]; e = p["environment"]
+    engine_at = p.get("engineAsOf")
+    engine_date = (datetime.fromtimestamp(engine_at / 1000, et).date().isoformat()
+                   if engine_at else None)
+    today = now.date().isoformat()
+    phase = ("premarket" if (now.hour, now.minute) < (9, 30) else
+             "intraday" if (now.hour, now.minute) < (16, 0) else "postmarket")
+    overnight = e.get("overnight") or []
+    ov_avg = (round(sum(m["changePct"] for m in overnight) / len(overnight), 2)
+              if overnight else None)
+    macro = sorted(e.get("macro") or [], key=lambda m: -abs(m.get("changePct") or 0))[:4]
+    cal = e.get("calendar") or {}
+    plans = []
+    for i in p["instruments"]:
+        dec = 1 if i["symbol"] == "ES" else 0
+        b = i.get("bounce") or {}; z = i.get("zones") or {}
+        plans.append({
+            "symbol": i["symbol"], "price": i["price"], "signal": i["signal"],
+            "grade": i.get("grade"), "regime": i.get("regime"),
+            "regimeScore": i.get("regimeScore"), "vwap": i.get("vwap"),
+            "orb": {k: (i.get("orb") or {}).get(k) for k in
+                    ("high", "low", "mid", "statusLabel")},
+            "target": i.get("target"), "invalidation": i.get("invalidation"),
+            "killConditions": i.get("killConditions") or [],
+            "bounce": {k: b.get(k) for k in ("state", "label", "detail")},
+            "nearestDemand": z.get("nearestDemand"),
+            "nearestSupply": z.get("nearestSupply"),
+            "plan": (f"{i['signal']} grade {i.get('grade') or '—'} — "
+                     f"{i.get('archetype') or ''} Target {i.get('target')} / "
+                     f"invalidation {i.get('invalidation')} (proxy levels). "
+                     f"{b.get('label') or ''}: {b.get('detail') or ''}"),
+        })
+    summary = (
+        f"{e.get('dayType') or 'Day type forming'} · Environment {e.get('score')} "
+        f"{e.get('state')}. Overnight proxies avg {ov_avg}% "
+        f"({sum(1 for m in overnight if m['changePct'] > 0)} up / "
+        f"{sum(1 for m in overnight if m['changePct'] < 0)} down). "
+        f"Calendar: {cal.get('state') or 'unknown'}"
+        f"{' — next ' + cal['next']['title'] if cal.get('next') else ''}. "
+        + " ".join(f"{pl['symbol']} {pl['signal']} ({pl['regime']} {pl['regimeScore']})."
+                   for pl in plans))
+    p["dayBrief"] = {
+        "dateET": today, "generatedAt": int(time.time() * 1000), "phase": phase,
+        "headline": e.get("dayType") or "Market Vision Day Brief",
+        "summary": summary, "brief": e.get("dayBrief") or "",
+        "environment": {"score": e.get("score"), "state": e.get("state"),
+                        "summary": e.get("summary")},
+        "overnight": overnight, "overnightAvgPct": ov_avg, "macro": macro,
+        "calendar": {"state": cal.get("state"), "stateNote": cal.get("stateNote"),
+                     "next": cal.get("next"),
+                     "upcoming": (cal.get("upcoming") or [])[:6]},
+        "headlines": (e.get("headlines") or [])[:6],
+        "plans": plans, "engineAsOf": engine_at, "engineDateET": engine_date,
+        "stale": engine_date != today,
+        "staleNote": (None if engine_date == today else
+                      f"Engine seed is from {engine_date or 'unknown date'} ET — "
+                      "macro/calendar/regime may be stale; tape/bounce/zones are live."),
+        "note": "Auto-regenerated every build (premarket from 8:30 AM ET + intraday). Proxy levels, analysis only.",
+    }
+    return p["dayBrief"]
 
 
 def gh_read(tool, args):
