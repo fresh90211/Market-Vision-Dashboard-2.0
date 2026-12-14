@@ -3,80 +3,369 @@
 <meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
 <title>Market Vision Dashboard</title>
 <style>
-:root{--bg:#0b0e13;--card:#141a22;--line:#232c38;--tx:#e8edf3;--mut:#93a1b3;--grn:#2ecc71;--red:#ff5c5c;--yel:#f5c542;--blu:#4da3ff}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;padding:14px;max-width:1100px;margin:auto}
-h1{font-size:22px;margin:4px 0}h2{font-size:16px;margin:0 0 8px}h3{font-size:14px;margin:0 0 6px;color:var(--mut)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
-.banner{border-radius:12px;padding:16px;border:1px solid var(--line)}
-.long{background:#0e2a1a}.short{background:#2a1214}.wait{background:#1a1f28}
-.big{font-size:26px;font-weight:700}.price{font-size:30px;font-weight:800}
-.mut{color:var(--mut);font-size:13px}.pos{color:var(--grn)}.neg{color:var(--red)}.warn{color:var(--yel)}
-table{width:100%;border-collapse:collapse}td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
-.bar{height:12px;background:#232c38;border-radius:6px;position:relative;margin:8px 0}.bar i{position:absolute;top:0;bottom:0;border-radius:6px}
-ul{margin:6px 0;padding-left:18px}li{margin:3px 0}.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:12px;margin-right:6px}
-</style></head><body>
-<h1>Market Vision Dashboard</h1>
-<div class="mut" id="meta">Loading…</div>
-<div class="grid" id="banners"></div>
-<div class="card" id="composite"></div>
-<div class="card" id="goal"></div>
-<div class="grid" id="orbs"></div>
-<div class="card" id="tape"></div>
-<div class="grid" id="cards"></div>
-<div class="card"><h2>Dealer flow / Greeks</h2>
-<p class="warn">Awaiting data — Tradier approval pending. Gamma walls, zero-gamma, skew, vanna, charm and Gas Meter will populate from real option chains once connected. Nothing here is estimated or faked.</p></div>
-<div class="card" id="reads"></div>
-<div class="card" id="log"></div>
-<div class="card"><h2>Data sources</h2><div id="sources"></div>
-<p class="mut">Analysis only — never places trades. Delayed data is display-only and never votes. ES/NQ prices are Hyperliquid index-perp proxies, not CME futures; basis vs delayed anchor shown on each banner.</p></div>
+:root{--bg:#0a0e14;--surface:#11161f;--tx:#e6edf3;--dim:#8b98a9;--border:#1e2735;--accent:#22d3ee;
+--grn:#4ade80;--grn2:#22c55e;--red:#f87171;--red2:#ef4444;--amb:#fbbf24;--amb2:#f59e0b;--stone:#a8a29e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:12px 16px}
+.wrap{max-width:72rem;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+h2.ph{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;color:var(--dim);margin:0 0 10px}
+.grid2{display:grid;grid-template-columns:1fr;gap:12px}@media(min-width:1024px){.grid2{grid-template-columns:1fr 1fr}}
+.grid2md{display:grid;grid-template-columns:1fr;gap:12px}@media(min-width:768px){.grid2md{grid-template-columns:1fr 1fr}}
+.mut{color:var(--dim)}.small{font-size:12px}.pos{color:var(--grn)}.neg{color:var(--red)}.warn{color:var(--amb)}
+.inset{background:rgba(0,0,0,.3);border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+.lbl{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
+button{min-height:32px;background:transparent;border:1px solid var(--border);color:var(--dim);border-radius:8px;padding:4px 12px;cursor:pointer;font:inherit;font-size:13px}
+button.on,button.cy{border-color:var(--accent);color:var(--accent);font-weight:600}
+input,select{min-height:32px;background:rgba(0,0,0,.3);border:1px solid var(--border);color:var(--tx);border-radius:6px;padding:4px 8px;font:inherit}
+table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px 6px;text-align:right}td:first-child,th:first-child{text-align:left}
+tr+tr td{border-top:1px solid var(--border)}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;font-family:ui-monospace,Menlo,monospace;white-space:nowrap}
+ul{margin:6px 0;padding-left:4px;list-style:none}li{margin:3px 0}li::before{content:"· ";color:var(--dim)}
+details{margin-top:8px}summary{cursor:pointer;color:var(--dim);font-size:13px}
+.flash{animation:glow 1.2s ease-in-out 3}@keyframes glow{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 3px var(--ring,#22d3ee)}}
+.tickup{color:var(--grn)!important}.tickdn{color:var(--red)!important}
+.gauge{height:12px;background:rgba(0,0,0,.5);border-radius:999px;position:relative;margin:10px 0}
+.gauge .zero{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--dim)}
+.gauge .fill{position:absolute;top:0;bottom:0;border-radius:999px;transition:all .6s}
+.minibar{width:96px;height:8px;background:rgba(0,0,0,.5);border-radius:999px;position:relative;flex:none}
+.minibar .fill{position:absolute;top:0;bottom:0;border-radius:999px}
+.progress{height:12px;background:rgba(0,0,0,.4);border-radius:999px;position:relative;overflow:hidden}
+.progress i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);transition:width .6s}
+a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
+.tile{border:1px dashed var(--border);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--dim);font-family:ui-monospace,Menlo,monospace}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.spread{justify-content:space-between}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:3px 0}.kv .v{font-family:ui-monospace,Menlo,monospace;text-align:right}
+</style></head><body><div class="wrap" id="app">
+<div class="card"><b>Market Vision Dashboard</b><div class="mut small">Loading live snapshot…</div></div>
+</div>
 <script>
-const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const fmt=(n,d=2)=>n==null?'—':Number(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
-const cls=n=>n>0?'pos':n<0?'neg':'';
-let live={};
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=(n,d=2)=>n==null||isNaN(n)?'—':Number(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const sgn=(n,d=2)=>(n>0?'+':'')+fmt(n,d), cls=n=>n>0.05?'pos':n<-0.05?'neg':'mut';
+const etTime=ms=>ms?new Date(ms).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}):'—';
+const STATE={'LONG SCALP OK':['#052e16','#4ade80','#22c55e'],'TREND LONG':['#052e1b','#34d399','#059669'],
+'SHORT SCALP OK':['#2e0a0a','#f87171','#ef4444'],'TREND SHORT':['#2e1010','#fb923c','#ea580c'],
+'NO TRADE':['#1c1917','#a8a29e','#57534e'],'WAIT':['#2a1e05','#fbbf24','#f59e0b']};
+const stateStyle=s=>STATE[s]||STATE['WAIT'];
+const VOTE={bullish:['#052e16','#4ade80','▲ BULLISH ENV'],bearish:['#2e0a0a','#f87171','▼ BEARISH ENV'],
+neutral:['#1c1917','#a8a29e','● NEUTRAL'],sit:['#2a1e05','#fbbf24','✋ SIT ON HANDS']};
+let D=null,prevState={},alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m'},sizeSel={};
+let livePx={};
 async function tick(){try{const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'allMids',dex:'xyz'})});const m=await r.json();
-live={ES:parseFloat(m['xyz:SP500']),NQ:parseFloat(m['xyz:XYZ100'])};
-for(const s of['ES','NQ']){const e=$('live-'+s);if(e&&live[s])e.textContent=fmt(live[s],s==='ES'?1:0);}}catch(e){}}
-async function load(){try{const r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});render(await r.json());}catch(e){$('meta').textContent='Data load failed — retrying…';}}
-function render(d){const p=d.payload,age=Math.round((Date.now()-p.asOf)/1000);
-$('meta').innerHTML=`Build ${d.build} · ${esc(p.session.phase)} · ${esc(p.session.etClock)} · snapshot ${age}s old · ${esc(p.session.nextWindow||'')} · auto-refresh 30s`;
-$('banners').innerHTML=p.instruments.map(i=>{const dir=/LONG/.test(i.signal)?'long':/SHORT/.test(i.signal)?'short':'wait';return `<div class="banner ${dir}">
-<div class="mut">${i.symbol} · ${esc(i.proxyCoin)} proxy (live) · basis ${fmt(i.basis,1)} vs delayed anchor ${fmt(i.futuresAnchor,1)}</div>
-<div class="price" id="live-${i.symbol}">${fmt(i.price,i.symbol==='ES'?1:0)}</div>
-<div class="big">${esc(i.signal)}${i.grade?' · Grade '+esc(i.grade):''}</div>
-<div>${esc(i.regime)} (${i.regimeScore}) · ${esc(i.structure)} · ${esc(i.vwapSide)}</div>
-<div class="mut">${esc(i.archetype)} · target ${fmt(i.target,1)} · invalidation ${fmt(i.invalidation,1)}</div>
-<ul>${(i.reasons||[]).slice(0,5).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
-<div class="mut">Kill: ${(i.killConditions||[]).map(esc).join(' · ')}</div></div>`}).join('');
-const e=p.environment,pct=Math.max(-100,Math.min(100,e.score));
-$('composite').innerHTML=`<h2>Environment composite: <span class="${cls(e.score)}">${e.score>0?'+':''}${e.score} — ${esc(e.state)}</span></h2>
-<div class="bar"><i style="left:${pct<0?50+pct/2:50}%;width:${Math.abs(pct)/2}%;background:${pct<0?'var(--red)':'var(--grn)'}"></i></div>
-<p>${esc(e.summary)}</p>${(e.gateEffects||[]).map(g=>`<span class="pill warn">${esc(g)}</span>`).join('')}
-<p class="mut">${esc(p.cross.agreement)} · ${esc(p.cross.riskRead||'')}</p>`;
-const pnl=d.pnl,s=pnl.settings;
-$('goal').innerHTML=`<h2>Daily Goal &amp; Stops</h2>
-<span class="pill">Goal $${s.goal}</span><span class="pill">Realized $${fmt(pnl.realized,0)}</span><span class="pill">Remaining $${fmt(pnl.remaining,0)}</span>
-<span class="pill">Hard stop −$${s.hardStop}</span><span class="pill">Soft stop −$${s.softStop}</span><span class="pill">Per-trade cap $${s.perTradeCap}</span>
-<p class="mut">Sizing 1–20 micros (up to 2 minis); more size when safer, less when skeptical. Signal report card today: ${d.todayStats.fired} fired · ${d.todayStats.hits} hit / ${d.todayStats.misses} miss · hit rate ${d.todayStats.hitRate}% · hypothetical $${fmt(d.todayStats.hypotheticalDollars,0)} (proxy prices, uncalibrated).</p>`;
-$('orbs').innerHTML=p.instruments.map(i=>{const o=i.orb;return `<div class="card" style="margin:0"><h2>${i.symbol} ORB — ${esc(o.statusLabel)}</h2>
-<div>Range ${fmt(o.low,1)} – ${fmt(o.high,1)} · mid ${fmt(o.mid,1)} · ${esc(o.dateLabel)}</div>
-<p>${esc(o.detail||'')}</p><div class="mut">0.5×/1× targets up ${fmt(o.targetUpHalf,1)}/${fmt(o.targetUp1,1)} · down ${fmt(o.targetDownHalf,1)}/${fmt(o.targetDown1,1)} · extension ${o.extensionMultiple??'—'}× · ${esc(o.retest||'')}</div></div>`}).join('');
-const t=p.cross.tape;
-$('tape').innerHTML=`<h2>Confirming tape — Finnhub real-time</h2>`+(t.ok?`<table><tr><th>Symbol</th><th>Price</th><th>Change</th><th>%</th><th>Day range</th><th>Vol 1m</th><th>Rel vol</th><th>Cum vol*</th></tr>
-${t.quotes.map(q=>`<tr><td>${q.symbol}</td><td>${fmt(q.price)}</td><td class="${cls(q.change)}">${fmt(q.change)}</td><td class="${cls(q.changePct)}">${fmt(q.changePct)}%</td><td class="mut">${fmt(q.dayLow)} – ${fmt(q.dayHigh)}</td><td>${q.volume?fmt(q.volume.minuteVolume,0):'—'}</td><td>${q.volume?.relVolume!=null?q.volume.relVolume+'×':'—'}</td><td>${q.volume?fmt(q.volume.cumulativeSinceConnect,0):'—'}</td></tr>`).join('')}</table>
-<p class="mut">MAG-7 breadth: ${p.cross.mag7.up} up / ${p.cross.mag7.down} down — ${esc(p.cross.mag7.note)} (${esc(p.cross.mag7.source)}). ${t.volumeSource?`Volume: ${esc(t.volumeSource)}; *cumulative since collector connect, not full-day.`:'Volume: websocket collector not connected yet — shown as —, never estimated.'}</p>`
-:`<p class="warn">Tape unavailable: ${esc(t.error||'no quotes')} — delayed data never substituted.</p>`);
-$('cards').innerHTML=p.instruments.map(i=>`<div class="card" style="margin:0"><h2>${i.symbol} detail</h2>
-<p><b>Location:</b> ${esc(i.locationNote)}<br><b>VWAP:</b> ${fmt(i.vwap,1)} · ${esc(i.vwapBands?.stretch||'')} — ${esc(i.vwapBands?.translation||'')}</p>
-<p><b>Pressure:</b> ${esc(i.pressure?.translation||'—')}</p>
-<p><b>Range left:</b> ${esc(i.rangeAtr?.enoughMove||'—')}</p>
-<p><b>Size:</b> planned ${i.sizing?.planMicros??'—'} micros · now ${i.sizing?.recommendedNow??'—'} — ${esc((i.sizing?.sizeRationale||[]).join(' '))}</p>
-<p class="mut">${esc(i.envEffect||'')}</p></div>`).join('');
-$('reads').innerHTML=`<h2>Environment votes</h2><table><tr><th>Read</th><th>Vote</th><th>Score</th></tr>
-${e.reads.map(r=>`<tr><td>${esc(r.title)}<div class="mut">${esc(r.reading)}</div></td><td>${esc(r.vote)}</td><td class="${cls(r.score)}">${r.score}/${r.weight}</td></tr>`).join('')}</table>`;
-$('log').innerHTML=`<h2>Recent signal changes</h2>`+(d.log||[]).map(l=>`<p><b>${l.instrument} ${esc(l.state)}</b>${l.grade?' · '+l.grade:''} <span class="mut">@ ${fmt(l.price,1)} · ${new Date(l.at).toLocaleTimeString('en-US',{timeZone:'America/New_York'})} ET</span></p>`).join('');
-$('sources').innerHTML=p.sources.map(s=>`<p><b>${esc(s.name)}</b> ${s.ok?'✅':'⚠️'}<br><span class="mut">${esc(s.detail)}</span></p>`).join('');
-tick();}
-load();setInterval(load,30000);setInterval(tick,5000);
+for(const[sym,coin]of[['ES','xyz:SP500'],['NQ','xyz:XYZ100']]){const v=parseFloat(m[coin]);if(!v)continue;
+const e=document.getElementById('live-'+sym);if(e){const old=livePx[sym];e.textContent=fmt(v,sym==='ES'?1:0);
+if(old&&v!==old){e.classList.remove('tickup','tickdn');void e.offsetWidth;e.classList.add(v>old?'tickup':'tickdn');}}
+livePx[sym]=v;}}catch(e){}}
+async function load(){try{const r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});D=await r.json();render();tick();}
+catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';}}
+function beep(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator(),g=ctx.createGain();
+o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.25);}catch(e){}}
+function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=i.symbol==='ES'?1:0,sz=i.sizing||{};
+const changed=prevState[i.symbol]&&prevState[i.symbol]!==i.signal;
+return `<div class="card ${changed?'flash':''}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
+<div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol}</span>
+<span class="mono" id="live-${i.symbol}" style="font-size:24px;font-weight:700">${fmt(livePx[i.symbol]||i.price,dec)}</span></div>
+<div class="row" style="align-items:baseline"><span style="font-size:32px;font-weight:900;color:${fg};line-height:1.1">${esc(i.signal)}</span>
+${i.grade?`<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(i.grade)}</span>`:''}
+${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGED</span>':''}</div>
+<div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
+<ul>${(i.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
+<div class="grid2md" style="gap:10px;margin-top:10px">
+<div class="inset"><div class="lbl">Invalidation</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">${fmt(i.invalidation,dec)}</div></div>
+<div class="inset"><div class="lbl">Target</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">${fmt(i.target,dec)}</div>
+<div class="mut small">${esc(i.targetNote||'')}</div></div></div>
+<div class="inset" style="margin-top:10px"><div class="lbl">Size · $${sz.dailyGoal||500} goal</div>
+<div class="mono" style="font-size:20px;font-weight:900;color:${fg}">${sz.recommendedNow??0} micros now · plan ${sz.planMicros??'—'}${sz.plannedRange?` (range ${sz.plannedRange[0]}–${sz.plannedRange[1]})`:''}</div>
+<div class="mono mut small">${sz.planMicros??'—'} micros = $${fmt(sz.dollarsPerPoint,0)}/pt · ${fmt(sz.pointsToGoal,1)} pts = goal</div>
+<div>${esc(sz.waitGuidance||'')}</div>
+<div class="mono mut small">risk to invalidation $${fmt(sz.riskDollars,0)} · target pays $${fmt(sz.rewardDollars,0)} (${fmt(sz.rewardGoalPct,0)}% of goal) · ${sz.tradesAtTargetToGoal??'—'} trades at target to goal</div></div>
+<p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(esc).join(' · ')}</span></p>
+<div class="inset small" style="font-weight:500">🌐 Environment effect: ${esc(i.envEffect||'')}</div>
+<div class="mono mut small" style="margin-top:8px">${esc(i.proxyCoin)} proxy live ${fmt(i.price,dec)} · Yahoo delayed anchor ${fmt(i.futuresAnchor,dec)} @ ${etTime(i.futuresAnchorAt)} ET (not in signal) · basis ${sgn(i.basis,1)} · day ${sgn(i.dayChangePct)}%</div>
+</div>`}
+function envCard(p){const e=p.environment,score=e.score;
+const[bg,tone]=/SIT/.test(e.state)?['#2a1e05','#fbbf24']:score>=15?['#052e16','#4ade80']:score<=-15?['#2e0a0a','#f87171']:['#1c1917','#a8a29e'];
+const votes=e.reads.filter(r=>r.weight>0&&r.score!==0).sort((a,b)=>Math.abs(b.score)-Math.abs(a.score));
+const sits=e.reads.filter(r=>r.vote==='sit');
+return `<div class="card" style="background:${bg};border:2px solid ${tone}">
+<div class="row spread"><h2 class="ph" style="margin:0">Environment composite — every reading below rolls up into this, and this feeds the ES/NQ signals above</h2>
+<span class="mono mut small">-100 bearish · 0 mixed · +100 bullish</span></div>
+<div class="row" style="align-items:baseline"><span class="mono" style="font-size:48px;font-weight:900;color:${tone}">${score>0?'+':''}${score}</span>
+<span style="font-size:26px;font-weight:900;color:${tone}">${esc(e.state)}</span></div>
+<div class="gauge"><div class="zero"></div><div class="fill" style="left:${score<0?50+score/2:50}%;width:${Math.abs(score)/2}%;background:${tone}"></div></div>
+<p style="margin:6px 0">${esc(e.summary)}</p>
+<div class="grid2md">
+<div><h2 class="ph">How the votes add up (traceable roll-up)</h2>
+${votes.map(r=>{const w=Math.min(50,Math.abs(r.score)/Math.max(1,r.weight)*50);return `<div class="row" style="flex-wrap:nowrap;gap:8px;margin:3px 0">
+<span class="small" style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.title)}</span>
+<span class="minibar"><span class="fill" style="left:${r.score<0?50-w:50}%;width:${w}%;background:${r.score<0?'#f87171':'#4ade80'}"></span></span>
+<span class="mono small" style="font-weight:700;color:${r.score<0?'#f87171':'#4ade80'}">${r.score}/${r.weight}</span></div>`}).join('')}
+<p class="mut small">Composite is the weighted sum of votes, scaled −100…+100. Gates don't add direction — they cap grade/size.</p></div>
+<div><h2 class="ph">Gates in force on the main signals</h2>
+${(e.gateEffects||[]).length?`<ul>${e.gateEffects.map(g=>`<li>${esc(g)}</li>`).join('')}</ul>`:'<p class="mut small">No gates in force.</p>'}
+${sits.length?`<h2 class="ph" style="margin-top:10px">Overriding / capping votes right now</h2>${sits.map(r=>`<p class="small" style="margin:4px 0">✋ <b>${esc(r.title)}</b> — ${esc(r.effect||'')}</p>`).join('')}`:''}
+<p class="small mut">${esc(p.cross.agreement)} · ${esc(p.cross.riskRead||'')}</p></div></div></div>`}
+function goalCard(d){const pnl=d.pnl,s=pnl.settings,local=JSON.parse(localStorage.getItem('mv-trades')||'[]');
+const localSum=local.reduce((a,t)=>a+t.amt,0),realized=(pnl.realized||0)+localSum,goal=s.goal,rem=goal-realized;
+const pct=Math.max(0,Math.min(100,realized/goal*100));
+return `<div class="card"><h2 class="ph">Daily goal &amp; stops — goal $${goal} · soft -$${s.softStop} · hard -$${s.hardStop} (${esc(pnl.etDate)} ET)</h2>
+<div class="row" style="align-items:baseline"><span class="mono" style="font-size:30px;font-weight:900;color:${realized>=goal?'#4ade80':realized<0?'#f87171':'#e6edf3'}">$${fmt(realized,0)}</span>
+<span class="mut">of $${goal} · $${fmt(rem,0)} to go · ${(pnl.trades||0)+local.length} trades logged</span></div>
+<div class="progress" style="margin:8px 0"><i style="width:${pct}%;${realized>=goal?'background:#22c55e':''}"></i></div>
+<p class="small mut">Sizing 1–20 micros (up to 2 minis); more size when safer, less when skeptical. Per-trade cap $${s.perTradeCap} · cooldown ${s.cooldownMins}m · giveback at $${s.givebackAt}. Trade log below is stored in this browser only (GitHub version) — it does not change the engine.</p>
+<div class="row"><label class="small mut">Log realized trade $ <input id="t-amt" type="number" step="any" style="width:100px" class="mono"></label>
+<label class="small mut">Instrument <select id="t-inst"><option>ES</option><option>NQ</option><option>Other</option></select></label>
+<label class="small mut">Size (micros) <input id="t-size" type="number" style="width:70px" class="mono"></label>
+<label class="small mut">Direction <select id="t-dir"><option>Long</option><option>Short</option></select></label>
+<button class="cy" onclick="logTrade()">Log trade</button></div>
+${local.map((t,ix)=>`<div class="row spread small" style="border-top:1px solid var(--border);padding:5px 0">
+<span><span class="mono mut">${esc(t.time)}</span> <b>${esc(t.inst)}</b> <span class="mono" style="font-weight:700;color:${t.amt>=0?'#4ade80':'#f87171'}">${t.amt>=0?'+':''}$${fmt(t.amt,0)}</span>
+<span class="mono mut">${t.size||'—'} micros ${esc(t.dir)}</span></span>
+<button onclick="delTrade(${ix})">remove</button></div>`).join('')}
+<details><summary>Risk parameters (adjustable) — goal/hard/soft/cap/cooldown/giveback</summary>
+<p class="small mut">Presets: $500 goal / -$300 hard · $300 / -$150 · $100 / -$50. Engine values above come from the Muse dashboard settings; change them there and they flow into this page on the next seed. Defaults: goal $500, hard -$300, soft -$150, cap $100.</p></details></div>`}
+window.logTrade=()=>{const amt=parseFloat($('#t-amt').value);if(isNaN(amt))return;
+const local=JSON.parse(localStorage.getItem('mv-trades')||'[]');
+local.push({amt,inst:$('#t-inst').value,size:$('#t-size').value,dir:$('#t-dir').value,
+time:new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'})+' ET'});
+localStorage.setItem('mv-trades',JSON.stringify(local));render();};
+window.delTrade=ix=>{const local=JSON.parse(localStorage.getItem('mv-trades')||'[]');local.splice(ix,1);
+localStorage.setItem('mv-trades',JSON.stringify(local));render();};
+function orbCard(i){const o=i.orb,dec=i.symbol==='ES'?1:0,dir=o.direction;
+const done=/COMPLETE|DONE/.test(o.statusLabel||''),testing=/TEST|ARM|FORM/.test(o.statusLabel||'');
+const[bg,tone,ring]=dir>0&&(done||o.confirmDirection>0)?['#052e16','#4ade80','#22c55e']:
+dir<0&&(done||o.confirmDirection<0)?['#2e0a0a','#f87171','#ef4444']:
+testing?['#2a1e05','#fbbf24','#f59e0b']:['#1c1917','#a8a29e','#57534e'];
+const targets=dir<0?(o.downTargets||[]):(o.upTargets||[]);
+const ext=o.extensionMultiple;
+return `<div class="card" style="background:${bg};border:2px solid ${ring}">
+<div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
+<span class="mono mut small">${esc(o.dateLabel)} · live proxy candles · levels ${o.official?'OFFICIAL':'not official yet'}</span></div>
+<div class="row" style="align-items:baseline"><span style="font-size:26px;font-weight:900;color:${tone}">${dir>0?'▲ ':dir<0?'▼ ':''}${esc(o.statusLabel)}</span>
+${o.inPlay?`<span class="chip" style="border:1px solid ${ring};color:${tone}">IN PLAY</span>`:''}</div>
+<p style="margin:6px 0">${esc(o.detail||'')}</p>
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
+<div class="inset"><div class="lbl">ORB high${o.brokenLevel==='high'?' · broken':''}</div><div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24">${fmt(o.high,dec)}</div><div class="mono mut small">${sgn(o.distToHigh,dec)} pts</div></div>
+<div class="inset"><div class="lbl">ORB mid · failure line</div><div class="mono" style="font-size:18px;font-weight:900">${fmt(o.mid,dec)}</div><div class="mono mut small">range ${fmt(o.range,dec)} pts</div></div>
+<div class="inset"><div class="lbl">ORB low${o.brokenLevel==='low'?' · broken':''}</div><div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24">${fmt(o.low,dec)}</div><div class="mono mut small">${sgn(o.distToLow,dec)} pts</div></div></div>
+<div class="inset" style="margin-top:10px"><div class="lbl">Confirmation — two consecutive healthy 1m candles</div>
+<div class="row"><span style="font-size:20px;color:${tone}">${'▮'.repeat(Math.min(2,o.confirmCount||0))}<span style="color:var(--border)">${'▮'.repeat(Math.max(0,2-(o.confirmCount||0)))}</span></span>
+<span class="mono">${o.confirmCount||0}/2</span><span class="mono mut small">${esc(o.fiveMin||'')}</span></div>
+${(o.confirmCandles||[]).map(c=>`<div class="row small" style="flex-wrap:nowrap"><span class="mono mut">${esc(c.time||etTime(c.at))}</span>
+<span class="minibar" style="flex:1;width:auto"><span class="fill" style="left:0;width:${Math.min(100,c.bodyPct||0)}%;background:${tone}"></span></span>
+<b>${fmt(c.bodyPct,0)}% body</b><span class="mono mut">close ${fmt(c.close,dec)}</span></div>`).join('')}
+${o.confirmQuality?`<div style="font-weight:600;color:${tone}">${esc(o.confirmQuality)}</div>`:''}
+${o.testNote?`<div class="small warn">${esc(o.testNote)}</div>`:''}
+<div class="mut small">${esc(o.healthyRule||'Healthy = full body beyond the line, body ≥60% of candle; a mostly-wick/struggling candle does not count.')}</div></div>
+<div class="grid2md small" style="margin-top:10px;gap:4px 16px">
+<div class="kv"><span class="mut">Levels marked</span><span class="v">${etTime(o.markedAt)} ET</span></div>
+<div class="kv"><span class="mut">Confirmed</span><span class="v">${o.confirmedAt?etTime(o.confirmedAt)+' ET @ '+fmt(o.confirmationPrice,dec)+(o.minsMarkedToConfirm!=null?` (${o.minsMarkedToConfirm}m after marking)`:''):'—'}</span></div>
+<div class="kv"><span class="mut">Outcome</span><span class="v" style="color:${tone}">${esc(o.outcome||'—')}</span></div>
+<div class="kv"><span class="mut">Retest</span><span class="v">${esc(o.retest||'—')}</span></div></div>
+${dir?`<div class="mono mut small" style="margin-top:8px">extension ${fmt(o.currentExtensionPts,dec)} pts · ${ext??'—'}× range · max ${fmt(o.maxExtensionPts,dec)} pts · traveled ${fmt(o.pointsTraveled,dec)} pts${o.targetMultipleReached?` · ${o.targetMultipleReached}× target reached`:''}</div>
+<div class="progress" style="margin:6px 0"><i style="width:${Math.min(100,(ext||0)/2*100)}%;background:${tone}"></i></div>
+<div class="row">${targets.map(t=>`<span class="chip" style="border:1px solid ${t.reached?tone:'var(--border)'};color:${t.reached?tone:'var(--dim)'};${t.reached?'font-weight:900':''}">${t.multiple}× ${fmt(t.price,dec)}${t.reached?' ✓':''}</span>`).join('')}</div>`
+:`<div class="mono mut small" style="margin-top:8px">upside targets 0.5× ${fmt(o.targetUpHalf,dec)} · 1× ${fmt(o.targetUp1,dec)} — downside 0.5× ${fmt(o.targetDownHalf,dec)} · 1× ${fmt(o.targetDown1,dec)}</div>`}
+${(o.events||[]).length?`<details><summary>ORB timeline (${o.events.length} events)</summary>
+${o.events.map(ev=>`<div class="small" style="padding:3px 0"><span class="mono mut">${esc(ev.time||etTime(ev.at))}</span> <b>${esc(ev.label||'')}</b> <span class="mut">${esc(ev.detail||'')}</span></div>`).join('')}</details>`:''}
+<details><summary>ORB rules — how this fires and finishes</summary><ul>
+<li>Range = first 15 minutes, 9:30–9:45 AM ET, marked at 9:45.</li>
+<li>Confirmation = two consecutive healthy 1m candles beyond the line (full body, body ≥60%).</li>
+<li>0.5× / 1× range extensions are the targets; played-out ORB is done — don't chase it as an ORB trade.</li></ul></details>
+</div>`}
+function readCards(p){const groups={};for(const r of p.environment.reads)(groups[r.group]=groups[r.group]||[]).push(r);
+return Object.entries(groups).map(([g,reads])=>`<div><h2 class="ph" style="margin:2px 0 8px">${esc(g)} — reading → meaning → action → effect on main signal</h2>
+<div class="grid2md">${reads.map(r=>{const[bg,fg,label]=VOTE[r.vote]||VOTE.neutral;
+const chip=r.weight>0?`${label} ${r.score>0?'+':''}${r.score}/${r.weight}`:label+(r.vote==='sit'?'':' · gate');
+return `<div class="card"><div class="row spread" style="flex-wrap:nowrap"><b>${esc(r.title)}</b>
+<span class="chip" style="background:${bg};color:${fg}">${chip}</span></div>
+<div class="mono mut small" style="margin:6px 0">${esc(r.reading)}</div>
+<p style="margin:4px 0"><b>Means:</b> ${esc(r.meaning||'')}</p>
+<p style="margin:4px 0"><b>Action:</b> ${esc(r.action||'')}</p>
+<div class="small" style="border-top:1px solid var(--border);color:var(--accent);padding-top:6px;margin-top:6px">→ Main signal: ${esc(r.effect||'')}</div>
+<div class="mono mut" style="font-size:11px;margin-top:4px">${esc(r.source||'')}${r.stale?' · ⚠ STALE — vote neutral':''}</div></div>`}).join('')}</div></div>`).join('')}
+function briefGrid(p){const e=p.environment,b=e.breadth||{},cal=e.calendar||{};
+const calTone=/BLACKOUT/.test(cal.state||'')?['🛑 BLACKOUT','#f87171']:/CAUTION|UNKNOWN/.test(cal.state||'')?['⚠ '+esc((cal.state||'').toUpperCase()),'#fbbf24']:['✓ CLEAR','#4ade80'];
+return `<div class="grid2">
+<div class="card"><h2 class="ph">Day Brief — overnight tone &amp; day type</h2>
+<div style="font-size:16px;font-weight:700">${esc(e.dayType||'')}</div><p>${esc(e.dayBrief||'')}</p>
+${(e.overnight||[]).map(m=>`<div class="kv small"><span>${esc(m.label)}</span><span class="v ${cls(m.changePct)}">${fmt(m.price)} (${sgn(m.changePct)}%)</span></div>`).join('')}
+<div class="kv small"><span class="mut">Europe</span><span class="v mut">no proxy listed — honest gap</span></div>
+<p class="mut small">Live xyz proxies vs prior close. RTH live regime + breadth outrank overnight tone.</p></div>
+<div class="card"><h2 class="ph">HOD/LOD breadth (live proxy universe) — accumulation or distribution?</h2>
+${b.universe?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+<div class="inset"><div class="lbl">At session high</div><div class="mono" style="font-size:20px;font-weight:900;color:#4ade80">${b.atSessionHigh}</div></div>
+<div class="inset"><div class="lbl">At session low</div><div class="mono" style="font-size:20px;font-weight:900;color:#f87171">${b.atSessionLow}</div></div>
+<div class="inset"><div class="lbl">Advance / decline</div><div class="mono" style="font-size:20px;font-weight:900">${b.advancers} / ${b.decliners}</div></div>
+<div class="inset"><div class="lbl">Above session midpoint</div><div class="mono" style="font-size:20px;font-weight:900">${b.pctAboveMean}%</div></div></div>
+<table style="margin-top:8px"><tr><th>New highs/lows</th><th>5m</th><th>15m</th><th>30m</th></tr>
+<tr><td>Highs</td><td class="pos mono">${b.newHigh5}</td><td class="pos mono">${b.newHigh15}</td><td class="pos mono">${b.newHigh30}</td></tr>
+<tr><td>Lows</td><td class="neg mono">${b.newLow5}</td><td class="neg mono">${b.newLow15}</td><td class="neg mono">${b.newLow30}</td></tr></table>
+<p class="mono small"><span class="pos">At highs:</span> ${esc((b.topNewHighs||[]).join(' '))}<br><span class="neg">At lows:</span> ${esc((b.topNewLows||[]).join(' '))}</p>
+<p class="mut small">${esc(b.note||'')}</p>`:'<p class="mut">Breadth initializing…</p>'}</div>
+<div class="card"><h2 class="ph">Economic calendar — blackout / caution gate</h2>
+<div style="font-size:16px;font-weight:900;color:${calTone[1]}">${calTone[0]}</div>
+<p class="small">${esc(cal.stateNote||'')}</p>
+${cal.next?`<div class="kv small"><span>Next: <b>${esc(cal.next.title)}</b></span><span class="v">${etTime(cal.next.at)} ET · ${esc(cal.next.impact)} · fcst ${esc(cal.next.forecast||'—')}</span></div>`:''}
+${(cal.upcoming||[]).slice(0,6).map(ev=>`<div class="kv small"><span><span class="mono mut">${new Date(ev.at).toLocaleDateString('en-US',{timeZone:'America/New_York',weekday:'short'})} ${etTime(ev.at)}</span> <b>${esc(ev.title)}</b></span><span class="v mut">${esc(ev.category||'')} · ${esc(ev.impact||'')}</span></div>`).join('')}
+<p class="mut small">ForexFactory USD High/Medium + recurring patterns; MAG-7 earnings not in feed.</p></div>
+<div class="card"><h2 class="ph">Catalyst headlines — fade vs respect</h2>
+${(e.headlines||[]).slice(0,6).map(h=>`<div style="padding:6px 0;border-top:1px solid var(--border)">
+<span class="chip" style="background:rgba(0,0,0,.4);color:${h.direction==='bullish'?'#4ade80':h.direction==='bearish'?'#f87171':'#8b98a9'}">${esc(h.tag)} · ${esc(h.direction)}</span>
+<span class="mono mut small">${etTime(h.at)} ET</span>
+<div>${h.link?`<a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.title)}</a>`:esc(h.title)}</div>
+<div class="mut small">${esc(h.translation||'')}</div></div>`).join('')||'<p class="mut">No catalyst headlines in window.</p>'}
+<p class="mut small">${esc(e.headlinesNote||'')}</p></div></div>`}
+function tapeCard(p){const t=p.cross.tape,m=p.cross.mag7;
+return `<div class="card"><h2 class="ph">Cross-confirmation — Finnhub real-time tape (SPY/QQQ + MAG-7)</h2>
+<p style="font-weight:500;margin:4px 0">${esc(p.cross.agreement)}</p>
+${t.ok?`<div style="overflow-x:auto"><table><tr><th>Symbol</th><th>Price</th><th>Day %</th><th>Vol 1m</th><th>Rel vol</th><th>Cum vol*</th></tr>
+${t.quotes.map(q=>`<tr><td><b>${q.symbol}</b></td><td class="mono">${fmt(q.price)}</td>
+<td class="mono ${cls(q.changePct)}">${sgn(q.changePct)}%</td>
+<td class="mono">${q.volume?fmt(q.volume.minuteVolume,0):'—'}</td>
+<td class="mono" style="color:${q.volume?.relVolume>=1.5?'#4ade80':q.volume?.relVolume!=null&&q.volume.relVolume<=0.6?'#fbbf24':'var(--dim)'}">${q.volume?.relVolume!=null?q.volume.relVolume+'×':'—'}</td>
+<td class="mono">${q.volume?fmt(q.volume.cumulativeSinceConnect,0):'—'}</td></tr>`).join('')}</table></div>
+<p class="mut small">Finnhub free real-time last-sale, fetched ${etTime(t.fetchedAt)} ET. ${t.volumeSource?`Volume: ${esc(t.volumeSource)} — sampled prints, not full consolidated tape; *cumulative since collector connect, not full-day. SPY silent on free stream = —, never estimated.`:'Volume collector not connected — shown as —, never estimated.'} Stale quotes (&gt;180s in RTH) drop votes to neutral.</p>
+<p class="small">MAG-7 breadth: <span class="mono" style="font-weight:700;color:#4ade80">${m.up} up</span> / <span class="mono" style="font-weight:700;color:#f87171">${m.down} down</span> / <span class="mono mut" style="font-weight:700">${m.flat} flat</span> — ${esc(m.note)} <span class="mut">(${esc(m.source)})</span></p>`
+:`<p class="warn">Tape unavailable: ${esc(t.error||'no quotes')} — delayed data never substituted.</p>`}
+<div class="grid2md small">
+<div class="kv"><span>SPY day (Finnhub)</span><span class="v ${cls(p.cross.spyPct)}">${sgn(p.cross.spyPct)}%</span></div>
+<div class="kv"><span>QQQ day (Finnhub)</span><span class="v ${cls(p.cross.qqqPct)}">${sgn(p.cross.qqqPct)}%</span></div>
+<div class="kv"><span>VIX (Yahoo delayed, not in signal)</span><span class="v">${fmt(p.cross.vix)} (${sgn(p.cross.vixPct)}%)</span></div>
+<div class="kv"><span>Risk read</span><span class="v" style="font-family:inherit">${esc(p.cross.riskRead||'')}</span></div></div></div>`}
+function chartSvg(i){const tf=chartTf[i.symbol],candles=(tf==='1m'?i.candles1m:i.candles5m)||[];
+if(!candles.length)return `<p class="mut small">Chart candles refresh with the next data build — never faked.</p>`;
+const W=640,H=220,pad=8,dec=i.symbol==='ES'?1:0;
+let lo=Math.min(...candles.map(c=>c[3])),hi=Math.max(...candles.map(c=>c[2]));
+const o=i.orb;lo=Math.min(lo,o.low);hi=Math.max(hi,o.high);const span=(hi-lo)||1;lo-=span*.05;hi+=span*.05;
+const y=v=>pad+(hi-v)/(hi-lo)*(H-2*pad),bw=(W-70)/candles.length;
+const line=(v,color,dash,label)=>v==null?'':`<line x1="0" x2="${W-64}" y1="${y(v)}" y2="${y(v)}" stroke="${color}" stroke-dasharray="${dash}" stroke-width="1"/><text x="${W-60}" y="${y(v)+3}" fill="${color}" font-size="10" font-family="monospace">${label} ${fmt(v,dec)}</text>`;
+const emaLine=(arr,color)=>arr&&arr.length?`<polyline fill="none" stroke="${color}" stroke-width="1.2" points="${arr.map((v,ix)=>`${(ix+.5)*bw},${y(v)}`).join(' ')}"/>`:'';
+return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:rgba(0,0,0,.25);border-radius:8px">
+<rect x="0" y="${y(o.high)}" width="${W-64}" height="${Math.max(0,y(o.low)-y(o.high))}" fill="#f59e0b" opacity="0.08"/>
+${candles.map((c,ix)=>{const up=c[4]>=c[1],col=up?'#22c55e':'#ef4444',x=ix*bw+bw*.2,w=Math.max(1,bw*.6);
+return `<line x1="${ix*bw+bw/2}" x2="${ix*bw+bw/2}" y1="${y(c[2])}" y2="${y(c[3])}" stroke="${col}"/><rect x="${x}" y="${y(Math.max(c[1],c[4]))}" width="${w}" height="${Math.max(1,Math.abs(y(c[1])-y(c[4])))}" fill="${col}"/>`}).join('')}
+${tf==='1m'?emaLine(i.emaSeries9,'#38bdf8')+emaLine(i.emaSeries21,'#a78bfa'):''}
+${line(o.high,'#f59e0b','5 4','ORB H')}${line(o.low,'#f59e0b','5 4','ORB L')}${line(o.mid,'#b45309','2 3','ORB M')}
+${line(i.vwap,'#22d3ee','6 4','VWAP')}${line(i.target,'#4ade80','2 3','TGT')}${line(i.invalidation,'#f87171','2 3','INV')}
+${line(livePx[i.symbol]||i.price,'#e6edf3','1 3','px')}</svg>
+<div class="mono mut small">live proxy candles · amber ORB band · cyan VWAP${tf==='1m'?' · sky EMA9 · violet EMA21':''} · green target · red invalidation</div>`}
+function detailStack(i){const dec=i.symbol==='ES'?1:0,sz=i.sizing||{},sel=sizeSel[i.symbol]||sz.planMicros||3;
+const pv=sz.pointValuePerMicro||(i.symbol==='ES'?5:2),goal=sz.dailyGoal||500;
+const f=i.flow||{},vb=i.vwapBands||{},pr=i.pressure||{},ra=i.rangeAtr||{};
+return `<div class="card"><div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} chart — drawn from live proxy candles</h2>
+<span><button class="${chartTf[i.symbol]==='1m'?'on':''}" onclick="setTf('${i.symbol}','1m')">1m</button>
+<button class="${chartTf[i.symbol]==='5m'?'on':''}" onclick="setTf('${i.symbol}','5m')">5m</button></span></div>
+${chartSvg(i)}</div>
+<div class="card"><h2 class="ph">${i.symbol} daily-goal map — $${goal} in 1–3 trades (1–20 micros)</h2>
+<p class="small" style="margin:4px 0">${esc(sz.goalNote||'')}</p>
+<ul>${(sz.sizeRationale||[]).map(r=>`<li class="mut small">${esc(r)}</li>`).join('')}</ul>
+<div class="inset"><div class="row spread"><b>Your size: <span class="mono">${sel} micros (${fmt(sel/10,1)} minis · $${fmt(sel*pv,0)}/pt)</span></b>
+${sel!==sz.planMicros?`<button onclick="setSize('${i.symbol}',${sz.planMicros})">back to suggested</button>`:''}</div>
+<input type="range" min="1" max="20" value="${sel}" style="width:100%;accent-color:#22d3ee" oninput="setSize('${i.symbol}',this.value)">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:6px">
+<div><div class="lbl">Pts to remaining</div><div class="mono" style="font-weight:700">${fmt(goal/(sel*pv),1)}</div></div>
+<div><div class="lbl">Risk to invalidation</div><div class="mono" style="font-weight:700;color:#f87171">$${fmt(sz.riskDollars*(sel/(sz.planMicros||sel)),0)}</div></div>
+<div><div class="lbl">Target pays</div><div class="mono" style="font-weight:700;color:#4ade80">$${fmt(sz.rewardDollars*(sel/(sz.planMicros||sel)),0)}</div></div>
+<div><div class="lbl">Completion (long/short)</div><div class="mono" style="font-weight:700">${fmt(sz.goalPriceLong,dec)} / ${fmt(sz.goalPriceShort,dec)}</div></div></div>
+${sz.capNote?`<p class="small" style="color:#fcd34d">${esc(sz.capNote)}</p>`:''}</div>
+<div style="overflow-x:auto;margin-top:10px"><table><tr><th>Size</th><th>$/pt</th><th>Goal in 1</th><th>in 2</th><th>in 3</th></tr>
+${(sz.paths||[]).map(pth=>`<tr style="${pth.micros===sel?'color:#22d3ee;font-weight:700':''}"><td class="mono">${pth.micros} micros</td><td class="mono">$${pth.dollarsPerPoint}</td><td class="mono">${pth.pointsOneTrade} pts</td><td class="mono">${pth.pointsPerTradeTwo} pts</td><td class="mono">${pth.pointsPerTradeThree} pts</td></tr>`).join('')}</table></div>
+<h2 class="ph" style="margin-top:12px">Best places to place it — ranked entry zones</h2>
+${(sz.entryZones||[]).map(z=>`<div class="kv small"><span>${z.favored?'⭐ ':''}<b>${esc(z.name)} ${fmt(z.price,dec)}</b> <span class="mut">${esc(z.note||'')}</span></span>
+<span class="v mut">${sgn(z.distPts,dec)} pts${z.reachesLevel?` · reaches ${esc(z.reachesLevel)}`:''}</span></div>`).join('')}</div>
+<div class="grid2md">
+<div class="card"><h2 class="ph">${i.symbol} regime</h2>
+<div class="kv small"><span>Classification</span><span class="v" style="font-weight:700;color:${stateStyle(i.signal)[1]}">${esc(i.regime)} (${i.regimeScore})</span></div>
+<div class="kv small"><span>Structure</span><span class="v" style="font-family:inherit">${esc(i.structure)}</span></div>
+<div class="kv small"><span>EMA stack 1m</span><span class="v" style="font-family:inherit">${esc(i.ema?.stack1m||'')}</span></div>
+<div class="kv small"><span>EMA stack 5m</span><span class="v" style="font-family:inherit">${esc(i.ema?.stack5m||'')}</span></div>
+<div class="kv small"><span>EMA 9/21/50 · 1m</span><span class="v">${(i.ema?.m1||[]).map(v=>fmt(v,dec)).join(' / ')}</span></div>
+<div class="kv small"><span>EMA 9/21/50 · 5m</span><span class="v">${(i.ema?.m5||[]).map(v=>fmt(v,dec)).join(' / ')}</span></div>
+<div class="kv small"><span>VWAP</span><span class="v">${fmt(i.vwap,dec)} · ${esc(i.vwapSide)}</span></div>
+<div class="kv small"><span>Trend efficiency</span><span class="v">${fmt(i.efficiency)}</span></div></div>
+<div class="card"><h2 class="ph">${i.symbol} flow &amp; structure triggers</h2>
+<div class="kv small"><span>Relative volume</span><span class="v">${f.relVol??'—'}×</span></div>
+<p class="small mut" style="margin:2px 0">${esc(f.relVolNote||'')}</p>
+<div class="kv small"><span>Last candle</span><span class="v" style="font-family:inherit">${esc(f.lastCandle||'—')}</span></div>
+${f.sweep?`<div class="kv small"><span style="color:#fbbf24">Sweep</span><span class="v" style="font-family:inherit">${esc(f.sweep)}</span></div>`:''}
+${f.bos?`<div class="kv small"><span style="color:#38bdf8">BOS</span><span class="v" style="font-family:inherit">${esc(f.bos)}</span></div>`:''}
+${f.fvg?`<div class="kv small"><span style="color:#e879f9">MSS+FVG / CE</span><span class="v" style="font-family:inherit">${esc(f.fvg)}</span></div>`:''}
+${f.climax?`<div class="kv small"><span style="color:#fbbf24">Climax</span><span class="v" style="font-family:inherit">${esc(f.climax)}</span></div>`:''}
+<div class="kv small"><span>Displacement</span><span class="v">${f.displacement?'yes':'no'}</span></div></div></div>
+<div class="card"><h2 class="ph">${i.symbol} levels</h2>
+<div class="grid2md small">
+<div class="kv"><span>Nearest above</span><span class="v" style="color:#f87171;font-weight:700">${esc(i.nearestAbove?.name||'—')} ${fmt(i.nearestAbove?.price,dec)} (${sgn(i.nearestAbove?.dist,dec)})</span></div>
+<div class="kv"><span>Nearest below</span><span class="v" style="color:#4ade80;font-weight:700">${esc(i.nearestBelow?.name||'—')} ${fmt(i.nearestBelow?.price,dec)} (${sgn(i.nearestBelow?.dist,dec)})</span></div></div>
+<p class="small" style="color:${i.locationOk?'#4ade80':'#fbbf24'}">${esc(i.locationNote||'')}</p>
+${(i.levels||[]).slice(0,9).map(l=>`<div class="kv small"><span>${esc(l.name)} <span class="mut">· ${esc(l.source)}</span></span><span class="v">${fmt(l.price,dec)} (${sgn(l.dist,dec)})</span></div>`).join('')}
+<div class="card" style="margin-top:12px"><h2 class="ph">${i.symbol} VWAP bands + anchored VWAP — stretched or fair?</h2>
+<div class="kv small"><span>VWAP / distance</span><span class="v">${fmt(i.vwap,dec)} · ${sgn(vb.distPts,dec)} pts (${sgn(vb.z)}σ)</span></div>
+<div class="kv small"><span>1σ band</span><span class="v">${fmt(vb.lower1,dec)} – ${fmt(vb.upper1,dec)}</span></div>
+<div class="kv small"><span>2σ band</span><span class="v">${fmt(vb.lower2,dec)} – ${fmt(vb.upper2,dec)}</span></div>
+<div class="kv small"><span>Stretch</span><span class="v" style="font-family:inherit;${Math.abs(vb.z||0)>=2?'color:#fbbf24':''}">${esc(vb.stretch||'')}</span></div>
+${(vb.anchored||[]).map(a=>`<div class="kv small"><span>${esc(a.name)}</span><span class="v">${fmt(a.value,dec)} (${sgn(a.distPts,dec)})</span></div>`).join('')}
+<p class="small">${esc(vb.translation||'')}</p></div>
+<div class="card" style="margin-top:12px"><h2 class="ph">${i.symbol} pressure — aggressor delta (proxy)</h2>
+<div class="kv small"><span>Delta</span><span class="v" style="font-weight:700;color:${pr.deltaPct>=20?'#4ade80':pr.deltaPct<=-20?'#f87171':'var(--tx)'}">${sgn(pr.deltaPct,1)}%</span></div>
+<div class="kv small"><span>Buy / sell vol · trades</span><span class="v">${fmt(pr.buyVol,1)} / ${fmt(pr.sellVol,1)} · ${pr.trades??'—'}</span></div>
+${pr.divergence?`<p class="small warn">${esc(pr.divergence)}</p>`:''}
+<p class="small">${esc(pr.translation||'')}</p>
+<p class="mut small">Proxy trade stream aggressor side — not CME order flow.</p></div>
+<div class="card" style="margin-top:12px"><h2 class="ph">${i.symbol} range / ATR vs remaining goal</h2>
+<div class="kv small"><span>ATR 5m</span><span class="v">${fmt(ra.atr5m,dec)} pts</span></div>
+<div class="kv small"><span>Session range</span><span class="v">${fmt(ra.sessionRange,dec)} pts</span></div>
+<div class="kv small"><span>Expected remaining</span><span class="v">${fmt(ra.expectedRemaining,dec)} pts</span></div>
+<div class="kv small"><span>Pts needed</span><span class="v">${fmt(ra.pointsNeeded,dec)}</span></div>
+<p class="small"><b>${esc(ra.enoughMove||'')}</b></p><p class="small">${esc(ra.translation||'')}</p></div>
+</div>`}
+window.setTf=(s,tf)=>{chartTf[s]=tf;render();};
+window.setSize=(s,v)=>{sizeSel[s]=parseInt(v);render();};
+window.toggleAlerts=()=>{alertsOn=!alertsOn;localStorage.setItem('mv-alerts',alertsOn?'1':'0');
+if(alertsOn&&'Notification'in window)Notification.requestPermission();render();};
+function render(){const d=D,p=d.payload,age=Math.max(0,Math.round((Date.now()-p.asOf)/1000));
+for(const i of p.instruments){if(alertsOn&&prevState[i.symbol]&&prevState[i.symbol]!==i.signal){beep();
+if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' → '+i.signal);}}
+const html=`
+<div class="card"><div class="row spread"><div><div style="font-size:16px;font-weight:900">Market Vision Dashboard</div>
+<div class="mut small">ES/NQ scalping assistant · readings → translation → regime signal</div></div>
+<div style="text-align:right"><span class="mono" style="font-size:18px;font-weight:700">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET</span>
+<div style="font-weight:600;color:${p.session.cmeOpen?'#4ade80':'#f87171'}">${esc(p.session.phase)}</div></div></div>
+<div class="row spread" style="margin-top:6px"><span class="small">${p.session.silverBullet?`<span class="chip" style="background:#fbbf24;color:#000;font-weight:900">⚡ ${esc(p.session.silverBullet)}</span>`:`<span class="mut">${esc(p.session.nextWindow||'')}</span>`}
+<span class="mut" id="meta"> · build ${d.build} · snapshot ${age}s old · auto-refresh 30s</span></span>
+<span><button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
+<button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
+${p.session.cmeOpen?'':'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>'}
+<div class="grid2">${p.instruments.map(banner).join('')}</div>
+${envCard(p)}
+${goalCard(d)}
+<div class="grid2">${p.instruments.map(orbCard).join('')}</div>
+${readCards(p)}
+${briefGrid(p)}
+${tapeCard(p)}
+${p.instruments.map(detailStack).join('')}
+<div class="grid2md">
+<div class="card"><h2 class="ph">Awaiting options / paid data — placeholders, never faked</h2>
+<p class="mut small">Dealer flow / Greeks populate from real option chains once Tradier is approved and connected. Nothing here is estimated.</p>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+${['TICK','ADD/TRIN','HighLowTicker bridge','Credit spreads HYG/LQD','True CME flow','Skew','Charm','Vanna Gas Meter','Gamma / zero-gamma','Call wall','Put wall','Vanna'].map(n=>`<div class="tile">${n}: <span style="color:#e6edf3">awaiting data</span></div>`).join('')}</div></div>
+<div class="card"><h2 class="ph">Data sources</h2>
+${p.sources.map(s=>`<div style="padding:4px 0;border-top:1px solid var(--border)"><span style="color:${s.ok?'#4ade80':'var(--dim)'}">${s.ok?'✓':'○'} <b>${esc(s.name)}</b></span>
+<div class="mut small">${esc(s.detail)}</div></div>`).join('')}
+<p class="mut small">Delayed data is display-only and never votes. ES/NQ prices are Hyperliquid index-perp proxies, not CME futures; basis vs delayed anchor shown on each banner.</p></div></div>
+<div class="card"><h2 class="ph">Signal report card — grading the dashboard itself (proxy-price basis)</h2>
+<p class="small mut">Every fired signal is logged with entry/target/invalidation and graded hit/miss/expired on proxy prices. Hypothetical dollars use planned size — uncalibrated, for grading the system, not a P&amp;L claim.</p>
+<div class="inset mono small">Today: ${d.todayStats.fired} fired · ${d.todayStats.hits} hit / ${d.todayStats.misses} miss / ${d.todayStats.expired} expired / ${d.todayStats.open} open · hit rate ${d.todayStats.hitRate}% · avg MFE ${fmt(d.todayStats.avgMfe,1)} / MAE ${fmt(d.todayStats.avgMae,1)} pts · hypothetical <b style="color:${d.todayStats.hypotheticalDollars>=0?'#4ade80':'#f87171'}">$${fmt(d.todayStats.hypotheticalDollars,0)}</b></div>
+<p class="mut small">Grade/instrument splits and day-by-day archive live in the Muse dashboard version.</p></div>
+<div class="card"><h2 class="ph">Signal log — state changes (for grading later)</h2>
+${(d.log||[]).length?d.log.map(l=>`<div class="small" style="padding:5px 0;border-top:1px solid var(--border)">
+<span class="mono mut">${new Date(l.at).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'})} ${etTime(l.at)} ET</span>
+<b>${l.instrument}</b> <span class="mut">${esc(l.prevState||'')} →</span>
+<b style="color:${stateStyle(l.state)[1]}">${esc(l.state)}</b>${l.grade?` <span class="mono">Grade ${esc(l.grade)}</span>`:''}
+<span class="mono mut">· px ${fmt(l.price,1)} · ${esc(l.regime||'')}</span></div>`).join(''):'<p class="mut">No state changes logged yet.</p>'}</div>
+<p class="mut small" style="line-height:1.6">Paper/analysis only — never places trades. Environment votes roll up into the composite, which gates grade, size, and WAIT; sizing bands by grade (A 15–20, B 8–12, C 3–5, skeptical 1–2 micros). MES $5/pt/micro, MNQ $2/pt/micro. Defaults: $500 goal / -$300 hard / -$150 soft / $100 per-trade cap. Thresholds are uncalibrated priors from the Market Vision framework. Silver Bullet windows 3–4, 10–11, 14–15 ET. Data refreshes every minute server-side; this page re-reads every 30s and ticks ES/NQ proxy prices every 5s.</p>`;
+$('#app').innerHTML=html;
+for(const i of p.instruments)prevState[i.symbol]=i.signal;}
+load();setInterval(load,30000);setInterval(tick,5000);setInterval(()=>{const m=$('#meta');if(m&&D){const age=Math.max(0,Math.round((Date.now()-D.payload.asOf)/1000));m.textContent=` · build ${D.build} · snapshot ${age}s old · auto-refresh 30s`;}},1000);
 </script></body></html>

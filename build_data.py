@@ -31,6 +31,18 @@ def finnhub():
     return json.loads(r.stdout)
 
 
+def hl_candles(coin, interval, hours):
+    now = int(time.time() * 1000)
+    req = urllib.request.Request("https://api.hyperliquid.xyz/info",
+        data=json.dumps({"type": "candleSnapshot", "req": {"coin": coin,
+            "interval": interval, "startTime": now - hours * 3600 * 1000,
+            "endTime": now}}).encode(),
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=20) as f:
+        d = json.load(f)
+    return [[c["t"], float(c["o"]), float(c["h"]), float(c["l"]), float(c["c"])] for c in d]
+
+
 def hl_mids():
     req = urllib.request.Request("https://api.hyperliquid.xyz/info",
         data=json.dumps({"type": "allMids", "dex": "xyz"}).encode(),
@@ -87,8 +99,36 @@ def refresh_tape(data):
         for i in p["instruments"]:
             if i["symbol"] in mids:
                 i["price"] = mids[i["symbol"]]
+            try:  # live proxy candles for charts (public, no key)
+                i["candles1m"] = hl_candles(i["proxyCoin"], "1m", 2)[-90:]
+                i["candles5m"] = hl_candles(i["proxyCoin"], "5m", 8)[-72:]
+                closes = [c[4] for c in i["candles1m"]]
+                def ema_series(vals, n):
+                    k, out, e = 2 / (n + 1), [], None
+                    for v in vals:
+                        e = v if e is None else v * k + e * (1 - k)
+                        out.append(round(e, 2))
+                    return out
+                i["emaSeries9"] = ema_series(closes, 9)
+                i["emaSeries21"] = ema_series(closes, 21)
+            except Exception as e:
+                print("candles failed", i["symbol"], e)
     except Exception as e:  # keep last prices, labeled by snapshot age on page
         print("hyperliquid mids failed:", e)
+    for x in quotes:
+        if x["symbol"] == "SPY":
+            p["cross"]["spyPct"] = x["changePct"]
+        if x["symbol"] == "QQQ":
+            p["cross"]["qqqPct"] = x["changePct"]
+    if mag:
+        p["cross"]["mag7"]["moves"] = [{"symbol": x["symbol"], "price": x["price"],
+            "changePct": x["changePct"]} for x in mag]
+    try:
+        from zoneinfo import ZoneInfo
+        from datetime import datetime
+        p["session"]["etClock"] = datetime.now(ZoneInfo("America/New_York")).strftime("%-I:%M %p ET")
+    except Exception:
+        pass
     p["asOf"] = int(time.time() * 1000)
     data["build"] = data.get("build", 0) + 1
     return data
