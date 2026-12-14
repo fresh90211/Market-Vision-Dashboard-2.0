@@ -140,6 +140,10 @@ def refresh_tape(data):
         recompute_orb(_i)
         recompute_bounce(_i)
         _i.pop("_sessionCandles", None)
+    try:
+        build_mag7(data, quotes)
+    except Exception as e:
+        print("mag7 build failed:", e)
     recompute_derived(data)
     build_day_brief(data)
     p["asOf"] = int(time.time() * 1000)
@@ -598,6 +602,369 @@ def recompute_bounce(i):
 def fmt_et(ms, et):
     from datetime import datetime
     return datetime.fromtimestamp(ms / 1000, et).strftime("%-I:%M %p")
+
+
+MAG7_NAMES = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "QQQ"]
+MAG7_PROXY = {s: "xyz:" + s for s in MAG7_NAMES}
+MAG7_PROXY["QQQ"] = "xyz:XYZ100"  # no xyz:QQQ; XYZ100 scaled to QQQ price
+
+
+def _agg5(sess):
+    buckets = {}
+    for c in sess:
+        k = c["t"] - c["t"] % 300000
+        b = buckets.setdefault(k, {"t": k, "o": c["o"], "h": c["h"], "l": c["l"], "c": c["c"], "v": 0})
+        b["h"] = max(b["h"], c["h"]); b["l"] = min(b["l"], c["l"]); b["c"] = c["c"]; b["v"] += c["v"]
+    return [buckets[k] for k in sorted(buckets)]
+
+
+def _mag_orb(n, sess, et, now_et):
+    """15m ORB from scaled proxy 1m candles; same rules as index ORB."""
+    from datetime import datetime
+    def hm(ms):
+        return datetime.fromtimestamp(ms / 1000, et).strftime("%H:%M")
+    orb_c = [c for c in sess if "09:30" <= hm(c["t"]) < "09:45"]
+    px = n["price"]
+    if len(orb_c) < 10:
+        n["orb"] = {"statusLabel": "ORB AWAITING DATA", "detail": "Opening-range candles unavailable from proxy feed — not faked from delayed data.",
+                    "high": None, "low": None, "mid": None, "range": None, "direction": 0,
+                    "confirmCount": 0, "inPlay": False, "dateLabel": now_et.strftime("%b %-d"),
+                    "official": False, "downTargets": [], "upTargets": []}
+        return
+    hi = max(c["h"] for c in orb_c); lo = min(c["l"] for c in orb_c); rng = hi - lo
+    marked = int(now_et.replace(hour=9, minute=45, second=0, microsecond=0).timestamp() * 1000)
+    o = {"high": round(hi, 2), "low": round(lo, 2), "mid": round((hi + lo) / 2, 2),
+         "range": round(rng, 2), "markedAt": marked, "dateLabel": now_et.strftime("%b %-d"),
+         "official": now_et.strftime("%H:%M") >= "09:45",
+         "distToHigh": round(px - hi, 2), "distToLow": round(px - lo, 2),
+         "targetUpHalf": round(hi + .5 * rng, 2), "targetUp1": round(hi + rng, 2),
+         "targetDownHalf": round(lo - .5 * rng, 2), "targetDown1": round(lo - rng, 2),
+         "upTargets": [{"multiple": m, "price": round(hi + m * rng, 2), "reached": False} for m in (.5, 1)],
+         "downTargets": [{"multiple": m, "price": round(lo - m * rng, 2), "reached": False} for m in (.5, 1)],
+         "healthyRule": "Healthy = full body beyond the line, body ≥60% of candle; a mostly-wick/struggling candle does not count.",
+         "events": []}
+    def healthy(c, d):
+        if c["h"] - c["l"] <= 0 or abs(c["c"] - c["o"]) / (c["h"] - c["l"]) < 0.60:
+            return False
+        return (c["c"] < c["o"] and c["o"] < lo and c["c"] < lo) if d < 0 else \
+               (c["c"] > c["o"] and c["o"] > hi and c["c"] > hi)
+    found = None
+    for d in (-1, 1):
+        run = []
+        for c in sess:
+            if c["t"] < marked:
+                continue
+            run = run + [c] if healthy(c, d) else []
+            if len(run) >= 2:
+                found = (d, run[-2:]); break
+        if found:
+            break
+    if found:
+        d, pair = found
+        extreme = min(c["l"] for c in sess) if d < 0 else max(c["h"] for c in sess)
+        ext = (lo - extreme) if d < 0 else (extreme - hi)
+        o.update(direction=d, confirmDirection=d, confirmCount=2,
+                 confirmedAt=pair[-1]["t"] + 60000, confirmationPrice=round(pair[-1]["c"], 2),
+                 confirmCandles=[{"at": c["t"], "close": round(c["c"], 2),
+                                  "bodyPct": round(abs(c["c"] - c["o"]) / max(1e-9, c["h"] - c["l"]) * 100)} for c in pair],
+                 extremePrice=round(extreme, 2), maxExtensionPts=round(max(0, ext), 2),
+                 currentExtensionPts=round((lo - px) if d < 0 else (px - hi), 2),
+                 extensionMultiple=round(max(0, ext) / rng, 2) if rng else None,
+                 pointsTraveled=round(abs(px - pair[-1]["c"]), 2))
+        o["targetMultipleReached"] = 1 if o["extensionMultiple"] >= 1 else .5 if o["extensionMultiple"] >= .5 else None
+        for t in (o["downTargets"] if d < 0 else o["upTargets"]):
+            t["reached"] = bool(extreme <= t["price"]) if d < 0 else bool(extreme >= t["price"])
+        o["confirmQuality"] = "Confirmation quality — bodies " + " / ".join(
+            f"{c['bodyPct']}%" for c in o["confirmCandles"]) + " of range (proxy candle scan)"
+        word = "DOWN" if d < 0 else "UP"
+        when = datetime.fromtimestamp(o["confirmedAt"] / 1000, et).strftime("%-I:%M %p ET")
+        if o["extensionMultiple"] >= 1:
+            o.update(statusLabel=f"ORB COMPLETE {word} — PLAYED OUT · DONE", phase="complete", inPlay=False,
+                     outcome=f"1x extension reached (max {o['extensionMultiple']}x)",
+                     detail=f"Confirmed {word.lower()} {when} (two healthy 1m candles, scaled proxy scan); 1x range extension reached — ORB play finished, don't chase it as an ORB trade.")
+        else:
+            o.update(statusLabel=f"ORB CONFIRMED {word} — IN PLAY", phase="confirmed", inPlay=True,
+                     outcome="in play",
+                     detail=f"Confirmed {word.lower()} {when} (two healthy 1m candles, scaled proxy scan); max extension {o['extensionMultiple']}x range so far.")
+    elif px < lo or px > hi:
+        d = -1 if px < lo else 1
+        cur = (lo - px) if d < 0 else (px - hi)
+        o.update(direction=d, confirmCount=0, inPlay=False, phase="beyond",
+                 currentExtensionPts=round(cur, 2),
+                 extensionMultiple=round(max(0, cur) / rng, 2) if rng else None,
+                 statusLabel="ORB BEYOND LOW — confirmation missed/unconfirmed" if d < 0 else "ORB BEYOND HIGH — confirmation missed/unconfirmed",
+                 detail="Price is sustained beyond the ORB line but no two consecutive healthy 1m candles printed in the proxy data — flagged honestly, not confirmed.")
+    else:
+        o.update(direction=0, confirmCount=0, inPlay=False, phase="testing",
+                 statusLabel="ORB TESTING — inside opening range",
+                 detail="Price inside the 9:30–9:45 range; no confirmed break yet.")
+    n["orb"] = o
+
+
+MAG7_NEWS_KEYS = {"AAPL": ["apple", "aapl"], "MSFT": ["microsoft", "msft"],
+    "NVDA": ["nvidia", "nvda"], "AMZN": ["amazon", "amzn"],
+    "GOOGL": ["google", "alphabet", "googl"], "META": ["meta", "facebook"],
+    "TSLA": ["tesla", "tsla"], "QQQ": ["qqq", "nasdaq-100", "nasdaq 100"]}
+
+
+def mag7_news(sym, prev_news):
+    """Finnhub company-news (free tier, tested Dec 14) filtered to
+    headlines naming the company; fail-open to previous list."""
+    try:
+        sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
+        from dynamic_credentials import add_surrogate_to_request, read_json_response
+        from datetime import date, timedelta
+        today = date.today()
+        url = (f"https://finnhub.io/api/v1/company-news?symbol={sym}"
+               f"&from={today - timedelta(days=2)}&to={today}")
+        req = urllib.request.Request(url)
+        add_surrogate_to_request(req, "custom.finnhub", allowed_hosts=["finnhub.io"])
+        with urllib.request.urlopen(req, timeout=15) as r:
+            items = read_json_response(r)
+        keys = MAG7_NEWS_KEYS.get(sym, [sym.lower()])
+        out = []
+        for x in items if isinstance(items, list) else []:
+            h = (x.get("headline") or "").strip()
+            if h and any(k in h.lower() for k in keys):
+                out.append({"headline": h[:220], "source": x.get("source"),
+                            "at": int(x.get("datetime") or 0) * 1000,
+                            "url": x.get("url")})
+            if len(out) >= 5:
+                break
+        return out or prev_news or []
+    except Exception as e:
+        print("mag7 news failed", sym, e)
+        return prev_news or []
+
+
+def build_mag7(data, quotes):
+    """MAG-7 mode (Fresh Dec 14 1:16 PM ET): per-name cards + env.
+
+    Price/day H-L: Finnhub real-time. Volume: Finnhub WS sampled prints.
+    Candles/ORB/zones/bounce/VWAP/EMA: Hyperliquid xyz stock-perp 1m
+    candles (real-time), scaled by Finnhub/proxy ratio so levels read in
+    underlying dollars — labeled proxy, never underlying prints.
+    Finnhub candle endpoint is 403 on free tier (tested Dec 14).
+    Signal read is an uncalibrated builder proposal, analysis only.
+    """
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York"); now_et = datetime.now(et)
+    now_ms = int(time.time() * 1000)
+    qmap = {q["symbol"]: q for q in quotes}
+    prev = {n["symbol"]: n for n in ((data["payload"].get("mag7") or {}).get("names") or [])}
+    goal = (data.get("pnl") or {}).get("settings", {}).get("goal", 500)
+    cap = (data.get("pnl") or {}).get("settings", {}).get("perTradeCap", 100)
+    start = int(now_et.replace(hour=9, minute=25, second=0, microsecond=0).timestamp() * 1000)
+    names = []
+    for sym in MAG7_NAMES:
+        q = qmap.get(sym)
+        if not q:
+            continue
+        n = {"symbol": sym, "dec": 2, "price": q["price"], "change": q["change"],
+             "changePct": q["changePct"], "dayHigh": q["dayHigh"], "dayLow": q["dayLow"],
+             "dayOpen": q["dayOpen"], "prevClose": q["prevClose"], "quoteAt": q["quoteAt"],
+             "volume": q.get("volume"), "proxyCoin": MAG7_PROXY[sym]}
+        sess = []
+        try:
+            req = urllib.request.Request("https://api.hyperliquid.xyz/info",
+                data=json.dumps({"type": "candleSnapshot", "req": {"coin": n["proxyCoin"],
+                    "interval": "1m", "startTime": start, "endTime": now_ms}}).encode(),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20) as f:
+                raw = json.load(f)
+            proxy_px = float(raw[-1]["c"]) if raw else None
+            ratio = (q["price"] / proxy_px) if proxy_px else 1.0
+            n["proxyPrice"] = round(proxy_px, 2) if proxy_px else None
+            n["proxyBasisPct"] = round((proxy_px / q["price"] - 1) * 100, 3) if proxy_px else None
+            sess = [{"t": c["t"], "o": float(c["o"]) * ratio, "h": float(c["h"]) * ratio,
+                     "l": float(c["l"]) * ratio, "c": float(c["c"]) * ratio,
+                     "v": float(c.get("v") or 0)} for c in raw]
+        except Exception as e:
+            print("mag7 candles failed", sym, e)
+            n["candleError"] = str(e)[:160]
+        if sess:
+            c5 = _agg5(sess)
+            n["candles1m"] = [[c["t"], round(c["o"], 2), round(c["h"], 2), round(c["l"], 2), round(c["c"], 2)] for c in sess[-90:]]
+            n["candles5m"] = [[c["t"], round(c["o"], 2), round(c["h"], 2), round(c["l"], 2), round(c["c"], 2)] for c in c5[-72:]]
+            closes = [c["c"] for c in sess]; closes5 = [c["c"] for c in c5]
+            def ema_series(vals, k):
+                kk, out, e = 2 / (k + 1), [], None
+                for v in vals:
+                    e = v if e is None else v * kk + e * (1 - kk); out.append(round(e, 2))
+                return out
+            n["emaSeries9"] = ema_series(closes, 9)[-90:]
+            n["emaSeries21"] = ema_series(closes, 21)[-90:]
+            n["ema"] = {"m1": [round(_ema_last(closes, k), 2) for k in (9, 21, 50)],
+                        "m5": [round(_ema_last(closes5, k), 2) for k in (9, 21, 50)]}
+            tv = sum(((c["h"] + c["l"] + c["c"]) / 3) * c["v"] for c in sess); vv = sum(c["v"] for c in sess)
+            n["vwap"] = round(tv / vv, 2) if vv > 0 else None
+            n["vwapSide"] = ("above VWAP" if q["price"] >= n["vwap"] else "below VWAP") if n["vwap"] else None
+            atr = sum(c["h"] - c["l"] for c in c5[-14:]) / max(1, len(c5[-14:]))
+            n["atr5m"] = round(atr, 2)
+            n["sessionHigh"] = round(max(c["h"] for c in sess), 2)
+            n["sessionLow"] = round(min(c["l"] for c in sess), 2)
+            past30 = [c for c in sess if c["t"] <= now_ms - 1800_000]
+            n["mom30Pct"] = round((q["price"] / past30[-1]["c"] - 1) * 100, 2) if past30 else None
+            _mag_orb(n, sess, et, now_et)
+            zones = recompute_zones(n, sess, atr, 2, now_ms)
+            zones["note"] = "Proxy-derived supply/demand (base + departure), scaled to underlying $ — uncalibrated proposal, grade forward."
+            # --- trend/scalp read (uncalibrated builder proposal) ---
+            px = q["price"]; score = 0; reasons = []
+            score += max(-30, min(30, q["changePct"] * 12))
+            reasons.append(f"Day {q['changePct']:+.2f}% (Finnhub real-time)")
+            e5 = n["ema"]["m5"]
+            if px > e5[0] > e5[1] > e5[2]:
+                score += 25; reasons.append("5m EMA bullish stack (price>9>21>50)")
+            elif px < e5[0] < e5[1] < e5[2]:
+                score -= 25; reasons.append("5m EMA bearish stack (price<9<21<50)")
+            else:
+                reasons.append("5m EMA mixed / transitioning")
+            if n["vwap"]:
+                score += 15 if px >= n["vwap"] else -15
+                reasons.append(f"{n['vwapSide']} {n['vwap']}")
+            o = n["orb"]
+            if o.get("direction"):
+                score += 20 * o["direction"] if o.get("inPlay") else 8 * o["direction"]
+                reasons.append(o["statusLabel"])
+            if n["mom30Pct"] is not None:
+                score += max(-15, min(15, n["mom30Pct"] * 20))
+                reasons.append(f"30m momentum {n['mom30Pct']:+.2f}% (proxy)")
+            rel = (q.get("volume") or {}).get("relVolume")
+            if rel:
+                reasons.append(f"Rel volume {rel}x (Finnhub WS sampled prints)")
+            score = max(-100, min(100, round(score)))
+            n["score"] = score
+            n["grade"] = "A" if abs(score) >= 55 else "B" if abs(score) >= 35 else "C"
+            closed = [c for c in sess if c["t"] + 60000 <= now_ms]
+            streak_up = streak_dn = 0
+            for c in reversed(closed):
+                if c["c"] > c["o"] and streak_dn == 0: streak_up += 1
+                elif c["c"] < c["o"] and streak_up == 0: streak_dn += 1
+                else: break
+            trigger_up = bool((o.get("direction") == 1 and o.get("inPlay")) or streak_up >= 3)
+            trigger_dn = bool((o.get("direction") == -1 and o.get("inPlay")) or streak_dn >= 3)
+            if score >= 35 and trigger_up: sig = "LONG SCALP OK"
+            elif score >= 20: sig = "TREND LONG"
+            elif score <= -35 and trigger_dn: sig = "SHORT SCALP OK"
+            elif score <= -20: sig = "TREND SHORT"
+            else: sig = "WAIT"
+            n["signal"] = sig
+            n["regime"] = "TREND UP" if score >= 20 else "TREND DOWN" if score <= -20 else "MIXED"
+            n["reasons"] = reasons
+            d = 1 if score >= 0 else -1
+            nd, ns = zones["nearestDemand"], zones["nearestSupply"]
+            if d > 0:
+                target = ns["low"] if ns and ns["low"] > px else round(px + 1.5 * atr, 2)
+                inv = nd["high"] if nd and nd["high"] < px else round(px - atr, 2)
+            else:
+                target = nd["high"] if nd and nd["high"] < px else round(px - 1.5 * atr, 2)
+                inv = ns["low"] if ns and ns["low"] > px else round(px + atr, 2)
+            n["target"] = round(target, 2); n["invalidation"] = round(inv, 2)
+            n["targetNote"] = ("Nearest supply overhead caps target." if d > 0 and ns and ns["low"] > px else
+                               "Nearest demand below is target." if d < 0 and nd and nd["high"] < px else
+                               "ATR-based target (no live zone in the way).")
+            n["archetype"] = ("MAG-7 options scalp read — pullback to zone, sweep/react, 0DTE slightly OTM "
+                              + ("calls" if d > 0 else "puts") + "; paper/analysis only.")
+            n["killConditions"] = ["regime flips against the read", "close through invalidation",
+                                   "supply/demand zone breaks against position",
+                                   "15:30 ET time-stop (placeholder, unconfirmed)"]
+            n["options"] = {
+                "contract": "0DTE slightly OTM " + ("calls" if d > 0 else "puts"),
+                "premiumTargetsPct": [25, 50],
+                "stopNote": "-50% premium OR 15:30 ET time-stop — placeholder, Fresh has not confirmed",
+                "riskCap": cap, "dailyGoal": goal,
+                "underlyingMoveToTargetPct": round(abs(target - px) / px * 100, 2),
+                "note": "No live option chain/Greeks yet (Tradier pending) — contract/premium sizing awaits real chain; never estimated. Risk cap $%d/trade toward $%d goal; take +25%% then +50%% premium and repeat." % (cap, goal)}
+            # --- countertrend bounce (against trend read) ---
+            bd = -d
+            recent = [c for c in sess if c["t"] >= now_ms - 3600_000] or sess
+            rec = min(recent, key=lambda c: c["l"]) if bd > 0 else max(recent, key=lambda c: c["h"])
+            rec_ext = rec["l"] if bd > 0 else rec["h"]
+            off = round((px - rec_ext) * bd, 2)
+            green = streak_up if bd > 0 else streak_dn
+            watch = max(0.75 * atr, px * 0.0015)
+            if abs(score) < 20:
+                bstate = "NONE"
+            elif off >= watch and green >= 3:
+                bstate = "ALERT"
+            elif off >= watch or green >= 2:
+                bstate = "WATCH"
+            else:
+                bstate = "NONE"
+            prev_b = (prev.get(sym) or {}).get("bounce") or {}
+            if prev_b.get("state") in ("ALERT", "TRIGGERED") and off <= 0:
+                bstate = "FAILED"
+            btgt = round(px + bd * max(atr, px * 0.002), 2)
+            if bd > 0 and ns and px < ns["low"] < btgt: btgt = round(ns["low"], 2)
+            if bd < 0 and nd and px > nd["high"] > btgt: btgt = round(nd["high"], 2)
+            binv = round(rec_ext - bd * 0.25 * atr, 2)
+            blabel = {"NONE": "No countertrend bounce", "WATCH": "COUNTERTREND BOUNCE — WATCH",
+                      "ALERT": "COUNTERTREND BOUNCE — ALERT", "FAILED": "COUNTERTREND BOUNCE — FAILED"}[bstate]
+            if bd < 0: blabel = blabel.replace("BOUNCE", "DIP")
+            n["bounce"] = {
+                "state": bstate, "label": blabel, "direction": bd,
+                "detail": (f"{off} pts off the {'low' if bd>0 else 'high'} ({round(rec_ext,2)}); "
+                           f"{green} {'green' if bd>0 else 'red'} 1m closed candles; trend still "
+                           f"{n['regime']} — countertrend scalp only, small size, tight invalidation "
+                           f"{binv}, first target {btgt}. Zone context on card."),
+                "offRecentExtremePts": off, "recentExtreme": round(rec_ext, 2),
+                "recentExtremeAt": rec["t"], "green1m": green, "green5m": None,
+                "higherLow": False, "lowerHigh": False, "structureLevel": None,
+                "sweep": None, "bos": None, "vwap": n["vwap"],
+                "vwapDistPts": round((px - n["vwap"]) * bd, 2) if n["vwap"] else None,
+                "vwapState": n["vwapSide"] or "", "invalidation": binv, "target": btgt,
+                "targetPts": round(abs(btgt - px), 2), "sizeLabel": "small · 0DTE scalp",
+                "stateChangedAt": now_ms if prev_b.get("state") != bstate else prev_b.get("stateChangedAt", now_ms),
+                "asOf": now_ms,
+                "note": "Countertrend layer only — main read unchanged. Uncalibrated, proxy candles, analysis only."}
+        else:
+            n.update(signal="WAIT", grade="C", score=0, regime="MIXED",
+                     reasons=["Proxy candles unavailable — price/volume only, no read faked."],
+                     target=None, invalidation=None, killConditions=[],
+                     bounce={"state": "NONE", "label": "No countertrend bounce", "detail": "Candles unavailable."})
+            _mag_orb(n, [], et, now_et)
+        n["news"] = mag7_news(sym, (prev.get(sym) or {}).get("news"))
+        rng_pct = (q["dayHigh"] - q["dayLow"]) / q["price"] * 100 if q["price"] else 0
+        atr_pct = (n.get("atr5m") or 0) / q["price"] * 100 if q["price"] else 0
+        pos = ((q["price"] - q["dayLow"]) / (q["dayHigh"] - q["dayLow"]) * 100
+               if q["dayHigh"] > q["dayLow"] else 50)
+        vol_label = "HIGH" if rng_pct >= 4 or atr_pct >= 0.35 else "MEDIUM" if rng_pct >= 2 else "LOW"
+        n["risk"] = {"volatility": vol_label, "dayRangePct": round(rng_pct, 2),
+                     "atr5mPct": round(atr_pct, 3), "dayRangePositionPct": round(pos),
+                     "relVolume": (q.get("volume") or {}).get("relVolume"),
+                     "read": (f"{vol_label} volatility name today — day range {rng_pct:.1f}%, "
+                              f"price at {pos:.0f}% of day range; "
+                              + ("risk-on lean" if (n.get("score") or 0) >= 20 else
+                                 "risk-off lean" if (n.get("score") or 0) <= -20 else "mixed / no lean")
+                              + ". Size down on HIGH, tight invalidation always.")}
+        names.append(n)
+    mag = [n for n in names if n["symbol"] != "QQQ"]
+    up = sum(1 for n in mag if n["changePct"] > 0.05)
+    down = sum(1 for n in mag if n["changePct"] < -0.05)
+    avg = round(sum(n["changePct"] for n in mag) / len(mag), 2) if mag else 0
+    mom = [n["mom30Pct"] for n in mag if n.get("mom30Pct") is not None]
+    avg_mom = round(sum(mom) / len(mom), 2) if mom else None
+    rels = [(n.get("volume") or {}).get("relVolume") for n in mag]
+    rels = [r for r in rels if r]
+    env_score = max(-100, min(100, round((up - down) / max(1, len(mag)) * 45 + avg * 10 +
+                                         (avg_mom or 0) * 25)))
+    state = ("RISK-ON — MAG-7 BID" if env_score >= 25 else
+             "RISK-OFF — MAG-7 OFFERED" if env_score <= -25 else "MIXED — MAG-7 SPLIT")
+    data["payload"]["mag7"] = {
+        "asOf": now_ms, "names": names,
+        "env": {"score": env_score, "state": state, "up": up, "down": down,
+                "flat": len(mag) - up - down, "avgPct": avg, "avgMom30Pct": avg_mom,
+                "avgRelVolume": round(sum(rels) / len(rels), 2) if rels else None,
+                "summary": (f"MAG-7 breadth {up} up / {down} down, avg {avg:+.2f}% on the day"
+                            + (f", 30m momentum avg {avg_mom:+.2f}%" if avg_mom is not None else "")
+                            + ". Environment rewired to MAG-7 breadth/momentum in MAG 7 mode; "
+                              "index environment unchanged in Index mode.")},
+        "note": ("Price/day H-L Finnhub real-time · volume Finnhub WS sampled prints · "
+                 "candles/ORB/zones/bounce Hyperliquid xyz stock-perp proxy scaled to underlying $ "
+                 "(Finnhub candles 403 free tier, tested Dec 14) · options chain/Greeks awaiting Tradier. "
+                 "Uncalibrated builder read, paper/analysis only.")}
+    return data["payload"]["mag7"]
 
 
 def recompute_derived(data):
