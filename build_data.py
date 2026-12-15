@@ -63,6 +63,8 @@ def seed_from_state(path):
     p["engineAsOf"] = p.get("asOf")
     if (old.get("payload") or {}).get("btcSeed"):
         p["btcSeed"] = old["payload"]["btcSeed"]
+    if (old.get("payload") or {}).get("greeks"):
+        p["greeks"] = old["payload"]["greeks"]  # hourly Tradier block survives re-seed
     prev_bounce = {i["symbol"]: i.get("bounce") for i in
                    (old.get("payload") or {}).get("instruments", [])}
     for i in p["instruments"]:
@@ -148,6 +150,10 @@ def refresh_tape(data):
         print("mag7 build failed:", e)
     build_session_clock(data)
     recompute_derived(data)
+    try:
+        build_greeks(data)
+    except Exception as e:
+        print("greeks build failed (keeping prior block, age-labeled):", e)
     build_day_brief(data)
     build_catalysts(data)
     build_btc_seed(data)
