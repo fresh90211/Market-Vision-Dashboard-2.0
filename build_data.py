@@ -1112,6 +1112,76 @@ def build_btc_seed(data):
     return p.get("btcSeed")
 
 
+ANCHOR_STATE = os.path.join(BASE, "anchor_state.json")
+
+
+def tradier_anchor_quotes():
+    """Real-time SPY/QQQ mid prints from Tradier (production, read-only).
+    Returns {sym: {price, at}} or {} on failure — caller falls back to the
+    Yahoo-delayed + proxy-move estimate, labeled. Tradier has NO futures:
+    this anchors the ETF leg only; CME basis still comes from Yahoo."""
+    d = _tradier("quote", "SPY,QQQ")
+    q = d["quotes"]["quote"]
+    if isinstance(q, dict):
+        q = [q]
+    out = {}
+    for x in q:
+        bid, ask, last = x.get("bid"), x.get("ask"), x.get("last")
+        mid = (bid + ask) / 2 if bid and ask else last
+        if mid:
+            out[x["symbol"]] = {"price": float(mid), "last": last,
+                                "at": int(x.get("trade_date") or time.time() * 1000)}
+    return out
+
+
+def etf_price_at(sym, at_ms):
+    """Tradier 1m close for sym nearest at_ms (the delayed Yahoo anchor
+    timestamp), so futures/ETF ratio pairs contemporaneous prints."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    t = datetime.fromtimestamp(at_ms / 1000, et)
+    fmt = "%Y-%m-%d %H:%M"
+    d = _tradier("timesales", sym, (t - timedelta(minutes=3)).strftime(fmt),
+                 (t + timedelta(minutes=3)).strftime(fmt))
+    rows = (d.get("series") or {}).get("data") or []
+    if isinstance(rows, dict):
+        rows = [rows]
+    best = None
+    for r in rows:
+        ts = int(r["timestamp"]) * 1000
+        if best is None or abs(ts - at_ms) < abs(best[0] - at_ms):
+            best = (ts, float(r["close"]))
+    if best and abs(best[0] - at_ms) <= 120_000:
+        return best[1], best[0]
+    return None, None
+
+
+def anchor_ratio_stats(sym, ratio, correction):
+    """Track futures/ETF ratio samples; uncertainty from ratio drift."""
+    try:
+        st = json.load(open(ANCHOR_STATE)) if os.path.exists(ANCHOR_STATE) else {}
+    except Exception:
+        st = {}
+    now = int(time.time() * 1000)
+    rows = [r for r in st.get(sym, []) if now - r["t"] < 24 * 3600 * 1000]
+    if not rows or now - rows[-1]["t"] >= 50_000:
+        rows.append({"t": now, "k": ratio, "corr": correction})
+    st[sym] = rows[-600:]
+    try:
+        tmp = "%s.tmp-%d" % (ANCHOR_STATE, os.getpid())
+        json.dump(st, open(tmp, "w"))
+        os.replace(tmp, ANCHOR_STATE)
+    except Exception:
+        pass
+    ks = [r["k"] for r in rows[-60:]]
+    if len(ks) >= 5:
+        m = sum(ks) / len(ks)
+        sd = (sum((k - m) ** 2 for k in ks) / len(ks)) ** 0.5
+        return sd, len(ks)
+    return None, len(ks)
+
+
 def recompute_derived(data):
     """Recompute goal/sizing/entry-zone math from CURRENT proxy price each
     build (seed values go stale within minutes). Signal/grade/regime/env
@@ -1120,6 +1190,11 @@ def recompute_derived(data):
     goal = (data.get("pnl") or {}).get("settings", {}).get("goal", 500)
     remaining = (data.get("pnl") or {}).get("remaining", goal)
     cap = (data.get("pnl") or {}).get("settings", {}).get("perTradeCap", 100)
+    try:
+        tq = tradier_anchor_quotes()  # real-time SPY/QQQ anchor prints
+    except Exception as e:
+        print("tradier anchor quotes failed (Yahoo+proxy fallback):", e)
+        tq = {}
     for i in p["instruments"]:
         px, dec = i["price"], (1 if i["symbol"] == "ES" else 0)
         short = "SHORT" in i["signal"]
@@ -1173,21 +1248,76 @@ def recompute_derived(data):
                 f"{fav['price']:,.{dec}f} ({abs(fav['distPts'])} pts {'above' if fav['distPts']>0 else 'below'}); "
                 f"planned {plan} micros only when a trigger confirms there. "
                 f"Chasing mid-range risks the goal for a worse entry.")
-        try:  # delayed Yahoo futures anchor, refreshed each build
+        try:  # Futures estimate anchor (Fresh Dec 15): Tradier real-time
+            # SPY/QQQ print × futures/ETF ratio. Ratio pairs the delayed
+            # Yahoo futures print with the Tradier ETF print from that same
+            # moment (timesales), so the live leg is the real ETF move, not
+            # Hyperliquid proxy drift. Tradier has no CME data — basis still
+            # comes from Yahoo; estimate, never a CME print. Stale Tradier
+            # print (>5m in RTH) or ETF closed => self-neutralize to the old
+            # Yahoo+proxy method, labeled.
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+            etf = "SPY" if i["symbol"] == "ES" else "QQQ"
             anch, anch_at = yahoo_anchor("ES=F" if i["symbol"] == "ES" else "NQ=F")
             i["futuresAnchor"], i["futuresAnchorAt"] = anch, anch_at
             i["basis"] = round(px - anch, dec)
             candles = i.get("candles1m") or []
             past = [c for c in candles if c[0] <= anch_at]
-            if past:  # anchor + proxy move since anchor time (basis assumed constant)
-                i["futuresEstimate"] = round(anch + (px - past[-1][4]), dec)
-                i["futuresShift"] = round(i["futuresEstimate"] - px, dec)
-                age_min = (time.time() * 1000 - anch_at) / 60000
+            old_est = round(anch + (px - past[-1][4]), dec) if past else None
+            now_ms = time.time() * 1000
+            now_et = datetime.now(ZoneInfo("America/New_York"))
+            rth = now_et.weekday() < 5 and (9, 30) <= (now_et.hour, now_et.minute) < (16, 0)
+            q = tq.get(etf) or {}
+            etf_age_min = (now_ms - q["at"]) / 60000 if q.get("at") else None
+            i["anchorEtf"] = etf
+            i["anchorEtfPrice"] = round(q["price"], 2) if q.get("price") else None
+            i["anchorEtfAt"] = q.get("at")
+            i["anchorProxyPrice"] = px
+            i["anchorSource"] = "Tradier %s real-time" % etf
+            est, method = None, None
+            if rth and q.get("price") and etf_age_min is not None and etf_age_min <= 5:
+                etf_then, etf_then_at = etf_price_at(etf, anch_at)
+                if etf_then:
+                    ratio = anch / etf_then
+                    est = round(q["price"] * ratio, dec)
+                    method = "tradier"
+                    corr = round(est - old_est, dec) if old_est is not None else None
+                    sd, n = anchor_ratio_stats(i["symbol"], ratio, corr)
+                    unc_pts = round(2 * sd * q["price"], dec) if sd else None
+                    i["anchorRatio"] = round(ratio, 5)
+                    i["anchorEtfThen"] = round(etf_then, 2)
+                    i["anchorEtfThenAt"] = etf_then_at
+                    i["anchorCorrectionPts"] = corr
+                    i["basisEstimate"] = round(est - px, dec)
+                    i["futuresUncertainty"] = (
+                        "±%s pts (2σ ratio drift, n=%d)" % (unc_pts, n)
+                        if unc_pts is not None else "±a few pts (ratio history building)")
+                    i["futuresEstimateNote"] = (
+                        "Tradier %s real-time × futures/%s ratio %.4f (ratio from "
+                        "delayed Yahoo futures + Tradier %s at anchor time) — "
+                        "estimate, not a CME print" % (etf, etf, ratio, etf))
+            if est is None and old_est is not None:
+                est, method = old_est, "yahoo-proxy"
+                age_min = (now_ms - anch_at) / 60000
+                why = ("Tradier %s print stale (%.0fm) — anchor neutralized" % (etf, etf_age_min)
+                       if rth and etf_age_min is not None and etf_age_min > 5
+                       else "ETF closed / Tradier anchor unavailable" if not rth
+                       else "Tradier anchor unavailable")
+                i["anchorRatio"] = None
+                i["anchorCorrectionPts"] = None
+                i["basisEstimate"] = round(est - px, dec)
                 i["futuresUncertainty"] = ("±a few pts" if age_min <= 15 else
                     "±10+ pts — anchor stale, treat as rough zone only")
-                i["futuresEstimateNote"] = "delayed anchor + proxy move since anchor time; basis assumed constant — estimate, not a CME print"
+                i["futuresEstimateNote"] = (
+                    "%s; delayed Yahoo anchor + proxy move since anchor time; "
+                    "basis assumed constant — estimate, not a CME print" % why)
+            if est is not None:
+                i["futuresEstimate"] = est
+                i["futuresShift"] = round(est - px, dec)
+                i["anchorMethod"] = method
         except Exception as e:
-            print("yahoo anchor failed", i["symbol"], e)
+            print("futures anchor failed", i["symbol"], e)
         sz["goalNote"] = (f"${goal} goal: {plan} micros = ${plan*pv}/pt · "
             f"{sz['pointsToGoal']} pts = goal in one trade "
             f"(grade {i.get('grade') or '—'} band {band[0]}–{band[1]} micros, "
@@ -1225,7 +1355,8 @@ def build_greeks(data):
         inst = {i["symbol"]: i for i in p["instruments"]}
         for v in prev["symbols"].values():
             fut = v.get("futures")
-            px = (inst.get(fut) or {}).get("price") if fut else None
+            _i = inst.get(fut) or {}
+            px = (_i.get("futuresEstimate") or _i.get("price")) if fut else None
             if px and v.get("spot"):
                 ratio = px / v["spot"]
                 for src_k, dst_k in (("callWall", "callWallFut"),
@@ -1327,7 +1458,7 @@ def build_greeks(data):
         i = inst.get(fut) or {}
         # Translate via proxy/spot ratio so wall levels sit on the same
         # scale as the ES/NQ banner levels (delayed-anchor estimate drifts).
-        fut_px = i.get("price") or i.get("futuresEstimate")
+        fut_px = i.get("futuresEstimate") or i.get("price")
         ratio = (fut_px / spot) if fut_px and spot else None
         def tr(x):
             return round(x * ratio) if (x is not None and ratio) else None

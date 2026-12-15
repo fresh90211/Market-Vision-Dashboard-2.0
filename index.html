@@ -3345,7 +3345,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           "planned " + plan + " micros only when a trigger confirms there. " +
           "Chasing mid-range risks the goal for a worse entry.";
       }
-      // Delayed futures anchor passed in (yahoo_anchor fetch excluded).
+      // Futures anchor passed in. Server seed estimate is Tradier-anchored
+      // (live SPY/QQQ × futures/ETF ratio); carry it forward by proxy move
+      // since the seed print only. Legacy path: delayed anchor + proxy move.
       var anch = anchors[i.symbol];
       if (anch) {
         var anchPx = Array.isArray(anch) ? anch[0] : anch.price;
@@ -3355,6 +3357,14 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           i.futuresAnchor = anchPx;
           i.futuresAnchorAt = anchAt;
           i.basis = pyRound(px - anchPx, dec);
+          if (!Array.isArray(anch) && anch.estimate != null &&
+              anch.proxyPrice != null) {
+            i.futuresEstimate = pyRound(anch.estimate + (px - anch.proxyPrice), dec);
+            i.futuresShift = pyRound(i.futuresEstimate - px, dec);
+            i.basisEstimate = i.futuresShift;
+            if (anch.uncertainty) i.futuresUncertainty = anch.uncertainty;
+            if (anch.note) i.futuresEstimateNote = anch.note;
+          } else {
           var candles = i.candles1m || [];
           var past = candles.filter(function (c) {
             return (Array.isArray(c) ? c[0] : c.t) <= anchAt;
@@ -3368,6 +3378,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
             i.futuresUncertainty = ageMin <= 15
               ? "±a few pts" : "±10+ pts — anchor stale, treat as rough zone only";
             i.futuresEstimateNote = "delayed anchor + proxy move since anchor time; basis assumed constant — estimate, not a CME print";
+          }
           }
         }
       }
@@ -3561,13 +3572,28 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         i.emaSeries9 = emaSeries(closes, 9); i.emaSeries21 = emaSeries(closes, 21);
         i.bounce = (state.prevInst[i.symbol] || seedInst[i.symbol] || {}).bounce;
         try { X.recomputeBounce(i, sessCandles[i.symbol], now); } catch (e) { /* keep seed bounce */ }
-        /* futures estimate: delayed anchor + proxy move since anchor (estimate) */
+        /* futures estimate: server seed is Tradier-anchored (live SPY/QQQ ×
+         * futures/ETF ratio); in-page we only carry it forward by the proxy
+         * move since the seed print, re-anchored every server build. Stale
+         * Tradier print (>5m in RTH) neutralizes to rough-zone labeling. */
         var si = seedInst[i.symbol] || {};
         ["futuresAnchor", "futuresAnchorAt", "futuresEstimate", "futuresShift",
-         "futuresUncertainty", "futuresEstimateNote", "basis"].forEach(function (k) {
-          if (si[k] != null && i[k] == null) i[k] = si[k];
+         "futuresUncertainty", "futuresEstimateNote", "basis", "anchorMethod",
+         "anchorSource", "anchorEtf", "anchorEtfPrice", "anchorEtfAt",
+         "anchorRatio", "anchorCorrectionPts", "basisEstimate",
+         "anchorProxyPrice"].forEach(function (k) {
+          if (si[k] != null) i[k] = si[k];
         });
-        if (si.futuresAnchor != null && si.futuresAnchorAt) {
+        if (si.futuresEstimate != null && si.anchorProxyPrice != null && i.price != null) {
+          i.futuresEstimate = roundDec(si.futuresEstimate + (i.price - si.anchorProxyPrice), dec);
+          i.futuresShift = roundDec(i.futuresEstimate - i.price, dec);
+          i.basisEstimate = i.futuresShift;
+          var etfAgeMin = si.anchorEtfAt ? (now - si.anchorEtfAt) / 60000 : null;
+          if (si.anchorMethod === "tradier" && sess.rth && etfAgeMin != null && etfAgeMin > 5) {
+            i.futuresUncertainty = "±10+ pts — Tradier anchor stale, neutralized; rough zone only";
+            i.futuresEstimateNote = "Tradier anchor stale — estimate carried by proxy move only; not a CME print";
+          }
+        } else if (si.futuresAnchor != null && si.futuresAnchorAt) {
           var past = sessCandles[i.symbol].filter(function (c) { return c.t <= si.futuresAnchorAt; });
           if (past.length && i.price != null) {
             i.futuresEstimate = roundDec(si.futuresAnchor + (i.price - past[past.length - 1].c), dec);
@@ -3582,7 +3608,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       var anchors = {};
       instruments.forEach(function (i) {
         var si = seedInst[i.symbol] || {};
-        if (si.futuresAnchor != null) anchors[i.symbol] = [si.futuresAnchor, si.futuresAnchorAt];
+        if (si.futuresAnchor != null) anchors[i.symbol] = {
+          price: si.futuresAnchor, at: si.futuresAnchorAt,
+          estimate: si.futuresEstimate, proxyPrice: si.anchorProxyPrice,
+          method: si.anchorMethod, note: si.futuresEstimateNote,
+          uncertainty: si.futuresUncertainty };
       });
       try { X.recomputeDerived(live, now, anchors); } catch (e) { /* sizing from core stands */ }
       try { X.buildSessionClock(live, now); } catch (e) { live.payload.sessionClock = p.sessionClock; }
@@ -4140,7 +4170,7 @@ ${i.targetPassed?'<div class="small warn" style="margin-top:4px">⚠ Target alre
 <div class="mono mut small">risk to invalidation $${fmt(sz.riskDollars,0)} · target pays $${fmt(sz.rewardDollars,0)} (${fmt(sz.rewardGoalPct,0)}% of goal) · ${sz.tradesAtTargetToGoal??'—'} trades at target to goal</div></div>
 <p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(esc).join(' · ')}</span></p>
 <div class="inset small" style="font-weight:500">🌐 Environment effect: ${esc(i.envEffect||'')}</div>
-<div class="mono mut small" style="margin-top:8px">${esc(i.proxyCoin)} proxy live ${fmt(i.price,dec)} (ticks 5s in your browser) · Yahoo delayed futures anchor ${fmt(i.futuresAnchor,dec)} @ ${etTime(i.futuresAnchorAt)} ET (${i.futuresAnchorAt?Math.max(0,Math.round((Date.now()-i.futuresAnchorAt)/60000)): '—'}m old, not in signal) · proxy−anchor ${sgn(i.basis,1)} (includes delay gap) · day ${sgn(i.dayChangePct)}%</div>
+<div class="mono mut small" style="margin-top:8px">${esc(i.proxyCoin)} proxy live ${fmt(i.price,dec)} (ticks 5s in your browser) · anchor: ${esc(i.anchorSource||'Yahoo delayed futures')} ${i.anchorEtfPrice?fmt(i.anchorEtfPrice,2)+' @ '+etTime(i.anchorEtfAt)+' ET ('+Math.max(0,Math.round((Date.now()-i.anchorEtfAt)/60000))+'m old)':''}${i.anchorRatio?' · futures/'+esc(i.anchorEtf||'')+' ratio '+fmt(i.anchorRatio,4):''} · Yahoo delayed futures ${fmt(i.futuresAnchor,dec)} @ ${etTime(i.futuresAnchorAt)} ET (${i.futuresAnchorAt?Math.max(0,Math.round((Date.now()-i.futuresAnchorAt)/60000)): '—'}m old, basis only, not in signal) · basis est. ${sgn(i.basisEstimate??i.futuresShift,dec)} pts vs proxy · day ${sgn(i.dayChangePct)}%</div>
 ${i.futuresEstimate?`<div class="mono small" style="margin-top:2px">≈ futures estimate <b>${fmt(i.futuresEstimate,dec)}</b> <span class="mut">(${esc(i.futuresEstimateNote||'estimate, not a CME print')})</span></div>`:''}
 </div>`}
 function dayBriefCard(p){const b=p.dayBrief;if(!b)return'';
