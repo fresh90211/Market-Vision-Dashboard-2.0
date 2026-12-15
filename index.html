@@ -3581,7 +3581,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
          "futuresUncertainty", "futuresEstimateNote", "basis", "anchorMethod",
          "anchorSource", "anchorEtf", "anchorEtfPrice", "anchorEtfAt",
          "anchorRatio", "anchorCorrectionPts", "basisEstimate",
-         "anchorProxyPrice"].forEach(function (k) {
+         "anchorProxyPrice", "driftCheckAt",
+         "driftCheckCorrectionPts"].forEach(function (k) {
           if (si[k] != null) i[k] = si[k];
         });
         if (si.futuresEstimate != null && si.anchorProxyPrice != null && i.price != null) {
@@ -4170,7 +4171,7 @@ ${i.targetPassed?'<div class="small warn" style="margin-top:4px">⚠ Target alre
 <div class="mono mut small">risk to invalidation $${fmt(sz.riskDollars,0)} · target pays $${fmt(sz.rewardDollars,0)} (${fmt(sz.rewardGoalPct,0)}% of goal) · ${sz.tradesAtTargetToGoal??'—'} trades at target to goal</div></div>
 <p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(esc).join(' · ')}</span></p>
 <div class="inset small" style="font-weight:500">🌐 Environment effect: ${esc(i.envEffect||'')}</div>
-<div class="mono mut small" style="margin-top:8px">${esc(i.proxyCoin)} proxy live ${fmt(i.price,dec)} (ticks 5s in your browser) · anchor: ${esc(i.anchorSource||'Yahoo delayed futures')} ${i.anchorEtfPrice?fmt(i.anchorEtfPrice,2)+' @ '+etTime(i.anchorEtfAt)+' ET ('+Math.max(0,Math.round((Date.now()-i.anchorEtfAt)/60000))+'m old)':''}${i.anchorRatio?' · futures/'+esc(i.anchorEtf||'')+' ratio '+fmt(i.anchorRatio,4):''} · Yahoo delayed futures ${fmt(i.futuresAnchor,dec)} @ ${etTime(i.futuresAnchorAt)} ET (${i.futuresAnchorAt?Math.max(0,Math.round((Date.now()-i.futuresAnchorAt)/60000)): '—'}m old, basis only, not in signal) · basis est. ${sgn(i.basisEstimate??i.futuresShift,dec)} pts vs proxy · day ${sgn(i.dayChangePct)}%</div>
+<div class="mono mut small" style="margin-top:8px">${esc(i.proxyCoin)} proxy live ${fmt(i.price,dec)} (ticks 5s in your browser) · anchor: ${esc(i.anchorSource||'Yahoo delayed futures')} ${i.anchorEtfPrice?fmt(i.anchorEtfPrice,2)+' @ '+etTime(i.anchorEtfAt)+' ET ('+Math.max(0,Math.round((Date.now()-i.anchorEtfAt)/60000))+'m old)':''}${i.anchorRatio?' · futures/'+esc(i.anchorEtf||'')+' ratio '+fmt(i.anchorRatio,4):''} · Yahoo delayed futures ${fmt(i.futuresAnchor,dec)} @ ${etTime(i.futuresAnchorAt)} ET (${i.futuresAnchorAt?Math.max(0,Math.round((Date.now()-i.futuresAnchorAt)/60000)): '—'}m old, basis only, not in signal) · basis est. ${sgn(i.basisEstimate??i.futuresShift,dec)} pts vs proxy${i.driftCheckAt?' · drift check '+Math.max(0,Math.round((Date.now()-i.driftCheckAt)/60000))+'m ago ('+sgn(i.driftCheckCorrectionPts,dec)+' pts, Yahoo delayed, display only)':''} · day ${sgn(i.dayChangePct)}%</div>
 ${i.futuresEstimate?`<div class="mono small" style="margin-top:2px">≈ futures estimate <b>${fmt(i.futuresEstimate,dec)}</b> <span class="mut">(${esc(i.futuresEstimateNote||'estimate, not a CME print')})</span></div>`:''}
 </div>`}
 function dayBriefCard(p){const b=p.dayBrief;if(!b)return'';

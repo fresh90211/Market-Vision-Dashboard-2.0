@@ -1285,6 +1285,27 @@ def recompute_derived(data):
                     corr = round(est - old_est, dec) if old_est is not None else None
                     sd, n = anchor_ratio_stats(i["symbol"], ratio, corr)
                     unc_pts = round(2 * sd * q["price"], dec) if sd else None
+                    # Explicit drift-correction check (Fresh Dec 15): the
+                    # Yahoo-delayed re-anchor above runs every build; stamp
+                    # a recorded check at least every ~15 min so basis drift
+                    # vs Tradier live + proxy is auditable. Delayed Yahoo is
+                    # anchor/display only, zero signal vote, age-labeled.
+                    try:
+                        _st = json.load(open(ANCHOR_STATE)) if os.path.exists(ANCHOR_STATE) else {}
+                    except Exception:
+                        _st = {}
+                    _dk = i["symbol"] + "_drift"
+                    _last = (_st.get(_dk) or {}).get("t", 0)
+                    if now_ms - _last >= 15 * 60 * 1000:
+                        _st[_dk] = {"t": int(now_ms), "ratio": ratio, "corr": corr,
+                                    "yahooAgeMin": round((now_ms - anch_at) / 60000, 1)}
+                        try:
+                            _tmp = "%s.tmp-%d" % (ANCHOR_STATE, os.getpid())
+                            json.dump(_st, open(_tmp, "w")); os.replace(_tmp, ANCHOR_STATE)
+                        except Exception:
+                            pass
+                    i["driftCheckAt"] = _st[_dk]["t"]
+                    i["driftCheckCorrectionPts"] = _st[_dk].get("corr")
                     i["anchorRatio"] = round(ratio, 5)
                     i["anchorEtfThen"] = round(etf_then, 2)
                     i["anchorEtfThenAt"] = etf_then_at
