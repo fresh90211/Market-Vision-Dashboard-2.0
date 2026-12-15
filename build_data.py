@@ -22,6 +22,17 @@ SYNC = os.path.join(BASE, "site.muse-github-snapshot-sync.json")
 OWNER, REPO, BRANCH = "fresh90211", "Market-Vision-Dashboard-2.0", "main"
 SYMS = ["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA"]
 
+def _norm_candle(c, ratio=1.0):
+    """Normalize a raw proxy candle; None if unusable. Missing volume -> 0
+    (Hyperliquid drops/429s can yield partial candles; never crash a build)."""
+    try:
+        return {"t": int(c["t"]), "o": float(c["o"]) * ratio,
+                "h": float(c["h"]) * ratio, "l": float(c["l"]) * ratio,
+                "c": float(c["c"]) * ratio,
+                "v": float(c.get("v") or 0)}
+    except Exception:
+        return None
+
 
 def finnhub():
     r = subprocess.run(["python3", os.path.expanduser(
@@ -41,7 +52,7 @@ def hl_candles(coin, interval, hours):
         headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=20) as f:
         d = json.load(f)
-    return [[c["t"], float(c["o"]), float(c["h"]), float(c["l"]), float(c["c"])] for c in d]
+    return [[n["t"], n["o"], n["h"], n["l"], n["c"]] for n in (_norm_candle(c) for c in (d or [])) if n]
 
 
 def hl_mids():
@@ -141,8 +152,12 @@ def refresh_tape(data):
     except Exception:
         pass
     for _i in p["instruments"]:
-        recompute_orb(_i)
-        recompute_bounce(_i)
+        for _fn in (recompute_orb, recompute_bounce):
+            try:
+                _fn(_i)
+            except Exception as e:  # degraded layer, never kill the build
+                print(_fn.__name__, "failed (degraded, prior values kept)",
+                      _i.get("symbol"), e)
         _i.pop("_sessionCandles", None)
     try:
         build_mag7(data, quotes)
@@ -197,7 +212,7 @@ def recompute_orb(i):
                 "endTime": int(time.time() * 1000)}}).encode(),
             headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=20) as f:
-            candles = json.load(f)
+            candles = [n for n in (_norm_candle(c) for c in (json.load(f) or [])) if n]
         i["_sessionCandles"] = candles
     except Exception as e:
         print("orb scan failed", i["symbol"], e)
@@ -410,20 +425,26 @@ def recompute_bounce(i):
     dec = 1 if i["symbol"] == "ES" else 0
     px = i["price"]
     raw = i.get("_sessionCandles") or []
-    sess = [{"t": c["t"], "o": float(c["o"]), "h": float(c["h"]),
-             "l": float(c["l"]), "c": float(c["c"]),
-             "v": float(c.get("v") or 0)} for c in raw]
-    c1 = [{"t": c[0], "o": c[1], "h": c[2], "l": c[3], "c": c[4]}
-          for c in (i.get("candles1m") or [])]
-    c5 = [{"t": c[0], "o": c[1], "h": c[2], "l": c[3], "c": c[4]}
-          for c in (i.get("candles5m") or [])]
+    sess = [n for n in (_norm_candle(c) for c in raw) if n]
+    def _arr(rows):
+        out = []
+        for c in rows or []:
+            try:
+                out.append({"t": int(c[0]), "o": float(c[1]), "h": float(c[2]),
+                            "l": float(c[3]), "c": float(c[4]),
+                            "v": float(c[5]) if len(c) > 5 and c[5] is not None else 0})
+            except Exception:
+                continue
+        return out
+    c1 = _arr(i.get("candles1m"))
+    c5 = _arr(i.get("candles5m"))
     if not sess:
         sess = c1
     if not sess or not c1:
         return
     # --- live VWAP + EMAs (seed values freeze; recompute every build) ---
-    tv = sum(((c["h"] + c["l"] + c["c"]) / 3) * c["v"] for c in sess)
-    vv = sum(c["v"] for c in sess)
+    tv = sum(((c["h"] + c["l"] + c["c"]) / 3) * (c.get("v") or 0) for c in sess)
+    vv = sum((c.get("v") or 0) for c in sess)
     if vv > 0:
         i["vwap"] = round(tv / vv, dec)
         i["vwapSide"] = "above VWAP" if px >= i["vwap"] else "below VWAP"
@@ -451,7 +472,7 @@ def recompute_bounce(i):
             return "bullish stack (price>9>21>50)"
         return "mixed / transitioning stack"
     if ema.get("m1"):
-        ema["stack1m"] = stack(ema["m1"]) + (" — price bouncing" if px > c1[-6]["c"] else "")
+        ema["stack1m"] = stack(ema["m1"]) + (" — price bouncing" if len(c1) >= 6 and px > c1[-6]["c"] else "")
     if ema.get("m5"):
         ema["stack5m"] = stack(ema["m5"])
     # --- bounce direction: against the prevailing trend ---
@@ -625,7 +646,7 @@ def _agg5(sess):
     for c in sess:
         k = c["t"] - c["t"] % 300000
         b = buckets.setdefault(k, {"t": k, "o": c["o"], "h": c["h"], "l": c["l"], "c": c["c"], "v": 0})
-        b["h"] = max(b["h"], c["h"]); b["l"] = min(b["l"], c["l"]); b["c"] = c["c"]; b["v"] += c["v"]
+        b["h"] = max(b["h"], c["h"]); b["l"] = min(b["l"], c["l"]); b["c"] = c["c"]; b["v"] += (c.get("v") or 0)
     return [buckets[k] for k in sorted(buckets)]
 
 
@@ -788,9 +809,7 @@ def build_mag7(data, quotes):
             ratio = (q["price"] / proxy_px) if proxy_px else 1.0
             n["proxyPrice"] = round(proxy_px, 2) if proxy_px else None
             n["proxyBasisPct"] = round((proxy_px / q["price"] - 1) * 100, 3) if proxy_px else None
-            sess = [{"t": c["t"], "o": float(c["o"]) * ratio, "h": float(c["h"]) * ratio,
-                     "l": float(c["l"]) * ratio, "c": float(c["c"]) * ratio,
-                     "v": float(c.get("v") or 0)} for c in raw]
+            sess = [n for n in (_norm_candle(c, ratio) for c in raw) if n]
         except Exception as e:
             print("mag7 candles failed", sym, e)
             n["candleError"] = str(e)[:160]
@@ -808,7 +827,7 @@ def build_mag7(data, quotes):
             n["emaSeries21"] = ema_series(closes, 21)[-90:]
             n["ema"] = {"m1": [round(_ema_last(closes, k), 2) for k in (9, 21, 50)],
                         "m5": [round(_ema_last(closes5, k), 2) for k in (9, 21, 50)]}
-            tv = sum(((c["h"] + c["l"] + c["c"]) / 3) * c["v"] for c in sess); vv = sum(c["v"] for c in sess)
+            tv = sum(((c["h"] + c["l"] + c["c"]) / 3) * (c.get("v") or 0) for c in sess); vv = sum((c.get("v") or 0) for c in sess)
             n["vwap"] = round(tv / vv, 2) if vv > 0 else None
             n["vwapSide"] = ("above VWAP" if q["price"] >= n["vwap"] else "below VWAP") if n["vwap"] else None
             atr = sum(c["h"] - c["l"] for c in c5[-14:]) / max(1, len(c5[-14:]))
