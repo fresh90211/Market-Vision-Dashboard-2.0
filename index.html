@@ -4200,6 +4200,26 @@ ${votes.map(r=>{const w=Math.min(50,Math.abs(r.score)/Math.max(1,r.weight)*50);r
 ${(e.gateEffects||[]).length?`<ul>${e.gateEffects.map(g=>`<li>${esc(g)}</li>`).join('')}</ul>`:'<p class="mut small">No gates in force.</p>'}
 ${sits.length?`<h2 class="ph" style="margin-top:10px">Overriding / capping votes right now</h2>${sits.map(r=>`<p class="small" style="margin:4px 0">✋ <b>${esc(r.title)}</b> — ${esc(r.effect||'')}</p>`).join('')}`:''}
 <p class="small mut">${esc(p.cross.agreement)} · ${esc(p.cross.riskRead||'')}</p></div></div></div>`}
+
+function greeksAge(p){const g=p.greeks;if(!g||!g.asOf)return null;return Math.round((Date.now()-g.asOf)/60000);}
+function greeksCard(sym,p){const g=p.greeks,v=g?.symbols?.[sym];const age=greeksAge(p);
+if(!v)return `<div class="card"><h2 class="ph">${sym} dealer gamma — Tradier</h2><p class="mut small">No Tradier chain in this seed yet — next hourly refresh populates it. Nothing estimated.</p></div>`;
+const stale=age!=null&&age>(g.staleAfterMin||90);
+const fut=v.futures,regime=v.netGex>=0?['POSITIVE GAMMA','#4ade80','dealers dampen moves — mean-reversion / wall-bounce regime (assumed sign convention)']:['NEGATIVE GAMMA','#f87171','dealers amplify moves — trend / gamma-squeeze risk regime (assumed sign convention)'];
+const kv=(k,val)=>`<div class="kv small"><span class="mut">${k}</span><span class="v mono">${val}</span></div>`;
+return `<div class="card" ${stale?'style="opacity:.55;filter:grayscale(.6)"':''}><div class="row spread"><h2 class="ph" style="margin:0">${sym}${fut?' → '+fut:''} dealer gamma — Tradier chains</h2><span class="chip mono" style="border:1px solid ${stale?'#f87171':'var(--accent)'};color:${stale?'#f87171':'var(--accent)'}">${stale?'STALE — neutral':'live'} · ${age}m old · exp ${v.expirations.join(' + ')}</span></div>
+<div class="row" style="align-items:baseline;gap:10px;margin:6px 0"><span class="disp" style="font-size:22px;font-weight:700;color:${regime[1]}">${regime[0]}</span><span class="mono small">net GEX ${fmt(v.netGex,0)}</span><span class="mut small">${sym} spot ${fmt(v.spot)}</span></div>
+<p class="small" style="margin:4px 0">${regime[2]}. Display only — Greeks do not vote in signals yet.</p>
+${kv('Call wall',fmt(v.callWall,0)+(v.callWallFut?' · '+fut+' ≈ '+fmt(v.callWallFut,0)+' est':'')+' · GEX '+fmt(Math.max(...v.topStrikes.map(t=>t.call),0),0))}
+${kv('Put wall',fmt(v.putWall,0)+(v.putWallFut?' · '+fut+' ≈ '+fmt(v.putWallFut,0)+' est':'')+' · GEX '+fmt(Math.max(...v.topStrikes.map(t=>t.put),0),0))}
+${kv('Zero-gamma flip',v.zeroGamma?fmt(v.zeroGamma)+(v.zeroGammaFut?' · '+fut+' ≈ '+fmt(v.zeroGammaFut,0)+' est':''):'no crossing in ±15% scan')}
+${kv('ATM IV / 25Δ skew',(v.atmIv??'—')+'% / '+(v.skew25!=null?(v.skew25>0?'+':'')+v.skew25+' vol pts (put−call)':'—'))}
+${kv('Put/call OI · volume',(v.pcOiRatio??'—')+' · '+(v.pcVolRatio??'—'))}
+${kv('Expected move (ATM straddle)',v.expMove?'±$'+fmt(v.expMove)+' to '+v.expirations[0]:'—')}
+<div class="small mut" style="margin-top:6px">Top gamma strikes: ${v.topStrikes.map(t=>t.strike+' ('+(t.net>0?'+':'')+fmt(t.net,0)+')').join(' · ')}</div>
+<p class="mut small">${esc(g.note||'')} Greeks updated ${v.greeksUpdatedAt?etTime(v.greeksUpdatedAt)+' ET':'—'} (Tradier hourly).</p></div>`}
+function greeksGrid(p){return `<div class="grid2">${greeksCard('SPY',p)}${greeksCard('QQQ',p)}</div>`}
+
 function goalCard(d){const pnl=d.pnl,s=pnl.settings,local=JSON.parse(localStorage.getItem('mv-trades')||'[]');
 const localSum=local.reduce((a,t)=>a+t.amt,0),realized=(pnl.realized||0)+localSum,goal=s.goal,rem=goal-realized;
 const pct=Math.max(0,Math.min(100,realized/goal*100));
@@ -4502,11 +4522,10 @@ ${chartSvg(n)}
 <div class="kv"><span>ATR 5m</span><span class="v">${fmt(n.atr5m)} pts</span></div>
 <div class="kv"><span>Day high / low (Finnhub)</span><span class="v">${fmt(n.dayHigh)} / ${fmt(n.dayLow)}</span></div>
 <div class="kv"><span>Cum volume* (WS sampled)</span><span class="v">${n.volume?fmt(n.volume.cumulativeSinceConnect,0):'—'}</span></div></div>
-<p class="mut small">*Cumulative since collector connect, sampled prints — not full consolidated tape. ORB/zones/VWAP from Hyperliquid xyz stock-perp candles scaled to underlying dollars; price/day range/volume are Finnhub real-time. Option chain/Greeks awaiting Tradier — placeholders, never faked.</p></div>
-<div class="card" style="margin-top:12px"><h2 class="ph">${n.symbol} options / dealer gamma — awaiting Tradier</h2>
-<p class="mut small">Populates from real ${n.symbol} option chains once Tradier is approved and connected. Nothing here is estimated.</p>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
-${['Gamma / zero-gamma','Call wall','Put wall','Skew','Charm','Vanna','0DTE chain + Greeks','Expected move'].map(x=>`<div class="tile">${x}: <span style="color:#e6edf3">awaiting data</span></div>`).join('')}</div></div></div>`}
+<p class="mut small">*Cumulative since collector connect, sampled prints — not full consolidated tape. ORB/zones/VWAP from Hyperliquid xyz stock-perp candles scaled to underlying dollars; price/day range/volume are Finnhub real-time. Option chain/Greeks from Tradier (hourly, age-labeled below).</p></div>
+<div style="margin-top:12px">${greeksCard(n.symbol,p)}</div>
+<div class="card" style="margin-top:12px"><h2 class="ph">${n.symbol} charm / vanna — awaiting definition</h2>
+<p class="mut small">Tradier Greeks carry delta/gamma/theta/vega/rho — no charm/vanna fields, and the Gas Meter formula is still undefined in the framework decks. Labeled, never faked.</p></div></div>`}
 window.setMode=m=>{mode=m;localStorage.setItem('mv-mode',m);render();window.scrollTo({top:0,behavior:'smooth'});};
 window.selectMag=s=>{selMag=s;localStorage.setItem('mv-mag',s);render();
 setTimeout(()=>document.getElementById('mag-detail')?.scrollIntoView({behavior:'smooth',block:'start'}),50);};
@@ -4743,15 +4762,16 @@ ${dayBriefCard(p)}
 ${envCard(p)}
 ${goalCard(d)}
 <div class="grid2">${p.instruments.map(orbCard).join('')}</div>
+${greeksGrid(p)}
 ${readCards(p)}
 ${briefGrid(p)}
 ${tapeCard(p)}
 ${p.instruments.map(detailStack).join('')}`}
 <div class="grid2md">
-<div class="card"><h2 class="ph">Awaiting options / paid data — placeholders, never faked</h2>
-<p class="mut small">Dealer flow / Greeks populate from real option chains once Tradier is approved and connected. Nothing here is estimated.</p>
+<div class="card"><h2 class="ph">Still awaiting data — placeholders, never faked</h2>
+<p class="mut small">Dealer gamma / walls / skew are now live from Tradier (cards above). These remain without a real source or definition.</p>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-${['TICK','ADD/TRIN','HighLowTicker bridge','Credit spreads HYG/LQD','True CME flow','Skew','Charm','Vanna Gas Meter','Gamma / zero-gamma','Call wall','Put wall','Vanna'].map(n=>`<div class="tile">${n}: <span style="color:#e6edf3">awaiting data</span></div>`).join('')}</div></div>
+${['TICK','ADD/TRIN','HighLowTicker bridge','Credit spreads HYG/LQD','True CME flow','Charm','Vanna','Vanna Gas Meter (formula undefined)'].map(n=>`<div class="tile">${n}: <span style="color:#e6edf3">awaiting data</span></div>`).join('')}</div></div>
 <div class="card"><h2 class="ph">Data sources</h2>
 ${p.sources.map(s=>`<div style="padding:4px 0;border-top:1px solid var(--border)"><span style="color:${s.ok?'#4ade80':'var(--dim)'}">${s.ok?'✓':'○'} <b>${esc(s.name)}</b></span>
 <div class="mut small">${esc(s.detail)}</div></div>`).join('')}

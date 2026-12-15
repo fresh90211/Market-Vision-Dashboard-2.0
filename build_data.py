@@ -1194,6 +1194,177 @@ def recompute_derived(data):
             f"cap ${cap}/trade allows {max_by_cap} at this invalidation distance).")
     return data
 
+def _tradier(*args):
+    r = subprocess.run(["python3", os.path.expanduser(
+        "~/workspace/custom-connectors/custom.tradier/bin/tradier.py")] + list(args),
+        capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise RuntimeError("tradier helper failed: " + r.stderr.strip()[:300])
+    return json.loads(r.stdout)
+
+
+def build_greeks(data):
+    """Tradier option-chain Greeks for SPY (ES) + QQQ (NQ), refreshed hourly.
+
+    Display/annotation only — Greeks do NOT vote in signals yet (uncalibrated,
+    grade forward). Sign convention is an ASSUMPTION, labeled on the page:
+    dealers long calls / short puts, so call gamma counts +, put gamma −.
+    GEX per strike = gamma × open interest × 100 (approx. $ delta change per
+    $1 underlying move). Token stays server-side via the connector helper;
+    only computed values land in data.json.
+    """
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    p = data["payload"]
+    now_ms = int(time.time() * 1000)
+    prev = p.get("greeks") or {}
+    if prev.get("asOf") and now_ms - prev["asOf"] < 55 * 60 * 1000 \
+            and (prev.get("symbols") or {}):
+        # Hourly cadence — Tradier Greeks update ~hourly. Still refresh the
+        # ES/NQ ratio translation against current proxy prices.
+        inst = {i["symbol"]: i for i in p["instruments"]}
+        for v in prev["symbols"].values():
+            fut = v.get("futures")
+            px = (inst.get(fut) or {}).get("price") if fut else None
+            if px and v.get("spot"):
+                ratio = px / v["spot"]
+                for src_k, dst_k in (("callWall", "callWallFut"),
+                                     ("putWall", "putWallFut"),
+                                     ("zeroGamma", "zeroGammaFut")):
+                    v[dst_k] = round(v[src_k] * ratio) if v.get(src_k) else None
+        return prev
+    et = ZoneInfo("America/New_York")
+    today = datetime.now(et).date().isoformat()
+    quotes = {x["symbol"]: x for x in
+              (p.get("cross", {}).get("tape", {}).get("quotes") or [])}
+    inst = {i["symbol"]: i for i in p["instruments"]}
+    out = {}
+    for sym, fut in (("SPY", "ES"), ("QQQ", "NQ"), ("AAPL", None), ("MSFT", None),
+                     ("NVDA", None), ("AMZN", None), ("GOOGL", None),
+                     ("META", None), ("TSLA", None)):
+        exps = _tradier("expirations", sym)["expirations"]["date"]
+        exps = [e for e in exps if e >= today][:2]  # 0DTE + next
+        spot = (quotes.get(sym) or {}).get("price")
+        if not spot:
+            q = _tradier("quote", sym)["quotes"]["quote"]
+            spot = q["last"] if isinstance(q, dict) else q[0]["last"]
+        by_strike, pc_oi, pc_vol, updated, contracts = {}, [0, 0], [0, 0], None, []
+        exp_move = None
+        atm_iv = skew = None
+        for ei, exp in enumerate(exps):
+            opts = _tradier("chain", sym, exp, "--greeks")["options"]["option"]
+            if isinstance(opts, dict):
+                opts = [opts]
+            for o in opts:
+                g = o.get("greeks") or {}
+                gamma, oi = g.get("gamma"), o.get("open_interest") or 0
+                if gamma is None:
+                    continue
+                k = float(o["strike"])
+                sgn = 1 if o["option_type"] == "call" else -1
+                row = by_strike.setdefault(k, {"call": 0.0, "put": 0.0})
+                row["call" if sgn > 0 else "put"] += gamma * oi * 100
+                pc_oi[0 if sgn < 0 else 1] += oi
+                pc_vol[0 if sgn < 0 else 1] += o.get("volume") or 0
+                if g.get("updated_at"):
+                    updated = max(updated or "", g["updated_at"])
+                if g.get("mid_iv") and oi:
+                    from datetime import datetime as _dt
+                    t_exp = _dt.fromisoformat(exp + "T16:00:00").replace(tzinfo=et)
+                    yrs = max((t_exp.timestamp() - time.time()) / (365.25 * 86400), 1e-4)
+                    contracts.append((k, g["mid_iv"], yrs, sgn, oi))
+            if ei == 0:  # ATM IV + 25Δ skew from nearest expiry
+                near = min(opts, key=lambda o: abs(float(o["strike"]) - spot))
+                atm = [o for o in opts if float(o["strike"]) == float(near["strike"])
+                       and (o.get("greeks") or {}).get("mid_iv")]
+                if atm:
+                    atm_iv = round(sum(o["greeks"]["mid_iv"] for o in atm)
+                                   / len(atm) * 100, 1)
+                    mids = [((o.get("bid") or 0) + (o.get("ask") or 0)) / 2
+                            for o in atm if o.get("bid") and o.get("ask")]
+                    if len(mids) == 2:
+                        exp_move = round(sum(mids), 2)  # ATM straddle mid
+                def iv_at(target, typ):
+                    c = [o for o in opts if o["option_type"] == typ
+                         and (o.get("greeks") or {}).get("delta") is not None
+                         and o["greeks"].get("mid_iv")]
+                    if not c:
+                        return None
+                    o = min(c, key=lambda o: abs(o["greeks"]["delta"] - target))
+                    return o["greeks"]["mid_iv"] * 100
+                piv, civ = iv_at(-0.25, "put"), iv_at(0.25, "call")
+                if piv is not None and civ is not None:
+                    skew = round(piv - civ, 1)
+        strikes = sorted(by_strike)
+        call_wall = max(strikes, key=lambda k: by_strike[k]["call"])
+        put_wall = max(strikes, key=lambda k: by_strike[k]["put"])
+        net = {k: by_strike[k]["call"] - by_strike[k]["put"] for k in strikes}
+        # Zero-gamma flip: re-price every contract's gamma (Black-Scholes,
+        # its own IV/expiry) at hypothetical spots; flip = spot where total
+        # signed GEX crosses zero, nearest to current spot. Estimate only.
+        import math
+        def total_gex(s):
+            tot = 0.0
+            for k, iv, yrs, sgn, oi in contracts:
+                if iv <= 0:
+                    continue
+                d1 = (math.log(s / k) + 0.5 * iv * iv * yrs) / (iv * math.sqrt(yrs))
+                gamma = math.exp(-d1 * d1 / 2) / (s * iv * math.sqrt(yrs)
+                                                  * math.sqrt(2 * math.pi))
+                tot += sgn * gamma * oi * 100
+            return tot
+        flip, crossings = None, []
+        step = max(spot * 0.001, 0.05)
+        s_prev, g_prev = spot * 0.85, total_gex(spot * 0.85)
+        s = s_prev + step
+        while s <= spot * 1.15:
+            g = total_gex(s)
+            if (g_prev < 0) != (g < 0) and g != g_prev:
+                crossings.append(s_prev + step * abs(g_prev) / (abs(g_prev) + abs(g)))
+            s_prev, g_prev, s = s, g, s + step
+        if crossings:
+            flip = round(min(crossings, key=lambda x: abs(x - spot)), 2)
+        i = inst.get(fut) or {}
+        # Translate via proxy/spot ratio so wall levels sit on the same
+        # scale as the ES/NQ banner levels (delayed-anchor estimate drifts).
+        fut_px = i.get("price") or i.get("futuresEstimate")
+        ratio = (fut_px / spot) if fut_px and spot else None
+        def tr(x):
+            return round(x * ratio) if (x is not None and ratio) else None
+        upd_ms = None
+        if updated:  # Tradier greeks.updated_at is UTC (verified Dec 15)
+            upd_ms = int(datetime.strptime(updated, "%Y-%m-%d %H:%M:%S")
+                         .replace(tzinfo=timezone.utc).timestamp() * 1000)
+        out[sym] = {
+            "futures": fut, "spot": spot, "expirations": exps,
+            "callWall": call_wall, "putWall": put_wall, "zeroGamma": flip,
+            "callWallFut": tr(call_wall), "putWallFut": tr(put_wall),
+            "zeroGammaFut": tr(flip),
+            "netGex": round(sum(net.values())),
+            "callGex": round(sum(v["call"] for v in by_strike.values())),
+            "putGex": round(sum(v["put"] for v in by_strike.values())),
+            "pcOiRatio": round(pc_oi[0] / pc_oi[1], 2) if pc_oi[1] else None,
+            "pcVolRatio": round(pc_vol[0] / pc_vol[1], 2) if pc_vol[1] else None,
+            "atmIv": atm_iv, "skew25": skew, "expMove": exp_move,
+            "greeksUpdatedAt": upd_ms,
+            "topStrikes": [{"strike": k, "net": round(net[k]),
+                            "call": round(by_strike[k]["call"]),
+                            "put": round(by_strike[k]["put"])}
+                           for k in sorted(strikes, key=lambda k: -abs(net[k]))[:6]],
+        }
+    p["greeks"] = {
+        "asOf": now_ms, "source": "Tradier production option chains (real-time)",
+        "staleAfterMin": 90, "symbols": out,
+        "note": ("Dealer gamma from Tradier chains (0DTE + next expiry). Sign "
+                 "convention is an assumption: dealers long calls / short puts "
+                 "(call gamma +, put gamma −). GEX = gamma × OI × 100 per "
+                 "strike. ES/NQ levels are ratio-translated estimates, not CME "
+                 "prints. Display only — Greeks do not vote in signals yet; "
+                 "uncalibrated, graded forward. Stale >90 min = neutral."),
+    }
+    return p["greeks"]
+
+
 def latest_dos_brief(today):
     """Fresh's existing D.O.S. Morning Brief (~8:45 AM ET daily) — embed the
     latest dated brief file; stale-labeled when it is not today's. Public
