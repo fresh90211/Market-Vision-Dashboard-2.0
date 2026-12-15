@@ -3085,7 +3085,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           stopNote: "-50% premium OR 15:30 ET time-stop — placeholder, Fresh has not confirmed",
           riskCap: cap, dailyGoal: goal,
           underlyingMoveToTargetPct: pyRound(Math.abs(target - px) / px * 100, 2),
-          note: "No live option chain/Greeks yet (Tradier pending) — contract/premium sizing awaits real chain; never estimated. Risk cap $" +
+          note: "Tradier chain/Greeks live (hourly, age-labeled on the gamma card) — contract/premium sizing still manual; never estimated. Risk cap $" +
             Math.trunc(cap) + "/trade toward $" + Math.trunc(goal) +
             " goal; take +25% then +50% premium and repeat."
         };
@@ -3201,7 +3201,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       },
       note: "Price/day H-L Finnhub real-time · volume Finnhub WS sampled prints · " +
         "candles/ORB/zones/bounce Hyperliquid xyz stock-perp proxy scaled to underlying $ " +
-        "(Finnhub candles 403 free tier, tested Dec 14) · options chain/Greeks awaiting Tradier. " +
+        "(Finnhub candles 403 free tier, tested Dec 14) · options chain/Greeks from Tradier hourly. " +
         "Uncalibrated builder read, paper/analysis only."
     };
     return payload.mag7;

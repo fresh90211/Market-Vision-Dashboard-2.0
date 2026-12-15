@@ -886,7 +886,7 @@ def build_mag7(data, quotes):
                 "stopNote": "-50% premium OR 15:30 ET time-stop — placeholder, Fresh has not confirmed",
                 "riskCap": cap, "dailyGoal": goal,
                 "underlyingMoveToTargetPct": round(abs(target - px) / px * 100, 2),
-                "note": "No live option chain/Greeks yet (Tradier pending) — contract/premium sizing awaits real chain; never estimated. Risk cap $%d/trade toward $%d goal; take +25%% then +50%% premium and repeat." % (cap, goal)}
+                "note": "Tradier chain/Greeks live (hourly, age-labeled on the gamma card) — contract/premium sizing still manual; never estimated. Risk cap $%d/trade toward $%d goal; take +25%% then +50%% premium and repeat." % (cap, goal)}
             # --- countertrend bounce (against trend read) ---
             bd = -d
             recent = [c for c in sess if c["t"] >= now_ms - 3600_000] or sess
@@ -973,7 +973,7 @@ def build_mag7(data, quotes):
                               "index environment unchanged in Index mode.")},
         "note": ("Price/day H-L Finnhub real-time · volume Finnhub WS sampled prints · "
                  "candles/ORB/zones/bounce Hyperliquid xyz stock-perp proxy scaled to underlying $ "
-                 "(Finnhub candles 403 free tier, tested Dec 14) · options chain/Greeks awaiting Tradier. "
+                 "(Finnhub candles 403 free tier, tested Dec 14) · options chain/Greeks from Tradier hourly. "
                  "Uncalibrated builder read, paper/analysis only.")}
     return data["payload"]["mag7"]
 
