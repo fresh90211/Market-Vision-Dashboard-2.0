@@ -60,7 +60,7 @@ def hl_candles_cached(coin, start_ms, end_ms, interval="1m"):
     if by_t and min(by_t) <= start_ms + 3600000:
         fetch_from = max(start_ms, max(by_t) - 120000)
     if fetch_from < end_ms:
-        for _try in range(2):
+        for _try in range(3):
             try:
                 req = urllib.request.Request("https://api.hyperliquid.xyz/info",
                     data=json.dumps({"type": "candleSnapshot", "req": {"coin": coin,
@@ -72,7 +72,7 @@ def hl_candles_cached(coin, start_ms, end_ms, interval="1m"):
                         by_t[c["t"]] = c
                 break
             except Exception:
-                time.sleep(2)
+                time.sleep(3 * (_try + 1))
     cutoff = end_ms - 3 * 86400000
     by_t = {t: c for t, c in by_t.items() if t >= cutoff}
     cache[key] = {str(t): c for t, c in by_t.items()}
@@ -251,6 +251,16 @@ def recompute_orb(i):
         i["_sessionCandles"] = candles
     except Exception as e:
         print("orb scan failed", i["symbol"], e)
+        # Never regress a known ORB read to NO DATA on a failed fetch:
+        # carry the previous build's ORB block for this symbol.
+        try:
+            old = json.load(open(DATA))
+            for oi in (old.get("payload") or {}).get("instruments", []):
+                if oi.get("symbol") == i["symbol"] and oi.get("orb") and \
+                        "NO DATA" not in (oi["orb"].get("statusLabel") or ""):
+                    i["orb"] = oi["orb"]
+        except Exception:
+            pass
         return
     def healthy(c, direction):
         op, hi, lo, cl = (float(c[k]) for k in ("o", "h", "l", "c"))
