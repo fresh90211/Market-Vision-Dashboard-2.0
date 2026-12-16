@@ -1791,6 +1791,13 @@ def push():
     print("pushed", m.group(1), changed)
 
 
+if __name__ == "__main__" and os.environ.get("GITHUB_ACTIONS") and not (
+        os.environ.get("FINNHUB_API_KEY") and os.environ.get("TRADIER_TOKEN")):
+    # Secrets not added yet (Dec 16): do not overwrite the good local seed
+    # with a keyless CI build. Exit clean; workflow commits nothing.
+    print("CI secrets missing; skipping build")
+    raise SystemExit(0)
+
 if __name__ == "__main__":
     if "--state-file" in sys.argv:
         data = seed_from_state(sys.argv[sys.argv.index("--state-file") + 1])
