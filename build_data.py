@@ -1130,6 +1130,15 @@ def build_btc_seed(data):
     import sqlite3
     from datetime import datetime
     p = data["payload"]
+    # Dec 16: companion paused — light seed computed in-builder first
+    # (Binance/Kalshi/RSS, 5-min cache, no Hyperliquid); DB snapshot is
+    # only a fallback now.
+    try:
+        import btc_seed_light
+        p["btcSeed"] = btc_seed_light.build_seed()
+        return p["btcSeed"]
+    except Exception as e:
+        print("light btc seed failed (falling back to companion DB):", e)
     db = os.path.expanduser("~/workspace/ts-spaces/btc-companion-dashboard/app.db")
     try:
         con = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=10)
