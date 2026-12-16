@@ -35,6 +35,19 @@ def _norm_candle(c, ratio=1.0):
 
 
 def finnhub():
+    key = os.environ.get("FINNHUB_API_KEY")
+    if key:  # GitHub Actions: direct REST with repo secret
+        out = {}
+        for sym in SYMS:
+            try:
+                req = urllib.request.Request(
+                    "https://finnhub.io/api/v1/quote?symbol=%s&token=%s"
+                    % (sym, key))
+                with urllib.request.urlopen(req, timeout=20) as f:
+                    out[sym] = json.load(f)
+            except Exception as e:
+                out[sym] = {"error": str(e)}
+        return out
     r = subprocess.run(["python3", os.path.expanduser(
         "~/workspace/custom-connectors/custom.finnhub/bin/finnhub_quote.py")] + SYMS,
         capture_output=True, text=True, timeout=60)
@@ -788,16 +801,24 @@ def mag7_news(sym, prev_news):
     """Finnhub company-news (free tier, tested Dec 14) filtered to
     headlines naming the company; fail-open to previous list."""
     try:
-        sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
-        from dynamic_credentials import add_surrogate_to_request, read_json_response
         from datetime import date, timedelta
         today = date.today()
         url = (f"https://finnhub.io/api/v1/company-news?symbol={sym}"
                f"&from={today - timedelta(days=2)}&to={today}")
-        req = urllib.request.Request(url)
-        add_surrogate_to_request(req, "custom.finnhub", allowed_hosts=["finnhub.io"])
-        with urllib.request.urlopen(req, timeout=15) as r:
-            items = read_json_response(r)
+        key = os.environ.get("FINNHUB_API_KEY")
+        if key:
+            req = urllib.request.Request(url + "&token=" + key)
+            with urllib.request.urlopen(req, timeout=15) as r:
+                items = json.load(r)
+        else:
+            sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
+            from dynamic_credentials import (add_surrogate_to_request,
+                                             read_json_response)
+            req = urllib.request.Request(url)
+            add_surrogate_to_request(req, "custom.finnhub",
+                                     allowed_hosts=["finnhub.io"])
+            with urllib.request.urlopen(req, timeout=15) as r:
+                items = read_json_response(r)
         keys = MAG7_NEWS_KEYS.get(sym, [sym.lower()])
         out = []
         for x in items if isinstance(items, list) else []:
@@ -1417,6 +1438,32 @@ def recompute_derived(data):
     return data
 
 def _tradier(*args):
+    token = os.environ.get("TRADIER_TOKEN")
+    if token:  # GitHub Actions: direct REST with repo secret
+        import urllib.parse
+        cmd = args[0]
+        if cmd == "quote":
+            path, params = "/markets/quotes", {"symbols": args[1],
+                                               "greeks": "false"}
+        elif cmd == "expirations":
+            path, params = "/markets/options/expirations", {"symbol": args[1]}
+        elif cmd == "chain":
+            path = "/markets/options/chains"
+            params = {"symbol": args[1], "expiration": args[2],
+                      "greeks": "true" if "--greeks" in args else "false"}
+        elif cmd == "timesales":
+            path = "/markets/timesales"
+            params = {"symbol": args[1], "interval": "1min",
+                      "start": args[2], "end": args[3]}
+        else:
+            raise RuntimeError("tradier cmd " + cmd)
+        req = urllib.request.Request(
+            "https://api.tradier.com/v1" + path + "?"
+            + urllib.parse.urlencode(params),
+            headers={"Authorization": "Bearer " + token,
+                     "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as f:
+            return json.load(f)
     r = subprocess.run(["python3", os.path.expanduser(
         "~/workspace/custom-connectors/custom.tradier/bin/tradier.py")] + list(args),
         capture_output=True, text=True, timeout=60)
@@ -1604,6 +1651,17 @@ def latest_dos_brief(today):
             if best is None or m.group(1) > best[0]:
                 best = (m.group(1), path)
     if not best:
+        # CI (GitHub Actions) has no brief files: carry the prior seed's
+        # brief forward instead of blanking it.
+        try:
+            old = json.load(open(DATA))
+            prev = ((old.get("payload") or {}).get("dayBrief") or {}).get("dosBrief")
+            if prev and prev.get("markdown"):
+                prev = dict(prev)
+                prev["stale"] = prev.get("dateET") != today
+                return prev
+        except Exception:
+            pass
         return {"dateET": None, "markdown": "", "stale": True,
                 "staleNote": "No D.O.S. Morning Brief file found.",
                 "url": "https://muse.ai/s/d-o-s-morning-brief-yh6xcxtxv3qxvxbe/gHR2NWd4csT1GZzKVz6-dzrU1bPAOAExfoMLYH6Z76E"}
