@@ -43,15 +43,49 @@ def finnhub():
     return json.loads(r.stdout)
 
 
+_CANDLE_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "candle_cache.json")
+def hl_candles_cached(coin, start_ms, end_ms, interval="1m"):
+    """Incremental candle fetch (Fresh Dec 16 throttle): Hyperliquid budget is
+    1200 weight/min/IP; candleSnapshot weighs 20 + 1/60 candles. Re-pulling
+    history every build blew the budget and caused 429s/truncation. Cache raw
+    candles on disk; each build fetches only since the last cached minute
+    (2-min overlap) and merges. Same candles into the engine, ~10x less weight."""
+    try:
+        cache = json.load(open(_CANDLE_CACHE))
+    except Exception:
+        cache = {}
+    key = coin + "|" + interval
+    by_t = {int(k): v for k, v in (cache.get(key) or {}).items()}
+    fetch_from = start_ms
+    if by_t and min(by_t) <= start_ms + 3600000:
+        fetch_from = max(start_ms, max(by_t) - 120000)
+    if fetch_from < end_ms:
+        for _try in range(2):
+            try:
+                req = urllib.request.Request("https://api.hyperliquid.xyz/info",
+                    data=json.dumps({"type": "candleSnapshot", "req": {"coin": coin,
+                        "interval": interval, "startTime": fetch_from,
+                        "endTime": end_ms}}).encode(),
+                    headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=20) as f:
+                    for c in (json.load(f) or []):
+                        by_t[c["t"]] = c
+                break
+            except Exception:
+                time.sleep(2)
+    cutoff = end_ms - 3 * 86400000
+    by_t = {t: c for t, c in by_t.items() if t >= cutoff}
+    cache[key] = {str(t): c for t, c in by_t.items()}
+    try:
+        json.dump(cache, open(_CANDLE_CACHE, "w"))
+    except Exception:
+        pass
+    return [by_t[t] for t in sorted(by_t) if start_ms - 3600000 <= t <= end_ms]
+
+
 def hl_candles(coin, interval, hours):
     now = int(time.time() * 1000)
-    req = urllib.request.Request("https://api.hyperliquid.xyz/info",
-        data=json.dumps({"type": "candleSnapshot", "req": {"coin": coin,
-            "interval": interval, "startTime": now - hours * 3600 * 1000,
-            "endTime": now}}).encode(),
-        headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=20) as f:
-        d = json.load(f)
+    d = hl_candles_cached(coin, now - hours * 3600 * 1000, now, interval)
     return [[n["t"], n["o"], n["h"], n["l"], n["c"]] for n in (_norm_candle(c) for c in (d or [])) if n]
 
 
@@ -210,26 +244,8 @@ def recompute_orb(i):
         # the ORB rescan never runs. 30m chunks, merge whatever lands; the
         # full-session rescan below then logs confirmation retroactively.
         end_ms = int(time.time() * 1000)
-        by_t = {}
-        t0 = start
-        while t0 < end_ms:
-            t1 = min(end_ms, t0 + 30 * 60000)
-            for _try in range(2):
-                try:
-                    req = urllib.request.Request("https://api.hyperliquid.xyz/info",
-                        data=json.dumps({"type": "candleSnapshot", "req": {"coin": i["proxyCoin"],
-                            "interval": "1m", "startTime": t0, "endTime": t1}}).encode(),
-                        headers={"Content-Type": "application/json"})
-                    with urllib.request.urlopen(req, timeout=20) as f:
-                        for c in (json.load(f) or []):
-                            n = _norm_candle(c)
-                            if n:
-                                by_t[n["t"]] = n
-                    break
-                except Exception:
-                    time.sleep(2)
-            t0 = t1
-        candles = [by_t[k] for k in sorted(by_t)]
+        raw = hl_candles_cached(i["proxyCoin"], start, end_ms)
+        candles = [n for n in (_norm_candle(c) for c in raw) if n and n["t"] >= start]
         if not candles:
             raise RuntimeError("no session candles landed")
         i["_sessionCandles"] = candles
@@ -818,12 +834,8 @@ def build_mag7(data, quotes):
              "volume": q.get("volume"), "proxyCoin": MAG7_PROXY[sym]}
         sess = []
         try:
-            req = urllib.request.Request("https://api.hyperliquid.xyz/info",
-                data=json.dumps({"type": "candleSnapshot", "req": {"coin": n["proxyCoin"],
-                    "interval": "1m", "startTime": start, "endTime": now_ms}}).encode(),
-                headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=20) as f:
-                raw = json.load(f)
+            raw = [c for c in hl_candles_cached(n["proxyCoin"], start, now_ms)
+                   if c["t"] >= start]
             proxy_px = float(raw[-1]["c"]) if raw else None
             ratio = (q["price"] / proxy_px) if proxy_px else 1.0
             n["proxyPrice"] = round(proxy_px, 2) if proxy_px else None
