@@ -3555,6 +3555,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
                                    : Promise.resolve(state.ctxs)),
       settle(btcDue ? hl({ type: "recentTrades", coin: "BTC" })
                     : Promise.resolve(state.btcTrades || null)),
+      settle(btcDue ? candles("xyz:GOLD", now - 42 * 3600000, now)
+                    : cachedCandles("xyz:GOLD", now - 42 * 3600000, now)),
       settle(btcDue || !state.fng
         ? fetch("https://api.alternative.me/fng/?limit=1").then(function (r) { return r.json(); })
         : Promise.resolve(state.fng))
@@ -3677,9 +3679,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 
       if (res[8]) state.ctxs = res[8];
       if (res[9]) state.btcTrades = res[9];
-      if (res[10]) state.fng = res[10];
+      if (res[11]) state.fng = res[11];
+      var goldOut = null;
+      try { goldOut = computeGold(res[10], risk, now); } catch (e) { goldOut = null; }
       var btcOut = null;
-      try { btcOut = computeBtc(seed, res[7], res[8], res[9], res[10], env, risk, now); }
+      try { btcOut = computeBtc(seed, res[7], res[8], res[9], res[11], env, risk, now); }
       catch (e) { btcOut = null; }
       state.prevEnv = env;
       instruments.forEach(function (i) { state.prevInst[i.symbol] = i; });
@@ -3690,7 +3694,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           etClock: new Date(now).toLocaleTimeString("en-US",
             { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }) + " ET" },
         sessionClock: live.payload.sessionClock, mag7: mag7,
-        btc: btcOut, agreement: agreement, asOf: now };
+        btc: btcOut, gold: goldOut, agreement: agreement, asOf: now };
     });
   }
 
@@ -4010,6 +4014,38 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           ? "WAIT for the pullback trigger — planned $" + plannedRisk + " risk only on confirmation at a level; $0 until then. Chasing mid-range risks the goal for a worse entry."
           : "WAIT — " + btc.signal.toLowerCase() + " environment. $0 risk; the $" + goal +
             " goal comes from 1–3 good trades, and this is not one yet." };
+  }
+
+  /* Gold signal card (Fresh Dec 16): standalone Gold/BTC dashboards paused to
+   * save Hyperliquid budget; gold rides the BTC section as a smaller card.
+   * Same AND-gate engine on xyz:GOLD proxy candles, ORB stripped (24h metal,
+   * no equity open), staggered with the BTC pull. Analysis only. */
+  function computeGold(goldC, risk, now) {
+    var E = root.MVEngine;
+    if (!goldC || !goldC.length) return null;
+    var sess = Object.assign({}, E.sessionInfo(now), { cmeOpen: true });
+    var prev = state.prevGold || {};
+    var g = E.computeInstrument({ symbol: "GOLD", coin: "xyz:GOLD", candles: goldC,
+      fut: { price: null, changePct: null, at: null, prevClose: null, daily: [] },
+      sess: sess, now: now, risk: risk,
+      prevRegime: prev.regime || null, prevRegimeChangedAt: prev.regimeChangedAt || null,
+      trades: null });
+    var trig = (g.reasons || []).filter(function (r) { return r.indexOf("Trigger:") === 0; })[0] || "";
+    if (trig.indexOf("ORB confirmed") >= 0 && trig.indexOf("FVG") < 0 &&
+        trig.indexOf("BOS") < 0 && trig.indexOf("sweep") < 0 &&
+        (g.signal === "LONG SCALP OK" || g.signal === "SHORT SCALP OK")) {
+      g.signal = g.signal.indexOf("LONG") >= 0 ? "TREND LONG" : "TREND SHORT";
+      g.grade = "B";
+    }
+    g.reasons = (g.reasons || []).filter(function (r) { return r.indexOf("ORB:") !== 0; });
+    g.killConditions = (g.killConditions || []).filter(function (k) { return k.indexOf("ORB") < 0; });
+    g.orb = null;
+    state.prevGold = g;
+    return { signal: g.signal, grade: g.grade, regime: g.regime,
+      regimeScore: g.regimeScore, price: g.price, vwap: g.vwap,
+      vwapSide: g.vwapSide, target: g.target, invalidation: g.invalidation,
+      reasons: (g.reasons || []).slice(0, 4), asOf: now,
+      source: "Hyperliquid xyz:GOLD proxy candles (live, in-page engine) — proxy, not a COMEX print" };
   }
   function computeBtc(seed, btcC, ctxs, tradesRaw, fng, liveEnv, risk, now) {
     var E = root.MVEngine, X = root.MVExtras;
@@ -4679,6 +4715,14 @@ ${votes.map(r=>{const w=Math.min(50,Math.abs(r.score)/Math.max(1,r.weight)*50);r
 <div><h2 class="ph">Gates in force on the BTC signal</h2>
 ${(e.gateEffects||[]).length?`<ul>${e.gateEffects.map(g=>`<li>${esc(g)}</li>`).join('')}</ul>`:'<p class="mut small">No gates in force.</p>'}
 <p class="small mut">Companion seed age: ${e.seedAgeH!=null?e.seedAgeH+'h':'—'} (news/Fib/Kalshi/technicals/macro) · live votes: regime, VWAP, funding/OI/premium, ETH/SOL, Fear &amp; Greed.</p></div></div></div>`}
+function goldCard(p){const g=p.gold;if(!g)return'';
+const[bg,fg,ring]=stateStyle(g.signal);
+return `<div class="card" style="background:${bg};border:2px solid ${ring};padding:12px 16px">
+<div class="row spread"><span class="disp" style="font-size:20px;font-weight:700;color:${fg}">🥇 GOLD — ${esc(g.signal)}${g.grade?' · Grade '+esc(g.grade):''}</span>
+<span class="mono" style="font-size:18px;font-weight:700">$${fmt(g.price,1)}</span></div>
+<div class="small" style="margin:4px 0">Regime ${esc(g.regime)} (${g.regimeScore}) · VWAP $${fmt(g.vwap,1)} · ${esc(g.vwapSide||'')} · target $${fmt(g.target,1)} · invalidation $${fmt(g.invalidation,1)}</div>
+${(g.reasons||[]).map(r=>`<div class="small mut" style="margin:2px 0">· ${esc(r)}</div>`).join('')}
+<div class="small mut" style="margin-top:4px">${esc(g.source)} · standalone Gold dashboard paused Dec 16 — this card replaces it. Analysis only.</div></div>`}
 function btcClockCard(p){const c=p.btc?.clock;if(!c)return'';
 const tone=/NEW YORK/.test(c.phase)?'#4ade80':/LONDON/.test(c.phase)?'#22d3ee':/ASIA/.test(c.phase)?'#fbbf24':'#e6edf3';
 return `<div class="card" style="border:2px solid ${tone};padding:12px 16px">
@@ -4782,6 +4826,7 @@ if(!b||!b.instrument)return `<div class="card" style="border:2px solid #f59e0b">
 const i=b.instrument;
 return `${btcBanner(i,p)}
 ${btcEnvCard(p)}
+${goldCard(p)}
 ${readCards(p,b.environment)}
 ${goalCard(d)}
 <div class="grid2md">${btcFibCard(p)}${btcKalshiCard(p)}</div>
