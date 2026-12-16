@@ -400,7 +400,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           const check = healthyCheck(c, testDir, atr);
           if (check.ok) {
             const prevPending = pendingHealthy[pendingHealthy.length - 1];
-            if (prevPending && prevPending.t + args.candleMs !== c.t) {
+            if (prevPending && c.t - prevPending.t > 5 * args.candleMs) { /* feed gap <=5m: pair survives; lookback rescan catches up */
               up = 0;
               down = 0;
               pendingHealthy = [];
@@ -478,7 +478,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           const check = healthyCheck(c, -dir, atr);
           if (check.ok) {
             const prevPending = pendingHealthy[pendingHealthy.length - 1];
-            if (prevPending && prevPending.t + args.candleMs !== c.t) {
+            if (prevPending && c.t - prevPending.t > 5 * args.candleMs) { /* feed gap <=5m: pair survives; lookback rescan catches up */
               opp = 0;
               pendingHealthy = [];
             }
@@ -3428,13 +3428,32 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         return r.json();
       });
   }
+  /* Candle cache + chunked backfill (Fresh Dec 16): a rate-limited/truncated
+   * fetch must never erase history. Each tick merges whatever chunks land
+   * into the cache; the next tick backfills the gap, and scanOrb's full
+   * session rescan then catches the ORB confirmation up retroactively. */
+  var candleCache = {};
   function candles(coin, start, end) {
-    return hl({ type: "candleSnapshot", req: { coin: coin, interval: "1m",
-      startTime: start, endTime: end } }).then(function (raw) {
-        return raw.map(function (c) { return { t: c.t, o: +c.o, h: +c.h, l: +c.l, c: +c.c, v: +c.v || 0 }; })
-          .filter(function (c) { return isFinite(c.c); })
-          .sort(function (a, b) { return a.t - b.t; });
+    var CHUNK = 6 * 3600000, reqs = [];
+    for (var s0 = start; s0 < end; s0 += CHUNK)
+      reqs.push(settle(hl({ type: "candleSnapshot", req: { coin: coin,
+        interval: "1m", startTime: s0, endTime: Math.min(end, s0 + CHUNK) } })));
+    return Promise.all(reqs).then(function (parts) {
+      var byT = {};
+      (candleCache[coin] || []).forEach(function (c) { byT[c.t] = c; });
+      parts.forEach(function (raw) {
+        (raw || []).forEach(function (c) {
+          var cc = { t: c.t, o: +c.o, h: +c.h, l: +c.l, c: +c.c, v: +c.v || 0 };
+          if (isFinite(cc.c)) byT[cc.t] = cc;
+        });
       });
+      var out = Object.keys(byT).map(function (k) { return byT[k]; })
+        .filter(function (c) { return c.t >= start - 3600000 && c.t <= end; })
+        .sort(function (a, b) { return a.t - b.t; });
+      candleCache[coin] = out;
+      if (!out.length) throw new Error("proxy candles empty " + coin);
+      return out;
+    });
   }
   function settle(p) { return p.then(function (v) { return v; }, function () { return null; }); }
 
