@@ -1235,6 +1235,8 @@ def recompute_derived(data):
         tq = {}
     for i in p["instruments"]:
         px, dec = i["price"], (1 if i["symbol"] == "ES" else 0)
+        if px is None:
+            print("derived skip, no price", i["symbol"]); continue
         short = "SHORT" in i["signal"]
         for lv in i.get("levels", []):
             lv["dist"] = round(lv["price"] - px, dec)
@@ -1604,6 +1606,7 @@ def build_day_brief(data):
     phase = ("premarket" if (now.hour, now.minute) < (9, 30) else
              "intraday" if (now.hour, now.minute) < (16, 0) else "postmarket")
     overnight = e.get("overnight") or []
+    overnight = [m for m in overnight if m.get("changePct") is not None]
     ov_avg = (round(sum(m["changePct"] for m in overnight) / len(overnight), 2)
               if overnight else None)
     macro = sorted(e.get("macro") or [], key=lambda m: -abs(m.get("changePct") or 0))[:4]
