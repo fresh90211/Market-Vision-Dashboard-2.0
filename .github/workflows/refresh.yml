@@ -1,1 +1,58 @@
-Name: Market Vision data refresh. On: schedule, cron star slash five, thirteen to twenty-one, star, star, one to five. Workflow dispatch. Permissions: contents write. Concurrency group mv-refresh, cancel in progress false. Job refresh runs on ubuntu-latest, timeout ten minutes. Steps: checkout version four. Then a gate to market window, Monday to Friday eight thirty to four fifteen Eastern, using Python and ZoneInfo. Then restore builder caches for candle cache, anchor state, btc seed cache, volume state. Then build fresh seed if the gate says yes, with your Finnhub and Tradier keys from secrets, copy the site files, run the build, copy data back. Then commit if changed with the bot name and push. 
+name: Market Vision data refresh
+# Fresh Dec 16, 2026: GitHub computes + commits the seed itself so no
+# per-minute approval tap is needed. Live signals recompute in-page.
+on:
+  schedule:
+    - cron: "*/5 13-21 * * 1-5"   # ~8 AM-4 PM ET weekdays (UTC; gate in job)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: mv-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gate to market window (Mon-Fri 8:30 AM-4:15 PM ET)
+        id: gate
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          now = datetime.now(ZoneInfo("America/New_York"))
+          mins = now.hour * 60 + now.minute
+          print("run=" + ("yes" if now.weekday() < 5 and 510 <= mins < 975 else "no"))
+          PY
+      - name: Restore builder caches
+        if: steps.gate.outputs.run == 'yes'
+        uses: actions/cache@v4
+        with:
+          path: |
+            candle_cache.json
+            anchor_state.json
+            btc_seed_cache.json
+            volume_state.json
+          key: mv-caches-${{ github.run_id }}
+          restore-keys: mv-caches-
+      - name: Build fresh seed
+        if: steps.gate.outputs.run == 'yes'
+        env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          TRADIER_TOKEN: ${{ secrets.TRADIER_TOKEN }}
+        run: |
+          mkdir -p site
+          cp index.html data.json README.md site/ 2>/dev/null || true
+          python3 build_data.py
+          cp site/data.json data.json
+      - name: Commit if changed
+        if: steps.gate.outputs.run == 'yes'
+        run: |
+          git config user.name "market-vision-bot"
+          git config user.email "actions@github.com"
+          git add data.json
+          if git diff --cached --quiet; then echo "unchanged"; exit 0; fi
+          git commit -m "Market Vision data refresh (Actions)"
+          git push
