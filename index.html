@@ -3433,7 +3433,16 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
    * into the cache; the next tick backfills the gap, and scanOrb's full
    * session rescan then catches the ORB confirmation up retroactively. */
   var candleCache = {};
+  /* Throttle (Fresh Dec 16): balance pull volume vs signal validity. ES/NQ
+   * keep the 1-minute cadence and full session rescan, but once history is
+   * cached each tick fetches only the last ~2 minutes and merges — the
+   * engine sees identical candles, Hyperliquid sees ~1/100th the bytes.
+   * MAG-7/BTC background pulls stagger to every 3rd minute (cache carries
+   * between), macro dailies already cache 15 min. */
   function candles(coin, start, end) {
+    var cached = candleCache[coin] || [];
+    if (cached.length && cached[0].t <= start + 3600000)
+      start = Math.max(start, cached[cached.length - 1].t - 120000);
     var CHUNK = 6 * 3600000, reqs = [];
     for (var s0 = start; s0 < end; s0 += CHUNK)
       reqs.push(settle(hl({ type: "candleSnapshot", req: { coin: coin,
@@ -3454,6 +3463,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       if (!out.length) throw new Error("proxy candles empty " + coin);
       return out;
     });
+  }
+  function cachedCandles(coin, start, end) {
+    var c = (candleCache[coin] || []).filter(function (x) {
+      return x.t >= start - 3600000 && x.t <= end; });
+    return c.length ? Promise.resolve(c) : candles(coin, start, end);
   }
   function settle(p) { return p.then(function (v) { return v; }, function () { return null; }); }
 
@@ -3523,6 +3537,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     p.instruments.forEach(function (i) { seedInst[i.symbol] = i; });
     var cache = (p.environment && p.environment.cache) || {};
     var magCoins = MAG7.map(function (s) { return s === "QQQ" ? "xyz:XYZ100" : "xyz:" + s; });
+    state.tick = (state.tick || 0) + 1;
+    var magDue = state.tick % 3 === 0, btcDue = state.tick % 3 === 1;
 
     return Promise.all([
       candles("xyz:SP500", start, now), candles("xyz:XYZ100", start, now),
@@ -3530,11 +3546,18 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       settle(hl({ type: "recentTrades", coin: "xyz:SP500" })),
       settle(hl({ type: "recentTrades", coin: "xyz:XYZ100" })),
       dailyPrevClose(now, cache),
-      Promise.all(magCoins.map(function (c) { return settle(candles(c, sessStart, now)); })),
-      settle(candles("BTC", now - 42 * 3600000, now)),
-      settle(hl({ type: "metaAndAssetCtxs" })),
-      settle(hl({ type: "recentTrades", coin: "BTC" })),
-      settle(fetch("https://api.alternative.me/fng/?limit=1").then(function (r) { return r.json(); }))
+      Promise.all(magCoins.map(function (c) {
+        return settle(magDue ? candles(c, sessStart, now) : cachedCandles(c, sessStart, now));
+      })),
+      settle(btcDue ? candles("BTC", now - 42 * 3600000, now)
+                    : cachedCandles("BTC", now - 42 * 3600000, now)),
+      settle(btcDue || !state.ctxs ? hl({ type: "metaAndAssetCtxs" })
+                                   : Promise.resolve(state.ctxs)),
+      settle(btcDue ? hl({ type: "recentTrades", coin: "BTC" })
+                    : Promise.resolve(state.btcTrades || null)),
+      settle(btcDue || !state.fng
+        ? fetch("https://api.alternative.me/fng/?limit=1").then(function (r) { return r.json(); })
+        : Promise.resolve(state.fng))
     ]).then(function (res) {
       var esC = res[0], nqC = res[1], mids = res[2], daily = res[5], magCandles = res[6];
       if (!esC.length || !nqC.length) throw new Error("proxy candles empty");
@@ -3652,6 +3675,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         });
       } catch (e) { /* keep seed MAG-7 */ }
 
+      if (res[8]) state.ctxs = res[8];
+      if (res[9]) state.btcTrades = res[9];
+      if (res[10]) state.fng = res[10];
       var btcOut = null;
       try { btcOut = computeBtc(seed, res[7], res[8], res[9], res[10], env, risk, now); }
       catch (e) { btcOut = null; }
