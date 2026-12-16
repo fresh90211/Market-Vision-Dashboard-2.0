@@ -421,10 +421,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
             pendingHealthy = [];
             pendingDir = testDir;
             if (testDir > 0) {
-              up = -1;
+              up = 0; /* weak candle breaks pair, count restarts at 0 (was -1: pair could never reach 2) */
               down = 0;
             } else {
-              down = -1;
+              down = 0;
               up = 0;
             }
           }
@@ -543,9 +543,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
               testNote = `struggling/weak first candle — not counted: ${check.reason}.`;
               pendingDir = seedDir;
               if (seedDir > 0)
-                up = -1;
+                up = 0; /* weak candle breaks pair, count restarts at 0 (was -1: pair could never reach 2) */
               else
-                down = -1;
+                down = 0;
             }
           }
           fail = 0;
