@@ -206,13 +206,32 @@ def recompute_orb(i):
         et = ZoneInfo("America/New_York")
         now_et = datetime.now(et)
         start = int(now_et.replace(hour=9, minute=25, second=0, microsecond=0).timestamp() * 1000)
-        req = urllib.request.Request("https://api.hyperliquid.xyz/info",
-            data=json.dumps({"type": "candleSnapshot", "req": {"coin": i["proxyCoin"],
-                "interval": "1m", "startTime": start,
-                "endTime": int(time.time() * 1000)}}).encode(),
-            headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=20) as f:
-            candles = [n for n in (_norm_candle(c) for c in (json.load(f) or [])) if n]
+        # Chunked backfill (Fresh Dec 16): one big request truncates/429s and
+        # the ORB rescan never runs. 30m chunks, merge whatever lands; the
+        # full-session rescan below then logs confirmation retroactively.
+        end_ms = int(time.time() * 1000)
+        by_t = {}
+        t0 = start
+        while t0 < end_ms:
+            t1 = min(end_ms, t0 + 30 * 60000)
+            for _try in range(2):
+                try:
+                    req = urllib.request.Request("https://api.hyperliquid.xyz/info",
+                        data=json.dumps({"type": "candleSnapshot", "req": {"coin": i["proxyCoin"],
+                            "interval": "1m", "startTime": t0, "endTime": t1}}).encode(),
+                        headers={"Content-Type": "application/json"})
+                    with urllib.request.urlopen(req, timeout=20) as f:
+                        for c in (json.load(f) or []):
+                            n = _norm_candle(c)
+                            if n:
+                                by_t[n["t"]] = n
+                    break
+                except Exception:
+                    time.sleep(2)
+            t0 = t1
+        candles = [by_t[k] for k in sorted(by_t)]
+        if not candles:
+            raise RuntimeError("no session candles landed")
         i["_sessionCandles"] = candles
     except Exception as e:
         print("orb scan failed", i["symbol"], e)
@@ -266,13 +285,13 @@ def recompute_orb(i):
         word = "DOWN" if direction < 0 else "UP"
         when = datetime.fromtimestamp(o["confirmedAt"] / 1000, et).strftime("%-I:%M %p ET")
         if o["extensionMultiple"] >= 1:
-            o["statusLabel"] = f"ORB COMPLETE {word} — PLAYED OUT · DONE"
+            o["statusLabel"] = o["state"] = f"ORB COMPLETE {word} — PLAYED OUT · DONE"
             o["phase"] = "complete"; o["inPlay"] = False
             o["outcome"] = f"1x extension reached (max {o['extensionMultiple']}x)"
             o["detail"] = (f"Confirmed {word.lower()} {when} (two healthy 1m candles, builder scan); "
                            f"1x range extension reached — ORB play finished, don't chase it as an ORB trade.")
         else:
-            o["statusLabel"] = f"ORB CONFIRMED {word} — IN PLAY"
+            o["statusLabel"] = o["state"] = f"ORB CONFIRMED {word} — IN PLAY"
             o["phase"] = "confirmed"; o["inPlay"] = True
             o["detail"] = (f"Confirmed {word.lower()} {when} (two healthy 1m candles, builder scan); "
                            f"max extension {o['extensionMultiple']}x range so far.")
