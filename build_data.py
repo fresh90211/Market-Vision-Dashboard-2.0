@@ -1132,7 +1132,10 @@ def build_catalysts(data):
         "dateET": today, "events": events[:10], "next": nxt,
         "todayEvents": [e for e in events if e["today"]],
         "state": cal.get("state"), "stateNote": cal.get("stateNote"),
-        "stale": engine_date != today, "engineDateET": engine_date,
+        # Stale only when the catalyst data itself doesn't cover today;
+        # a calendar seeded yesterday that lists today's events is current.
+        "stale": not any(e["dateET"] >= today for e in events),
+        "engineStale": engine_date != today, "engineDateET": engine_date,
         "source": cal.get("sourceNote") or "Engine calendar / Day Brief seed",
         "note": ("Scheduled movers from this morning's Daily Brief/calendar seed. "
                  "Fed speakers, press briefings, auctions and earnings show only when in the feed — "
@@ -1741,10 +1744,12 @@ def build_day_brief(data):
                      "upcoming": (cal.get("upcoming") or [])[:6]},
         "headlines": (e.get("headlines") or [])[:6],
         "plans": plans, "engineAsOf": engine_at, "engineDateET": engine_date,
-        "stale": engine_date != today,
+        # Brief is generated fresh each build and dated today; only the
+        # macro/calendar inputs inherit engine-seed age (engineStale).
+        "stale": False, "engineStale": engine_date != today,
         "staleNote": (None if engine_date == today else
-                      f"Engine seed is from {engine_date or 'unknown date'} ET — "
-                      "macro/calendar/regime may be stale; tape/bounce/zones are live."),
+                      f"Macro/calendar inputs from {engine_date or 'unknown date'} "
+                      "engine seed; brief itself generated today, tape/bounce/zones live."),
         "dosBrief": latest_dos_brief(today),
         "note": "Daily Brief = Fresh's D.O.S. Morning Brief (8:45 AM ET) embedded automatically + live Market Vision plan below. Proxy levels, analysis only.",
     }

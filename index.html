@@ -1088,7 +1088,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     }
     if (climax)
       reasons.push(climax);
-    reasons.push(`ORB: ${orb.statusLabel}${orb.isCurrentSession ? "" : " (prior session)"}` + (orb.confirmQuality ? ` · ${orb.confirmQuality}` : "") + (orb.testNote && orb.phase !== "testing" ? ` · ${orb.testNote}` : ""));
+    const orbUpcomingToday = !orb.isCurrentSession && orb.nextOrbAt && now < orb.nextOrbAt && etDateKey(orb.nextOrbAt) === etDateKey(now);
+    reasons.push(orbUpcomingToday ? `ORB: today's range draws 9:30–9:45 AM ET (prior session: ${orb.statusLabel})` : `ORB: ${orb.statusLabel}${orb.isCurrentSession ? "" : " (prior session)"}` + (orb.confirmQuality ? ` · ${orb.confirmQuality}` : "") + (orb.testNote && orb.phase !== "testing" ? ` · ${orb.testNote}` : ""));
     const risk = args.risk;
     if (risk.hardStopHit) {
       signal = "NO TRADE";
@@ -4257,13 +4258,13 @@ ${i.futuresEstimate?`<div class="mono small" style="margin-top:2px">≈ futures 
 </div>`}
 function dayBriefCard(p){const b=p.dayBrief;if(!b)return'';
 const todayET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
-const stale=b.stale||b.dateET!==todayET;
+const stale=b.dateET!==todayET;const engineStale=b.engineDateET&&b.engineDateET!==todayET;
 return `<div class="card" style="border:2px solid var(--accent)">
 <div class="row spread"><h2 class="ph" style="margin:0">📰 Daily Brief — D.O.S. Morning Brief + live plan · ${esc(b.dateET)} ET · ${esc(b.phase)} · auto-updates daily</h2>
 <button class="cy" onclick="toggleBrief()">${briefOpen?'Close':'Expand Daily Brief'}</button></div>
 <div class="disp" style="font-size:20px;font-weight:700;margin:6px 0">${esc(b.headline)}</div>
 <p style="margin:4px 0">${esc(b.summary)}</p>
-<div class="mono mut small">generated ${etTime(b.generatedAt)} ET · engine seed ${b.engineAsOf?etTime(b.engineAsOf)+' ET':'—'}${stale?' · ⚠ STALE — '+esc(b.staleNote||'not today'):''}</div>
+<div class="mono mut small">generated ${etTime(b.generatedAt)} ET · engine seed ${b.engineAsOf?etTime(b.engineAsOf)+' ET':'—'}${stale?' · ⚠ STALE — brief is from '+esc(b.dateET||'unknown date')+', not today':engineStale?' · macro/calendar inputs from '+esc(b.engineDateET)+' seed (brief itself generated today)':''}</div>
 ${briefOpen?`<div style="position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:50;overflow:auto;padding:18px" onclick="if(event.target===this)toggleBrief()">
 <div class="card" style="max-width:56rem;margin:0 auto;border:2px solid var(--accent)">
 <div class="row spread"><h2 class="ph" style="margin:0">📰 Daily Brief — ${esc(b.dosBrief?.dateET||b.dateET)} ET</h2>
@@ -4359,6 +4360,29 @@ localStorage.setItem('mv-trades',JSON.stringify(local));render();};
 window.delTrade=ix=>{const local=JSON.parse(localStorage.getItem('mv-trades')||'[]');local.splice(ix,1);
 localStorage.setItem('mv-trades',JSON.stringify(local));render();};
 function orbCard(i){const o=i.orb,dec=decOf(i),dir=o.direction;
+const _todayET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+const _etKey=ms=>ms?new Date(ms).toLocaleDateString('en-CA',{timeZone:'America/New_York'}):null;
+const _upcoming=o.nextOrbAt&&Date.now()<o.nextOrbAt&&_etKey(o.nextOrbAt)===_todayET&&_etKey(o.markedAt)!==_todayET;
+if(_upcoming){const prior=o.high!=null?`Prior session (${esc(o.dateLabel||'')}): ${esc(o.statusLabel||'')} · high ${fmt(o.high,dec)} / mid ${fmt(o.mid,dec)} / low ${fmt(o.low,dec)}`:`Prior session: ${esc(o.statusLabel||'no ORB data')}`;
+return `<div class="card" style="background:#2a1e05;border:2px solid #f59e0b">
+<div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
+<span class="mono mut small">Today · levels draw 9:30–9:45 AM ET · live proxy candles</span></div>
+<div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:#fbbf24">ORB UPCOMING — range draws 9:30–9:45 AM ET</span></div>
+<p style="margin:6px 0">Premarket — today's opening range has not formed yet. Levels mark at 9:45 AM ET from the first 15 minutes of proxy candles, then confirmation tracking starts (two consecutive healthy 1m candles beyond the line).</p>
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
+<div class="inset"><div class="lbl">ORB high</div><div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24">—</div><div class="mono mut small">draws 9:30–9:45</div></div>
+<div class="inset"><div class="lbl">ORB mid · failure line</div><div class="mono" style="font-size:18px;font-weight:900">—</div><div class="mono mut small">range pending</div></div>
+<div class="inset"><div class="lbl">ORB low</div><div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24">—</div><div class="mono mut small">draws 9:30–9:45</div></div></div>
+<div class="inset" style="margin-top:10px"><div class="lbl">Confirmation — two consecutive healthy 1m candles</div>
+<div class="row"><span style="font-size:20px;color:#fbbf24"><span style="color:var(--border)">▮▮</span></span>
+<span class="mono">0/2</span><span class="mono mut small">5m: draws with today's range</span></div>
+<div class="mut small">${esc(o.healthyRule||'Healthy = full body beyond the line, body ≥60% of candle; a mostly-wick/struggling candle does not count.')}</div></div>
+<p class="mut small" style="margin-top:8px">${prior}</p>
+<details><summary>ORB rules — how this fires and finishes</summary><ul>
+<li>Range = first 15 minutes, 9:30–9:45 AM ET, marked at 9:45.</li>
+<li>Confirmation = two consecutive healthy 1m candles beyond the line (full body, body ≥60%).</li>
+<li>0.5× / 1× range extensions are the targets; played-out ORB is done — don't chase it as an ORB trade.</li></ul></details>
+</div>`}
 const done=/COMPLETE|DONE/.test(o.statusLabel||''),testing=/TEST|ARM|FORM/.test(o.statusLabel||'');
 const[bg,tone,ring]=dir>0&&(done||o.confirmDirection>0)?['#052e16','#4ade80','#22c55e']:
 dir<0&&(done||o.confirmDirection<0)?['#2e0a0a','#f87171','#ef4444']:
@@ -4377,7 +4401,7 @@ ${o.inPlay?`<span class="chip" style="border:1px solid ${ring};color:${tone}">IN
 <div class="inset"><div class="lbl">ORB low${o.brokenLevel==='low'?' · broken':''}</div><div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24">${fmt(o.low,dec)}</div><div class="mono mut small">${sgn(o.distToLow,dec)} pts</div></div></div>
 <div class="inset" style="margin-top:10px"><div class="lbl">Confirmation — two consecutive healthy 1m candles</div>
 <div class="row"><span style="font-size:20px;color:${tone}">${'▮'.repeat(Math.min(2,o.confirmCount||0))}<span style="color:var(--border)">${'▮'.repeat(Math.max(0,2-(o.confirmCount||0)))}</span></span>
-<span class="mono">${o.confirmCount||0}/2</span><span class="mono mut small">${esc(o.fiveMin||'')}</span></div>
+<span class="mono">${o.confirmCount||0}/2</span><span class="mono mut small">${esc(typeof o.fiveMin==='string'?o.fiveMin:(o.fiveMin?.statusLabel||''))}</span></div>
 ${(o.confirmCandles||[]).map(c=>`<div class="row small" style="flex-wrap:nowrap"><span class="mono mut">${esc(c.time||etTime(c.at))}</span>
 <span class="minibar" style="flex:1;width:auto"><span class="fill" style="left:0;width:${Math.min(100,c.bodyPct||0)}%;background:${tone}"></span></span>
 <b>${fmt(c.bodyPct,0)}% body</b><span class="mono mut">close ${fmt(c.close,dec)}</span></div>`).join('')}
@@ -4658,7 +4682,7 @@ const row=e=>`<div class="row spread small" style="padding:4px 0;border-top:1px 
 <span>${e===nxt||(nxt&&e.at===nxt.at&&e.title===nxt.title)?'⭐ ':''}<b>${esc(e.title)}</b> <span class="mut">${esc(e.category||'')}</span></span>
 <span class="mono">${esc(e.dayLabel)} ${esc(e.timeET)} · <span style="color:${e.impact==='High'?'#f87171':'#fbbf24'};font-weight:700">${esc(e.impact||'')}</span>${e.forecast?` · fcst ${esc(e.forecast)}`:''}${e.past?' · past':''}</span></div>`;
 return `<div class="card" style="border:2px solid ${soon?'#f87171':'var(--border)'};padding:10px 16px">
-<div class="row spread"><span class="disp" style="font-size:16px;font-weight:700">⚡ Catalysts today${c.stale?' <span class="warn small">⚠ STALE seed '+esc(c.engineDateET||'')+'</span>':''}</span>
+<div class="row spread"><span class="disp" style="font-size:16px;font-weight:700">⚡ Catalysts today${(()=>{const todayET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});const coversToday=c.dateET===todayET&&((c.todayEvents||[]).length||(c.events||[]).some(e=>e.dateET>=todayET));return coversToday?'':c.stale?' <span class="warn small">⚠ STALE seed '+esc(c.engineDateET||c.dateET||'')+'</span>':''})()}</span>
 <span class="small">${nxt?`NEXT: <b style="color:${nxt.impact==='High'?'#f87171':'#fbbf24'}">${esc(nxt.title)}</b> ${esc(nxt.dayLabel)} ${esc(nxt.timeET)} <span class="mono" style="font-weight:900">(${cd})</span>`:'No scheduled catalyst in feed'}
 <span class="mut">· ${esc(c.state||'')} — ${esc(c.stateNote||'')}</span></span></div>
 ${c.todayEvents?.length?c.todayEvents.map(row).join(''):'<div class="small mut" style="padding:4px 0">No scheduled movers left today in the calendar feed.</div>'}
@@ -4838,7 +4862,7 @@ ${btcDetail(i)}
 ${btcNewsCard(p)}`}
 
 function refreshWindowOpen(now=new Date()){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);const get=t=>parts.find(x=>x.type===t)?.value;const mins=(+get('hour'))*60+(+get('minute'));return !['Sat','Sun'].includes(get('weekday'))&&mins>=510&&mins<975}
-function render(){const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const closedSnapshot=mode!=='btc'&&!refreshWindowOpen();window._bannerKind=staleLive?'stale':closedSnapshot?'closed':'none';
+function render(){const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const _etP=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _etG=t=>_etP.find(x=>x.type===t)?.value;const _etMins=(+_etG('hour'))*60+(+_etG('minute'));const _weekday=!['Sat','Sun'].includes(_etG('weekday'));const premarketBanner=mode!=='btc'&&_weekday&&_etMins<570;const closedSnapshot=mode!=='btc'&&!refreshWindowOpen()&&!premarketBanner;window._bannerKind=staleLive?'stale':closedSnapshot?'closed':premarketBanner?'premarket':'none';
 const ph=p.sessionClock?.phase;if(alertsOn&&window._prevPhase&&ph&&window._prevPhase!==ph){beep();setTimeout(beep,350);
 if('Notification'in window&&Notification.permission==='granted')new Notification(ph==='FIRST HOUR — ORB LINES DRAWN'?'ORB lines drawn — first hour':'Session: '+ph);}
 if(ph)window._prevPhase=ph;
@@ -4859,7 +4883,7 @@ const html=`
 <div style="font-weight:600;color:${p.session.cmeOpen?'#4ade80':'#f87171'}">${esc(p.session.phase)}</div></div></div>
 <div class="row spread" style="margin-top:6px"><span class="small">${p.session.silverBullet?`<span class="chip" style="background:#fbbf24;color:#000;font-weight:900">⚡ ${esc(p.session.silverBullet)}</span>`:`<span class="mut">${esc(p.session.nextWindow||'')}</span>`}
 <span class="mut" id="meta"> · build ${d.build} · ${p.liveEngine?'live engine '+age+'s old':'snapshot '+age+'s old'} · auto-refresh 30s</span>
-<span class="mut small"> · ${p.liveEngine?'⚡ signals computed in-page from live proxy candles each minute — server seed build '+d.build+' supplies Day Brief/calendar/Finnhub tape only':'server snapshot mode (in-page engine starting…)'}${p.engineAsOf?' · seed '+etTime(p.engineAsOf)+' ET':''}</span></span>
+<span class="mut small"> · ${p.liveEngine?'⚡ signals computed in-page from live proxy candles each minute — server seed build '+d.build+' supplies Day Brief/calendar/Finnhub tape only':'server snapshot mode (in-page engine starting…)'}${p.engineAsOf?' · seed '+(new Date(p.engineAsOf).toLocaleDateString('en-CA',{timeZone:'America/New_York'})===new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'})?'':new Date(p.engineAsOf).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'})+' ')+etTime(p.engineAsOf)+' ET':''}</span></span>
 <span><button class="${mode==='index'?'on':'cy'}" onclick="setMode('index')">📈 Index</button>
 <button class="${mode==='mag7'?'on':'cy'}" onclick="setMode('mag7')">MAG 7</button>
 <button class="${mode==='btc'?'on':'cy'}" onclick="setMode('btc')">₿ BTC</button>
@@ -4867,7 +4891,7 @@ const html=`
 <a href="report-cards/"><button class="cy">📋 Report Card</button></a>
 <button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
-${staleLive?`<div class="card" id="stale-banner" style="background:#7f1d1d;border:3px solid #ef4444;color:#fff;font-size:18px;font-weight:900;text-align:center;padding:14px">⚠ STALE DATA — live signal feed is ${Math.floor(age/60)}m ${age%60}s old (build ${d.build}). Signals below are NOT live — do not trade off them.</div>`:closedSnapshot?`<div class="card" id="closed-banner" style="text-align:center;padding:12px">Market closed — final snapshot ${etTime(p.liveEngine?p.liveEngine.asOf:p.asOf)} ET (build ${d.build}). In-page engine keeps grading the close; signals resume live next session.</div>`:''}
+${staleLive?`<div class="card" id="stale-banner" style="background:#7f1d1d;border:3px solid #ef4444;color:#fff;font-size:18px;font-weight:900;text-align:center;padding:14px">⚠ STALE DATA — live signal feed is ${Math.floor(age/60)}m ${age%60}s old (build ${d.build}). Signals below are NOT live — do not trade off them.</div>`:premarketBanner?`<div class="card" id="premarket-banner" style="text-align:center;padding:12px">Premarket — signals computed live in-page from proxy candles; today's ORB draws 9:30–9:45 AM ET. Server seed build ${d.build} supplies brief/calendar/tape.</div>`:closedSnapshot?`<div class="card" id="closed-banner" style="text-align:center;padding:12px">Market closed — final snapshot ${etTime(p.liveEngine?p.liveEngine.asOf:p.asOf)} ET (build ${d.build}). In-page engine keeps grading the close; signals resume live next session.</div>`:''}
 ${mode!=='btc'&&!p.session.cmeOpen?'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>':''}
 ${mode==='btc'?btcClockCard(p):clockCard(p)}
 ${catalystStrip(p)}
@@ -4910,5 +4934,5 @@ ${(d.log||[]).length?d.log.map(l=>`<div class="small" style="padding:5px 0;borde
 <p class="mut small" style="line-height:1.6">Paper/analysis only — never places trades. Environment votes roll up into the composite, which gates grade, size, and WAIT; ${mode==='btc'?'BTC sizing bands by grade in dollar risk (A $100, B $75, C $50 max risk to invalidation; qty = $ risk ÷ $ distance, no leverage assumed). BTC has no ORB — it trades 24/7.':'sizing bands by grade (A 15–20, B 8–12, C 3–5, skeptical 1–2 micros). MES $5/pt/micro, MNQ $2/pt/micro.'} Defaults: $500 goal / -$300 hard / -$150 soft / $100 per-trade cap. Thresholds are uncalibrated priors from the Market Vision framework. Silver Bullet windows 3–4, 10–11, 14–15 ET. Signals are computed in this page every minute from live Hyperliquid proxy candles (regime/VWAP/ORB/zones/grade/sizing/MAG-7); the server seed (Day Brief, calendar, Finnhub tape/volume, delayed anchor) re-reads every 30s and ES/NQ proxy prices tick every 5s. A stalled server push can no longer freeze the signal.</p>`;
 document.title='Market Vision Dashboard · Build '+d.build;$('#app').innerHTML=html;
 for(const i of p.instruments){prevState[i.symbol]=i.signal;prevBounce[i.symbol]=i.bounce?.state;}if(p.btc?.instrument){prevState.BTC=p.btc.instrument.signal;prevBounce.BTC=p.btc.instrument.bounce?.state;}}
-load();setInterval(load,30000);setInterval(liveTick,60000);setInterval(tick,5000);setInterval(()=>{const m=$('#meta');if(m&&D){const le=D.payload.liveEngine,age=Math.max(0,Math.round((Date.now()-(le?le.asOf:D.payload.asOf))/1000));const kind=mode==='btc'?(age>180?'stale':'none'):refreshWindowOpen()?(age>180?'stale':'none'):'closed';m.textContent=` · build ${D.build} · ${le?'live engine':'snapshot'} ${age}s old · auto-refresh 30s`;if(kind!==window._bannerKind)render();}},1000);
+load();setInterval(load,30000);setInterval(liveTick,60000);setInterval(tick,5000);setInterval(()=>{const m=$('#meta');if(m&&D){const le=D.payload.liveEngine,age=Math.max(0,Math.round((Date.now()-(le?le.asOf:D.payload.asOf))/1000));const _p2=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _g2=t=>_p2.find(x=>x.type===t)?.value;const _pre=mode!=='btc'&&!['Sat','Sun'].includes(_g2('weekday'))&&((+_g2('hour'))*60+(+_g2('minute')))<570;const kind=age>180&&(mode==='btc'||refreshWindowOpen())?'stale':_pre?'premarket':mode!=='btc'&&!refreshWindowOpen()?'closed':'none';m.textContent=` · build ${D.build} · ${le?'live engine':'snapshot'} ${age}s old · auto-refresh 30s`;if(kind!==window._bannerKind)render();}},1000);
 </script></body></html>
