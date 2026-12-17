@@ -1,0 +1,3276 @@
+{
+ "date": "2026-12-15",
+ "generatedAt": 1797370280014,
+ "replay": true,
+ "summary": {
+  "fired": 81,
+  "hits": 41,
+  "hitRate": 50.62,
+  "avgMFE": 17.15,
+  "avgMAE": 17.69,
+  "byGrade": [
+   {
+    "grade": "A",
+    "n": 35,
+    "hits": 18
+   },
+   {
+    "grade": "B",
+    "n": 34,
+    "hits": 17
+   },
+   {
+    "grade": "C",
+    "n": 12,
+    "hits": 6
+   }
+  ]
+ },
+ "episodes": [
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B",
+    "A",
+    "C"
+   ],
+   "start": 1797345000000,
+   "entry": 7021.4,
+   "target": 7011.4,
+   "invalidation": 7031.2,
+   "regime": "TRANSITION",
+   "regimeScore": -35,
+   "envScore": -14,
+   "signalEnd": 1797345720000,
+   "mins": 12,
+   "mfe": 15.6,
+   "mae": 3.5,
+   "outcome": "target hit",
+   "outcomeAt": 1797345120000,
+   "ambiguous": false,
+   "durationMin": 2,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797345060000,
+   "entry": 26200,
+   "target": 26225,
+   "invalidation": 26170,
+   "regime": "TRANSITION",
+   "regimeScore": 27,
+   "envScore": -10,
+   "signalEnd": 1797345120000,
+   "mins": 2,
+   "mfe": 10,
+   "mae": 60,
+   "outcome": "invalidated",
+   "outcomeAt": 1797345120000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797345180000,
+   "entry": 26129,
+   "target": 26104,
+   "invalidation": 26204,
+   "regime": "CHOP",
+   "regimeScore": -4,
+   "envScore": -15,
+   "signalEnd": 1797345360000,
+   "mins": 4,
+   "mfe": 41,
+   "mae": 67,
+   "outcome": "target hit",
+   "outcomeAt": 1797346080000,
+   "ambiguous": false,
+   "durationMin": 15,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797345420000,
+   "entry": 26168,
+   "target": 26193,
+   "invalidation": 26168,
+   "regime": "CHOP",
+   "regimeScore": 14,
+   "envScore": -12,
+   "signalEnd": 1797345420000,
+   "mins": 1,
+   "mfe": 15,
+   "mae": 59,
+   "outcome": "invalidated",
+   "outcomeAt": 1797345480000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797345480000,
+   "entry": 26110,
+   "target": 26085,
+   "invalidation": 26204,
+   "regime": "CHOP",
+   "regimeScore": -4,
+   "envScore": -19,
+   "signalEnd": 1797345480000,
+   "mins": 1,
+   "mfe": 34,
+   "mae": 86,
+   "outcome": "target hit",
+   "outcomeAt": 1797346140000,
+   "ambiguous": false,
+   "durationMin": 11,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797345540000,
+   "entry": 26128,
+   "target": 26153,
+   "invalidation": 26168,
+   "regime": "CHOP",
+   "regimeScore": -4,
+   "envScore": -19,
+   "signalEnd": 1797345780000,
+   "mins": 5,
+   "mfe": 67,
+   "mae": 0,
+   "outcome": "invalidated (same candle as target — counted conservative)",
+   "outcomeAt": 1797345600000,
+   "ambiguous": true,
+   "durationMin": 1,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797345840000,
+   "entry": 7013.2,
+   "target": 7023.2,
+   "invalidation": 7008.42,
+   "regime": "CHOP",
+   "regimeScore": -11,
+   "envScore": -15,
+   "signalEnd": 1797345840000,
+   "mins": 1,
+   "mfe": 1.6,
+   "mae": 8.1,
+   "outcome": "invalidated",
+   "outcomeAt": 1797345900000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "C",
+   "grades": [
+    "C",
+    "A",
+    "B"
+   ],
+   "start": 1797345900000,
+   "entry": 7005.4,
+   "target": 6995.4,
+   "invalidation": 7014.3,
+   "regime": "TREND DOWN",
+   "regimeScore": -65,
+   "envScore": -17,
+   "signalEnd": 1797346620000,
+   "mins": 9,
+   "mfe": 14.1,
+   "mae": 1.2,
+   "outcome": "target hit",
+   "outcomeAt": 1797346080000,
+   "ambiguous": false,
+   "durationMin": 3,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797346080000,
+   "entry": 26093,
+   "target": 26068,
+   "invalidation": 26108,
+   "regime": "CHOP",
+   "regimeScore": -4,
+   "envScore": -17,
+   "signalEnd": 1797346080000,
+   "mins": 1,
+   "mfe": 17,
+   "mae": 23,
+   "outcome": "invalidated",
+   "outcomeAt": 1797346140000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797346200000,
+   "entry": 26098,
+   "target": 26123,
+   "invalidation": 25992,
+   "regime": "CHOP",
+   "regimeScore": -4,
+   "envScore": -16,
+   "signalEnd": 1797346260000,
+   "mins": 2,
+   "mfe": 57,
+   "mae": 11,
+   "outcome": "target hit",
+   "outcomeAt": 1797346260000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797346320000,
+   "entry": 26139,
+   "target": 26114,
+   "invalidation": 26130,
+   "regime": "CHOP",
+   "regimeScore": 0,
+   "envScore": -9,
+   "signalEnd": 1797346320000,
+   "mins": 1,
+   "mfe": 54,
+   "mae": 4,
+   "outcome": "invalidated (same candle as target — counted conservative)",
+   "outcomeAt": 1797346380000,
+   "ambiguous": true,
+   "durationMin": 1,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797346380000,
+   "entry": 26085,
+   "target": 26110,
+   "invalidation": 26108,
+   "regime": "CHOP",
+   "regimeScore": -4,
+   "envScore": -14,
+   "signalEnd": 1797346440000,
+   "mins": 2,
+   "mfe": 38,
+   "mae": 1,
+   "outcome": "invalidated (same candle as target — counted conservative)",
+   "outcomeAt": 1797346440000,
+   "ambiguous": true,
+   "durationMin": 1,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C",
+    "A"
+   ],
+   "start": 1797346560000,
+   "entry": 26034,
+   "target": 26009,
+   "invalidation": 26092,
+   "regime": "TRANSITION",
+   "regimeScore": -40,
+   "envScore": -19,
+   "signalEnd": 1797346740000,
+   "mins": 4,
+   "mfe": 28,
+   "mae": 5,
+   "outcome": "target hit",
+   "outcomeAt": 1797346620000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797346800000,
+   "entry": 26063,
+   "target": 26088,
+   "invalidation": 26064,
+   "regime": "CHOP",
+   "regimeScore": -13,
+   "envScore": -21,
+   "signalEnd": 1797346920000,
+   "mins": 2,
+   "mfe": 14,
+   "mae": 39,
+   "outcome": "invalidated",
+   "outcomeAt": 1797346860000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "A",
+   "grades": [
+    "A",
+    "C"
+   ],
+   "start": 1797347100000,
+   "entry": 6979.3,
+   "target": 6969.3,
+   "invalidation": 6996,
+   "regime": "TREND DOWN",
+   "regimeScore": -65,
+   "envScore": -24,
+   "signalEnd": 1797347640000,
+   "mins": 10,
+   "mfe": 13,
+   "mae": 4.1,
+   "outcome": "target hit",
+   "outcomeAt": 1797347460000,
+   "ambiguous": false,
+   "durationMin": 6,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797347400000,
+   "entry": 25998,
+   "target": 25973,
+   "invalidation": 26008,
+   "regime": "TREND DOWN",
+   "regimeScore": -65,
+   "envScore": -26,
+   "signalEnd": 1797347520000,
+   "mins": 3,
+   "mfe": 6,
+   "mae": 15,
+   "outcome": "invalidated",
+   "outcomeAt": 1797347460000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "B",
+   "grades": [
+    "B",
+    "A"
+   ],
+   "start": 1797348000000,
+   "entry": 6970.7,
+   "target": 6960.7,
+   "invalidation": 6978,
+   "regime": "TREND DOWN",
+   "regimeScore": -55,
+   "envScore": -26,
+   "signalEnd": 1797350760000,
+   "mins": 39,
+   "mfe": 1.3,
+   "mae": 9.4,
+   "outcome": "invalidated",
+   "outcomeAt": 1797348180000,
+   "ambiguous": false,
+   "durationMin": 3,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797348060000,
+   "entry": 26026,
+   "target": 26051,
+   "invalidation": 25959,
+   "regime": "TRANSITION",
+   "regimeScore": -30,
+   "envScore": -22,
+   "signalEnd": 1797348240000,
+   "mins": 4,
+   "mfe": 33,
+   "mae": 0,
+   "outcome": "target hit",
+   "outcomeAt": 1797348120000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "B",
+   "grades": [
+    "B",
+    "A"
+   ],
+   "start": 1797348300000,
+   "entry": 26020,
+   "target": 25995,
+   "invalidation": 26060.64,
+   "regime": "TREND DOWN",
+   "regimeScore": -45,
+   "envScore": -25,
+   "signalEnd": 1797349980000,
+   "mins": 24,
+   "mfe": 36,
+   "mae": 4,
+   "outcome": "target hit",
+   "outcomeAt": 1797348360000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797350340000,
+   "entry": 25916,
+   "target": 25891,
+   "invalidation": 25963,
+   "regime": "TREND DOWN",
+   "regimeScore": -90,
+   "envScore": -31,
+   "signalEnd": 1797350460000,
+   "mins": 2,
+   "mfe": 1,
+   "mae": 48,
+   "outcome": "invalidated",
+   "outcomeAt": 1797350400000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797350820000,
+   "entry": 6962.5,
+   "target": 6972.5,
+   "invalidation": 6947.3,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -24,
+   "signalEnd": 1797351060000,
+   "mins": 5,
+   "mfe": 12.1,
+   "mae": 8.9,
+   "outcome": "target hit",
+   "outcomeAt": 1797351840000,
+   "ambiguous": false,
+   "durationMin": 17,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797350820000,
+   "entry": 26041,
+   "target": 26066,
+   "invalidation": 26022.86,
+   "regime": "CHOP",
+   "regimeScore": 0,
+   "envScore": -24,
+   "signalEnd": 1797350820000,
+   "mins": 1,
+   "mfe": 32,
+   "mae": 15,
+   "outcome": "target hit",
+   "outcomeAt": 1797351000000,
+   "ambiguous": false,
+   "durationMin": 3,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797350880000,
+   "entry": 26041,
+   "target": 26016,
+   "invalidation": 26108,
+   "regime": "CHOP",
+   "regimeScore": 0,
+   "envScore": -24,
+   "signalEnd": 1797351480000,
+   "mins": 11,
+   "mfe": 32,
+   "mae": 36,
+   "outcome": "target hit",
+   "outcomeAt": 1797351300000,
+   "ambiguous": false,
+   "durationMin": 7,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797351120000,
+   "entry": 6962.1,
+   "target": 6952.1,
+   "invalidation": 6961.4,
+   "regime": "TRANSITION",
+   "regimeScore": -25,
+   "envScore": -17,
+   "signalEnd": 1797351480000,
+   "mins": 7,
+   "mfe": 1.1,
+   "mae": 3.7,
+   "outcome": "invalidated",
+   "outcomeAt": 1797351180000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C",
+    "B"
+   ],
+   "start": 1797351600000,
+   "entry": 26049,
+   "target": 26074,
+   "invalidation": 26038,
+   "regime": "CHOP",
+   "regimeScore": 9,
+   "envScore": -21,
+   "signalEnd": 1797351780000,
+   "mins": 4,
+   "mfe": 33,
+   "mae": 8,
+   "outcome": "target hit",
+   "outcomeAt": 1797351720000,
+   "ambiguous": false,
+   "durationMin": 2,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797351780000,
+   "entry": 6971,
+   "target": 6981,
+   "invalidation": 6947,
+   "regime": "TRANSITION",
+   "regimeScore": -25,
+   "envScore": -22,
+   "signalEnd": 1797351780000,
+   "mins": 1,
+   "mfe": 3.6,
+   "mae": 24.2,
+   "outcome": "invalidated",
+   "outcomeAt": 1797352860000,
+   "ambiguous": false,
+   "durationMin": 18,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797351840000,
+   "entry": 26108,
+   "target": 26083,
+   "invalidation": 26056,
+   "regime": "CHOP",
+   "regimeScore": 9,
+   "envScore": -20,
+   "signalEnd": 1797351960000,
+   "mins": 2,
+   "mfe": 21,
+   "mae": 5,
+   "outcome": "invalidated",
+   "outcomeAt": 1797351900000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797352020000,
+   "entry": 6963,
+   "target": 6953,
+   "invalidation": 6972,
+   "regime": "CHOP",
+   "regimeScore": -20,
+   "envScore": -17,
+   "signalEnd": 1797352740000,
+   "mins": 9,
+   "mfe": 11.7,
+   "mae": 5.9,
+   "outcome": "target hit",
+   "outcomeAt": 1797352500000,
+   "ambiguous": false,
+   "durationMin": 8,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "TREND LONG",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797352200000,
+   "entry": 26073,
+   "target": 26098,
+   "invalidation": 26026.63,
+   "regime": "TREND UP",
+   "regimeScore": 60,
+   "envScore": -16,
+   "signalEnd": 1797352260000,
+   "mins": 2,
+   "mfe": 4,
+   "mae": 52,
+   "outcome": "invalidated",
+   "outcomeAt": 1797352440000,
+   "ambiguous": false,
+   "durationMin": 4,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B",
+    "C"
+   ],
+   "start": 1797352500000,
+   "entry": 26019,
+   "target": 25994,
+   "invalidation": 26070,
+   "regime": "CHOP",
+   "regimeScore": -9,
+   "envScore": -23,
+   "signalEnd": 1797352680000,
+   "mins": 4,
+   "mfe": 45,
+   "mae": 13,
+   "outcome": "target hit",
+   "outcomeAt": 1797352920000,
+   "ambiguous": false,
+   "durationMin": 7,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797352800000,
+   "entry": 6951.1,
+   "target": 6961.1,
+   "invalidation": 6952.9,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -23,
+   "signalEnd": 1797352800000,
+   "mins": 1,
+   "mfe": 0.4,
+   "mae": 4.3,
+   "outcome": "invalidated",
+   "outcomeAt": 1797352860000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797352860000,
+   "entry": 6947.8,
+   "target": 6937.8,
+   "invalidation": 6967.3,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -23,
+   "signalEnd": 1797352860000,
+   "mins": 1,
+   "mfe": 10.5,
+   "mae": 15.1,
+   "outcome": "target hit",
+   "outcomeAt": 1797354900000,
+   "ambiguous": false,
+   "durationMin": 34,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797352860000,
+   "entry": 26005,
+   "target": 26030,
+   "invalidation": 26013,
+   "regime": "CHOP",
+   "regimeScore": -9,
+   "envScore": -23,
+   "signalEnd": 1797353100000,
+   "mins": 5,
+   "mfe": 0,
+   "mae": 31,
+   "outcome": "invalidated",
+   "outcomeAt": 1797352920000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797352920000,
+   "entry": 6944.9,
+   "target": 6954.9,
+   "invalidation": 6952.9,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -23,
+   "signalEnd": 1797353040000,
+   "mins": 3,
+   "mfe": 3.1,
+   "mae": 0,
+   "outcome": "invalidated",
+   "outcomeAt": 1797352980000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "TREND LONG",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797353460000,
+   "entry": 26061,
+   "target": 26086,
+   "invalidation": 26026,
+   "regime": "TREND UP",
+   "regimeScore": 45,
+   "envScore": -15,
+   "signalEnd": 1797353700000,
+   "mins": 4,
+   "mfe": 22,
+   "mae": 37,
+   "outcome": "invalidated",
+   "outcomeAt": 1797353880000,
+   "ambiguous": false,
+   "durationMin": 7,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797354600000,
+   "entry": 6947.1,
+   "target": 6937.1,
+   "invalidation": 6953,
+   "regime": "TREND DOWN",
+   "regimeScore": -65,
+   "envScore": -22,
+   "signalEnd": 1797354720000,
+   "mins": 3,
+   "mfe": 12.1,
+   "mae": 0.1,
+   "outcome": "target hit",
+   "outcomeAt": 1797355320000,
+   "ambiguous": false,
+   "durationMin": 12,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C",
+    "A"
+   ],
+   "start": 1797354660000,
+   "entry": 25998,
+   "target": 25973,
+   "invalidation": 26008,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -25,
+   "signalEnd": 1797355320000,
+   "mins": 8,
+   "mfe": 3,
+   "mae": 12,
+   "outcome": "invalidated",
+   "outcomeAt": 1797354720000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797354780000,
+   "entry": 6944.6,
+   "target": 6954.6,
+   "invalidation": 6922,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -20,
+   "signalEnd": 1797354960000,
+   "mins": 3,
+   "mfe": 11.3,
+   "mae": 16.4,
+   "outcome": "target hit",
+   "outcomeAt": 1797357900000,
+   "ambiguous": false,
+   "durationMin": 52,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "A",
+   "grades": [
+    "A",
+    "B"
+   ],
+   "start": 1797355140000,
+   "entry": 6939.5,
+   "target": 6929.5,
+   "invalidation": 6953,
+   "regime": "TREND DOWN",
+   "regimeScore": -65,
+   "envScore": -25,
+   "signalEnd": 1797356100000,
+   "mins": 11,
+   "mfe": 10.5,
+   "mae": 6.9,
+   "outcome": "target hit",
+   "outcomeAt": 1797357180000,
+   "ambiguous": false,
+   "durationMin": 34,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797355740000,
+   "entry": 25976,
+   "target": 25951,
+   "invalidation": 26008,
+   "regime": "TREND DOWN",
+   "regimeScore": -65,
+   "envScore": -31,
+   "signalEnd": 1797356100000,
+   "mins": 5,
+   "mfe": 28,
+   "mae": 21,
+   "outcome": "target hit",
+   "outcomeAt": 1797356100000,
+   "ambiguous": false,
+   "durationMin": 6,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B",
+    "C"
+   ],
+   "start": 1797356280000,
+   "entry": 6935.4,
+   "target": 6945.4,
+   "invalidation": 6922,
+   "regime": "TRANSITION",
+   "regimeScore": -25,
+   "envScore": -26,
+   "signalEnd": 1797356640000,
+   "mins": 5,
+   "mfe": 12.6,
+   "mae": 7.2,
+   "outcome": "target hit",
+   "outcomeAt": 1797357660000,
+   "ambiguous": false,
+   "durationMin": 23,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797356700000,
+   "entry": 25949,
+   "target": 25924,
+   "invalidation": 25963,
+   "regime": "TREND DOWN",
+   "regimeScore": -90,
+   "envScore": -32,
+   "signalEnd": 1797357540000,
+   "mins": 10,
+   "mfe": 0,
+   "mae": 19,
+   "outcome": "invalidated",
+   "outcomeAt": 1797356760000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "B",
+   "grades": [
+    "B",
+    "A"
+   ],
+   "start": 1797356760000,
+   "entry": 6934.3,
+   "target": 6924.3,
+   "invalidation": 6953,
+   "regime": "TREND DOWN",
+   "regimeScore": -55,
+   "envScore": -29,
+   "signalEnd": 1797357540000,
+   "mins": 14,
+   "mfe": 6.1,
+   "mae": 18.7,
+   "outcome": "invalidated",
+   "outcomeAt": 1797357840000,
+   "ambiguous": false,
+   "durationMin": 18,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797357600000,
+   "entry": 6944,
+   "target": 6954,
+   "invalidation": 6927.8,
+   "regime": "TRANSITION",
+   "regimeScore": -25,
+   "envScore": -24,
+   "signalEnd": 1797357840000,
+   "mins": 5,
+   "mfe": 11.9,
+   "mae": 0,
+   "outcome": "target hit",
+   "outcomeAt": 1797357900000,
+   "ambiguous": false,
+   "durationMin": 5,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797357600000,
+   "entry": 26002,
+   "target": 26027,
+   "invalidation": 25932,
+   "regime": "TRANSITION",
+   "regimeScore": -25,
+   "envScore": -24,
+   "signalEnd": 1797357840000,
+   "mins": 5,
+   "mfe": 35,
+   "mae": 0,
+   "outcome": "target hit",
+   "outcomeAt": 1797357840000,
+   "ambiguous": false,
+   "durationMin": 4,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B",
+    "C"
+   ],
+   "start": 1797358620000,
+   "entry": 6944.2,
+   "target": 6934.2,
+   "invalidation": 6948.3,
+   "regime": "CHOP",
+   "regimeScore": -16,
+   "envScore": -21,
+   "signalEnd": 1797358800000,
+   "mins": 4,
+   "mfe": 10.3,
+   "mae": 3.4,
+   "outcome": "target hit",
+   "outcomeAt": 1797359340000,
+   "ambiguous": false,
+   "durationMin": 12,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797358620000,
+   "entry": 25988,
+   "target": 25963,
+   "invalidation": 26006,
+   "regime": "CHOP",
+   "regimeScore": -16,
+   "envScore": -21,
+   "signalEnd": 1797358800000,
+   "mins": 4,
+   "mfe": 25,
+   "mae": 15,
+   "outcome": "target hit",
+   "outcomeAt": 1797358800000,
+   "ambiguous": false,
+   "durationMin": 3,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797359220000,
+   "entry": 6938.5,
+   "target": 6928.5,
+   "invalidation": 6953,
+   "regime": "CHOP",
+   "regimeScore": -20,
+   "envScore": -20,
+   "signalEnd": 1797359460000,
+   "mins": 2,
+   "mfe": 10.1,
+   "mae": 2,
+   "outcome": "target hit",
+   "outcomeAt": 1797359700000,
+   "ambiguous": false,
+   "durationMin": 8,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797359280000,
+   "entry": 25962,
+   "target": 25937,
+   "invalidation": 25990,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -22,
+   "signalEnd": 1797359700000,
+   "mins": 5,
+   "mfe": 27,
+   "mae": 5,
+   "outcome": "target hit",
+   "outcomeAt": 1797359460000,
+   "ambiguous": false,
+   "durationMin": 3,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797359520000,
+   "entry": 6932.7,
+   "target": 6942.7,
+   "invalidation": 6922,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -21,
+   "signalEnd": 1797359640000,
+   "mins": 3,
+   "mfe": 5,
+   "mae": 12.1,
+   "outcome": "invalidated",
+   "outcomeAt": 1797360120000,
+   "ambiguous": false,
+   "durationMin": 10,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797359700000,
+   "entry": 6928.7,
+   "target": 6918.7,
+   "invalidation": 6953,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -24,
+   "signalEnd": 1797359700000,
+   "mins": 1,
+   "mfe": 8.5,
+   "mae": 25.2,
+   "outcome": "invalidated",
+   "outcomeAt": 1797362400000,
+   "ambiguous": false,
+   "durationMin": 45,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797359760000,
+   "entry": 6930.4,
+   "target": 6940.4,
+   "invalidation": 6922,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -24,
+   "signalEnd": 1797360000000,
+   "mins": 5,
+   "mfe": 3.9,
+   "mae": 9.8,
+   "outcome": "invalidated",
+   "outcomeAt": 1797360120000,
+   "ambiguous": false,
+   "durationMin": 6,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797360060000,
+   "entry": 6923,
+   "target": 6913,
+   "invalidation": 6928,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -24,
+   "signalEnd": 1797360300000,
+   "mins": 5,
+   "mfe": 2.4,
+   "mae": 5.5,
+   "outcome": "invalidated",
+   "outcomeAt": 1797360600000,
+   "ambiguous": false,
+   "durationMin": 9,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C",
+    "A",
+    "B"
+   ],
+   "start": 1797360060000,
+   "entry": 25870,
+   "target": 25845,
+   "invalidation": 25908,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -24,
+   "signalEnd": 1797360540000,
+   "mins": 7,
+   "mfe": 19,
+   "mae": 38,
+   "outcome": "invalidated",
+   "outcomeAt": 1797361200000,
+   "ambiguous": false,
+   "durationMin": 19,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C",
+    "A",
+    "B"
+   ],
+   "start": 1797360900000,
+   "entry": 6920.5,
+   "target": 6910.5,
+   "invalidation": 6928,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -27,
+   "signalEnd": 1797361680000,
+   "mins": 10,
+   "mfe": 0.3,
+   "mae": 11,
+   "outcome": "invalidated",
+   "outcomeAt": 1797361200000,
+   "ambiguous": false,
+   "durationMin": 5,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "C",
+   "grades": [
+    "C",
+    "B",
+    "A"
+   ],
+   "start": 1797360900000,
+   "entry": 25852,
+   "target": 25827,
+   "invalidation": 25908,
+   "regime": "TREND DOWN",
+   "regimeScore": -65,
+   "envScore": -27,
+   "signalEnd": 1797361620000,
+   "mins": 9,
+   "mfe": 1,
+   "mae": 56,
+   "outcome": "invalidated",
+   "outcomeAt": 1797361200000,
+   "ambiguous": false,
+   "durationMin": 5,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B",
+    "A"
+   ],
+   "start": 1797361740000,
+   "entry": 25904,
+   "target": 25929,
+   "invalidation": 25884,
+   "regime": "TRANSITION",
+   "regimeScore": -30,
+   "envScore": -24,
+   "signalEnd": 1797362460000,
+   "mins": 12,
+   "mfe": 32,
+   "mae": 0,
+   "outcome": "target hit",
+   "outcomeAt": 1797361860000,
+   "ambiguous": false,
+   "durationMin": 2,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797361800000,
+   "entry": 6935,
+   "target": 6945,
+   "invalidation": 6922,
+   "regime": "TRANSITION",
+   "regimeScore": -30,
+   "envScore": -24,
+   "signalEnd": 1797361980000,
+   "mins": 2,
+   "mfe": 15,
+   "mae": 1.9,
+   "outcome": "target hit",
+   "outcomeAt": 1797362280000,
+   "ambiguous": false,
+   "durationMin": 8,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797362100000,
+   "entry": 6934.9,
+   "target": 6924.9,
+   "invalidation": 6953,
+   "regime": "CHOP",
+   "regimeScore": -13,
+   "envScore": -21,
+   "signalEnd": 1797362160000,
+   "mins": 2,
+   "mfe": 1.8,
+   "mae": 19,
+   "outcome": "invalidated",
+   "outcomeAt": 1797362400000,
+   "ambiguous": false,
+   "durationMin": 5,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797362220000,
+   "entry": 6943.7,
+   "target": 6953.7,
+   "invalidation": 6922,
+   "regime": "CHOP",
+   "regimeScore": -4,
+   "envScore": -24,
+   "signalEnd": 1797362460000,
+   "mins": 5,
+   "mfe": 10.2,
+   "mae": 0.6,
+   "outcome": "target hit",
+   "outcomeAt": 1797362400000,
+   "ambiguous": false,
+   "durationMin": 3,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797362520000,
+   "entry": 6948.2,
+   "target": 6938.2,
+   "invalidation": 6946.1,
+   "regime": "CHOP",
+   "regimeScore": -4,
+   "envScore": -22,
+   "signalEnd": 1797362940000,
+   "mins": 8,
+   "mfe": 0.8,
+   "mae": 2.1,
+   "outcome": "invalidated",
+   "outcomeAt": 1797362580000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797362520000,
+   "entry": 25996,
+   "target": 25971,
+   "invalidation": 25977,
+   "regime": "CHOP",
+   "regimeScore": -4,
+   "envScore": -22,
+   "signalEnd": 1797362580000,
+   "mins": 2,
+   "mfe": 8,
+   "mae": 9,
+   "outcome": "invalidated",
+   "outcomeAt": 1797362580000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797362640000,
+   "entry": 26018,
+   "target": 26043,
+   "invalidation": 25924,
+   "regime": "CHOP",
+   "regimeScore": 9,
+   "envScore": -21,
+   "signalEnd": 1797362640000,
+   "mins": 1,
+   "mfe": 21,
+   "mae": 99,
+   "outcome": "invalidated",
+   "outcomeAt": 1797364440000,
+   "ambiguous": false,
+   "durationMin": 30,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797362700000,
+   "entry": 26000,
+   "target": 25975,
+   "invalidation": 25977,
+   "regime": "CHOP",
+   "regimeScore": 2,
+   "envScore": -21,
+   "signalEnd": 1797362940000,
+   "mins": 5,
+   "mfe": 9,
+   "mae": 2,
+   "outcome": "invalidated",
+   "outcomeAt": 1797362760000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797363540000,
+   "entry": 25980,
+   "target": 26005,
+   "invalidation": 25967,
+   "regime": "CHOP",
+   "regimeScore": -9,
+   "envScore": -22,
+   "signalEnd": 1797363720000,
+   "mins": 4,
+   "mfe": 12,
+   "mae": 13,
+   "outcome": "invalidated",
+   "outcomeAt": 1797363840000,
+   "ambiguous": false,
+   "durationMin": 5,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797364140000,
+   "entry": 25953,
+   "target": 25928,
+   "invalidation": 25963,
+   "regime": "CHOP",
+   "regimeScore": -18,
+   "envScore": -22,
+   "signalEnd": 1797364140000,
+   "mins": 1,
+   "mfe": 8,
+   "mae": 13,
+   "outcome": "invalidated",
+   "outcomeAt": 1797364320000,
+   "ambiguous": false,
+   "durationMin": 3,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797364260000,
+   "entry": 25956,
+   "target": 25981,
+   "invalidation": 25947,
+   "regime": "CHOP",
+   "regimeScore": -18,
+   "envScore": -23,
+   "signalEnd": 1797364260000,
+   "mins": 1,
+   "mfe": 10,
+   "mae": 16,
+   "outcome": "invalidated",
+   "outcomeAt": 1797364380000,
+   "ambiguous": false,
+   "durationMin": 2,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797364380000,
+   "entry": 6939.7,
+   "target": 6929.7,
+   "invalidation": 6953,
+   "regime": "CHOP",
+   "regimeScore": -7,
+   "envScore": -23,
+   "signalEnd": 1797364500000,
+   "mins": 3,
+   "mfe": 10.3,
+   "mae": 12.5,
+   "outcome": "target hit",
+   "outcomeAt": 1797366240000,
+   "ambiguous": false,
+   "durationMin": 31,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797364380000,
+   "entry": 25940,
+   "target": 25915,
+   "invalidation": 25963,
+   "regime": "CHOP",
+   "regimeScore": -18,
+   "envScore": -23,
+   "signalEnd": 1797364440000,
+   "mins": 2,
+   "mfe": 28,
+   "mae": 0,
+   "outcome": "target hit",
+   "outcomeAt": 1797364560000,
+   "ambiguous": false,
+   "durationMin": 3,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797364500000,
+   "entry": 25916,
+   "target": 25941,
+   "invalidation": 25892,
+   "regime": "TRANSITION",
+   "regimeScore": -31,
+   "envScore": -25,
+   "signalEnd": 1797364500000,
+   "mins": 1,
+   "mfe": 60,
+   "mae": 4,
+   "outcome": "target hit",
+   "outcomeAt": 1797364800000,
+   "ambiguous": false,
+   "durationMin": 5,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B",
+    "C"
+   ],
+   "start": 1797364560000,
+   "entry": 6936.8,
+   "target": 6946.8,
+   "invalidation": 6922,
+   "regime": "CHOP",
+   "regimeScore": -7,
+   "envScore": -25,
+   "signalEnd": 1797365400000,
+   "mins": 14,
+   "mfe": 12.6,
+   "mae": 1,
+   "outcome": "target hit",
+   "outcomeAt": 1797364800000,
+   "ambiguous": false,
+   "durationMin": 4,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797364680000,
+   "entry": 25919,
+   "target": 25894,
+   "invalidation": 25948,
+   "regime": "TRANSITION",
+   "regimeScore": -40,
+   "envScore": -24,
+   "signalEnd": 1797364680000,
+   "mins": 1,
+   "mfe": 1,
+   "mae": 57,
+   "outcome": "invalidated",
+   "outcomeAt": 1797364800000,
+   "ambiguous": false,
+   "durationMin": 2,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797364800000,
+   "entry": 25967,
+   "target": 25992,
+   "invalidation": 25947,
+   "regime": "TRANSITION",
+   "regimeScore": -29,
+   "envScore": -23,
+   "signalEnd": 1797364800000,
+   "mins": 1,
+   "mfe": 45,
+   "mae": 8,
+   "outcome": "target hit",
+   "outcomeAt": 1797365160000,
+   "ambiguous": false,
+   "durationMin": 6,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B"
+   ],
+   "start": 1797365160000,
+   "entry": 26012,
+   "target": 26037,
+   "invalidation": 25924,
+   "regime": "TRANSITION",
+   "regimeScore": 35,
+   "envScore": -20,
+   "signalEnd": 1797365400000,
+   "mins": 5,
+   "mfe": 4,
+   "mae": 90,
+   "outcome": "invalidated",
+   "outcomeAt": 1797365880000,
+   "ambiguous": false,
+   "durationMin": 12,
+   "bestGrade": "B"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C",
+    "A"
+   ],
+   "start": 1797365460000,
+   "entry": 6938.7,
+   "target": 6928.7,
+   "invalidation": 6951.7,
+   "regime": "CHOP",
+   "regimeScore": -13,
+   "envScore": -24,
+   "signalEnd": 1797366540000,
+   "mins": 12,
+   "mfe": 10.9,
+   "mae": 4.4,
+   "outcome": "target hit",
+   "outcomeAt": 1797366420000,
+   "ambiguous": false,
+   "durationMin": 16,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "B",
+   "grades": [
+    "B",
+    "A"
+   ],
+   "start": 1797365460000,
+   "entry": 25936,
+   "target": 25911,
+   "invalidation": 26001,
+   "regime": "CHOP",
+   "regimeScore": -16,
+   "envScore": -24,
+   "signalEnd": 1797366540000,
+   "mins": 17,
+   "mfe": 27,
+   "mae": 22,
+   "outcome": "target hit",
+   "outcomeAt": 1797366120000,
+   "ambiguous": false,
+   "durationMin": 11,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": 1,
+   "signal": "LONG SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C"
+   ],
+   "start": 1797366660000,
+   "entry": 25927,
+   "target": 25952,
+   "invalidation": 25893,
+   "regime": "TRANSITION",
+   "regimeScore": -25,
+   "envScore": -26,
+   "signalEnd": 1797366780000,
+   "mins": 3,
+   "mfe": 6,
+   "mae": 38,
+   "outcome": "invalidated",
+   "outcomeAt": 1797367020000,
+   "ambiguous": false,
+   "durationMin": 6,
+   "bestGrade": "C"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "TREND SHORT",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797366900000,
+   "entry": 25909,
+   "target": 25884,
+   "invalidation": 25963,
+   "regime": "TREND DOWN",
+   "regimeScore": -90,
+   "envScore": -30,
+   "signalEnd": 1797367260000,
+   "mins": 7,
+   "mfe": 27,
+   "mae": 22,
+   "outcome": "target hit",
+   "outcomeAt": 1797367680000,
+   "ambiguous": false,
+   "durationMin": 13,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A"
+   ],
+   "start": 1797367260000,
+   "entry": 6927.4,
+   "target": 6917.4,
+   "invalidation": 6953,
+   "regime": "TREND DOWN",
+   "regimeScore": -90,
+   "envScore": -31,
+   "signalEnd": 1797367260000,
+   "mins": 1,
+   "mfe": 15.5,
+   "mae": 6.9,
+   "outcome": "target hit",
+   "outcomeAt": 1797367800000,
+   "ambiguous": false,
+   "durationMin": 9,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "ES",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "A",
+   "grades": [
+    "A",
+    "C"
+   ],
+   "start": 1797367620000,
+   "entry": 6928.5,
+   "target": 6918.5,
+   "invalidation": 6953,
+   "regime": "TREND DOWN",
+   "regimeScore": -90,
+   "envScore": -27,
+   "signalEnd": 1797368340000,
+   "mins": 13,
+   "mfe": 16.6,
+   "mae": 0,
+   "outcome": "target hit",
+   "outcomeAt": 1797367800000,
+   "ambiguous": false,
+   "durationMin": 3,
+   "bestGrade": "A"
+  },
+  {
+   "symbol": "NQ",
+   "dir": -1,
+   "signal": "SHORT SCALP OK",
+   "grade": "C",
+   "grades": [
+    "C",
+    "A"
+   ],
+   "start": 1797367620000,
+   "entry": 25908,
+   "target": 25883,
+   "invalidation": 25928,
+   "regime": "TRANSITION",
+   "regimeScore": -40,
+   "envScore": -27,
+   "signalEnd": 1797368340000,
+   "mins": 12,
+   "mfe": 26,
+   "mae": 0,
+   "outcome": "target hit",
+   "outcomeAt": 1797367680000,
+   "ambiguous": false,
+   "durationMin": 1,
+   "bestGrade": "A"
+  }
+ ],
+ "A": {
+  "ES": {
+   "symbol": "ES",
+   "open": 7017.6,
+   "close": 6894,
+   "high": 7024.9,
+   "highAt": 1797345000000,
+   "low": 6892,
+   "lowAt": 1797368340000,
+   "range": 132.9,
+   "vwap": 6955.47,
+   "closeVsVwap": -61.47,
+   "orb": {
+    "high": 7024.9,
+    "low": 7003.2,
+    "range": 21.7,
+    "engine": {
+     "dateLabel": "Tue, Dec 15 9:30–9:45 AM ET",
+     "high": 7024.9,
+     "low": 7003.2,
+     "mid": 7014.05,
+     "range": 21.7,
+     "state": "ORB COMPLETE DOWN — PLAYED OUT · DONE",
+     "distToHigh": -130.9,
+     "distToLow": -109.2,
+     "targetUpHalf": 7035.75,
+     "targetUp1": 7046.6,
+     "targetDownHalf": 6992.35,
+     "targetDown1": 6981.5,
+     "failedBreakout": null,
+     "forming": false,
+     "phase": "complete",
+     "statusLabel": "ORB COMPLETE DOWN — PLAYED OUT · DONE",
+     "detail": "completed down — 1× range extension reached on the confirmation candle at 10:06 AM ET. Extension beyond 1× is still tracked below, but the ORB play itself is finished — don't chase it as an ORB trade.",
+     "direction": -1,
+     "inPlay": false,
+     "official": true,
+     "isCurrentSession": true,
+     "markedAt": 1797345900000,
+     "sessionEndsAt": 1797368400000,
+     "nextOrbAt": 1797431400000,
+     "confirmCount": 2,
+     "confirmDirection": -1,
+     "confirmedAt": 1797347160000,
+     "confirmationPrice": 6979.3,
+     "brokenLevel": 7003.2,
+     "attempt": 1,
+     "completedAt": 1797347160000,
+     "outcome": "completed down — 1× range extension reached on the confirmation candle",
+     "extremePrice": 6892,
+     "maxExtensionPts": 111.2,
+     "currentExtensionPts": 109.2,
+     "extensionMultiple": 5.12,
+     "targetMultipleReached": 2,
+     "upTargets": [
+      {
+       "multiple": 0.5,
+       "price": 7035.75,
+       "reached": false
+      },
+      {
+       "multiple": 1,
+       "price": 7046.6,
+       "reached": false
+      },
+      {
+       "multiple": 1.5,
+       "price": 7057.45,
+       "reached": false
+      },
+      {
+       "multiple": 2,
+       "price": 7068.3,
+       "reached": false
+      }
+     ],
+     "downTargets": [
+      {
+       "multiple": 0.5,
+       "price": 6992.35,
+       "reached": true
+      },
+      {
+       "multiple": 1,
+       "price": 6981.5,
+       "reached": true
+      },
+      {
+       "multiple": 1.5,
+       "price": 6970.65,
+       "reached": true
+      },
+      {
+       "multiple": 2,
+       "price": 6959.8,
+       "reached": true
+      }
+     ],
+     "retest": "no retest yet — price has not come back to the broken ORB low",
+     "minsMarkedToConfirm": 21,
+     "minsConfirmToComplete": 0,
+     "pointsTraveled": 87.3,
+     "fiveMin": {
+      "phase": "complete",
+      "statusLabel": "5m CONFIRMED DOWN (two healthy full-body 5m candles)",
+      "confirmCount": 2,
+      "direction": -1,
+      "confirmedAt": 1797352800000
+     },
+     "confirmCandles": [
+      {
+       "t": 1797347040000,
+       "o": 6985.8,
+       "h": 6985.9,
+       "l": 6981.6,
+       "c": 6981.9,
+       "bodyPct": 91,
+       "bodyPts": 3.9
+      },
+      {
+       "t": 1797347100000,
+       "o": 6982.5,
+       "h": 6983.9,
+       "l": 6978.8,
+       "c": 6979.3,
+       "bodyPct": 63,
+       "bodyPts": 3.2
+      }
+     ],
+     "testNote": null,
+     "confirmQuality": "Confirmation quality B — solid (bodies 91% / 63% of range)",
+     "healthyRule": "Two consecutive healthy 1m candles: full body beyond the line, body ≥60% of range (small wick fine, mostly-wick/struggling doesn't count), color matching the break, body ≥0.25× trailing ATR. Both must be healthy — one strong + one weak is not confirmed.",
+     "events": [
+      {
+       "at": 1797345900000,
+       "kind": "marked",
+       "direction": 0,
+       "price": null,
+       "label": "LEVELS MARKED — ORB IN PLAY",
+       "detail": "Opening range official: high 7,024.90 / mid 7,014.05 / low 7,003.20 (21.7 pts). Armed — no time limit; confirmation can come 1 minute or hours later."
+      },
+      {
+       "at": 1797347160000,
+       "kind": "confirmed",
+       "direction": -1,
+       "price": 6979.3,
+       "label": "ORB CONFIRMED DOWN — BEARISH",
+       "detail": "Two consecutive healthy closed candles with the full body below ORB low 7,003.20 (bodies 91% of range and 63% of range, each ≥60% body, red, ≥0.25× ATR) — confirmation close 6,979.30, 21 min after levels were marked. ORB play is IN PLAY until the 1× extension (6,981.50) or a failure back inside."
+      },
+      {
+       "at": 1797347160000,
+       "kind": "milestone",
+       "direction": -1,
+       "price": 6978.8,
+       "label": "0.5× extension reached",
+       "detail": "Move extended 24.4 pts beyond the ORB low (0.5× the 21.7pt range)."
+      },
+      {
+       "at": 1797347160000,
+       "kind": "complete",
+       "direction": -1,
+       "price": 6978.8,
+       "label": "ORB COMPLETE DOWN — PLAYED OUT",
+       "detail": "1× extension target 6,981.50 reached. The ORB move is done; further extension is tracked but is no longer the ORB play."
+      },
+      {
+       "at": 1797347460000,
+       "kind": "milestone",
+       "direction": -1,
+       "price": 6970,
+       "label": "1.5× extension reached",
+       "detail": "Move extended 33.2 pts beyond the ORB low (1.5× the 21.7pt range)."
+      },
+      {
+       "at": 1797347640000,
+       "kind": "milestone",
+       "direction": -1,
+       "price": 6954.3,
+       "label": "2× extension reached",
+       "detail": "Move extended 48.9 pts beyond the ORB low (2× the 21.7pt range)."
+      }
+     ],
+     "vote": "neutral",
+     "voteScore": 0,
+     "voteWeight": 0
+    }
+   },
+   "windows": [
+    {
+     "start": 1797345000000,
+     "end": 1797346800000,
+     "net": -32,
+     "range": 43.4,
+     "eff": 0.26,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797346800000,
+     "end": 1797348600000,
+     "net": -23,
+     "range": 45.1,
+     "eff": 0.2,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797348600000,
+     "end": 1797350400000,
+     "net": -20.1,
+     "range": 24.8,
+     "eff": 0.3,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797350400000,
+     "end": 1797352200000,
+     "net": 20.3,
+     "range": 33,
+     "eff": 0.24,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797352200000,
+     "end": 1797354000000,
+     "net": -11,
+     "range": 25.5,
+     "eff": 0.14,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797354000000,
+     "end": 1797355800000,
+     "net": -15,
+     "range": 21.1,
+     "eff": 0.27,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797355800000,
+     "end": 1797357600000,
+     "net": -5.3,
+     "range": 14.7,
+     "eff": 0.11,
+     "kind": "chop"
+    },
+    {
+     "start": 1797357600000,
+     "end": 1797359400000,
+     "net": 4.1,
+     "range": 37.3,
+     "eff": 0.05,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797359400000,
+     "end": 1797361200000,
+     "net": -11.9,
+     "range": 17.8,
+     "eff": 0.22,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797361200000,
+     "end": 1797363000000,
+     "net": 21.1,
+     "range": 36.6,
+     "eff": 0.26,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797363000000,
+     "end": 1797364800000,
+     "net": -5.6,
+     "range": 14.7,
+     "eff": 0.11,
+     "kind": "chop"
+    },
+    {
+     "start": 1797364800000,
+     "end": 1797366600000,
+     "net": -9.5,
+     "range": 24.4,
+     "eff": 0.18,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797366600000,
+     "end": 1797368400000,
+     "net": -36.8,
+     "range": 45.8,
+     "eff": 0.51,
+     "kind": "solid move"
+    }
+   ],
+   "topMoves": [
+    {
+     "dir": -1,
+     "start": 1797346260000,
+     "end": 1797347580000,
+     "from": 7009.9,
+     "to": 6955.4,
+     "pts": 54.5,
+     "mins": 22
+    },
+    {
+     "dir": -1,
+     "start": 1797358020000,
+     "end": 1797360900000,
+     "from": 6968.4,
+     "to": 6920.5,
+     "pts": 47.9,
+     "mins": 48
+    },
+    {
+     "dir": -1,
+     "start": 1797365160000,
+     "end": 1797368340000,
+     "from": 6951,
+     "to": 6894,
+     "pts": 57,
+     "mins": 53
+    }
+   ],
+   "swings": 17,
+   "phases": [
+    {
+     "name": "First hour 9:30–10:30",
+     "net": -55.1,
+     "range": 76
+    },
+    {
+     "name": "Mid-morning 10:30–12:00",
+     "net": -9.7,
+     "range": 33.9
+    },
+    {
+     "name": "Lunch 12:00–1:00",
+     "net": -20.3,
+     "range": 27.9
+    },
+    {
+     "name": "Afternoon 1:00–3:00",
+     "net": 7.5,
+     "range": 48.9
+    },
+    {
+     "name": "Power hour 3:00–4:00",
+     "net": -46.3,
+     "range": 60.2
+    }
+   ],
+   "thresh": 10
+  },
+  "NQ": {
+   "symbol": "NQ",
+   "open": 26167,
+   "close": 25724,
+   "high": 26249,
+   "highAt": 1797345060000,
+   "low": 25723,
+   "lowAt": 1797368340000,
+   "range": 526,
+   "vwap": 25961.34,
+   "closeVsVwap": -237.34,
+   "orb": {
+    "high": 26249,
+    "low": 26105,
+    "range": 144,
+    "engine": {
+     "dateLabel": "Tue, Dec 15 9:30–9:45 AM ET",
+     "high": 26249,
+     "low": 26105,
+     "mid": 26177,
+     "range": 144,
+     "state": "ORB COMPLETE DOWN — PLAYED OUT · DONE",
+     "distToHigh": -525,
+     "distToLow": -381,
+     "targetUpHalf": 26321,
+     "targetUp1": 26393,
+     "targetDownHalf": 26033,
+     "targetDown1": 25961,
+     "failedBreakout": null,
+     "forming": false,
+     "phase": "complete",
+     "statusLabel": "ORB COMPLETE DOWN — PLAYED OUT · DONE",
+     "detail": "completed down — 1× range extension reached on the confirmation candle at 1:30 PM ET. Extension beyond 1× is still tracked below, but the ORB play itself is finished — don't chase it as an ORB trade.",
+     "direction": -1,
+     "inPlay": false,
+     "official": true,
+     "isCurrentSession": true,
+     "markedAt": 1797345900000,
+     "sessionEndsAt": 1797368400000,
+     "nextOrbAt": 1797431400000,
+     "confirmCount": 2,
+     "confirmDirection": -1,
+     "confirmedAt": 1797359400000,
+     "confirmationPrice": 25951,
+     "brokenLevel": 26105,
+     "attempt": 1,
+     "completedAt": 1797359400000,
+     "outcome": "completed down — 1× range extension reached on the confirmation candle",
+     "extremePrice": 25723,
+     "maxExtensionPts": 382,
+     "currentExtensionPts": 381,
+     "extensionMultiple": 2.65,
+     "targetMultipleReached": 2,
+     "upTargets": [
+      {
+       "multiple": 0.5,
+       "price": 26321,
+       "reached": false
+      },
+      {
+       "multiple": 1,
+       "price": 26393,
+       "reached": false
+      },
+      {
+       "multiple": 1.5,
+       "price": 26465,
+       "reached": false
+      },
+      {
+       "multiple": 2,
+       "price": 26537,
+       "reached": false
+      }
+     ],
+     "downTargets": [
+      {
+       "multiple": 0.5,
+       "price": 26033,
+       "reached": true
+      },
+      {
+       "multiple": 1,
+       "price": 25961,
+       "reached": true
+      },
+      {
+       "multiple": 1.5,
+       "price": 25889,
+       "reached": true
+      },
+      {
+       "multiple": 2,
+       "price": 25817,
+       "reached": true
+      }
+     ],
+     "retest": "no retest yet — price has not come back to the broken ORB low",
+     "minsMarkedToConfirm": 225,
+     "minsConfirmToComplete": 0,
+     "pointsTraveled": 228,
+     "fiveMin": {
+      "phase": "expired",
+      "statusLabel": "5m: expired unconfirmed / session ended",
+      "confirmCount": 0,
+      "direction": 0,
+      "confirmedAt": null
+     },
+     "confirmCandles": [
+      {
+       "t": 1797359280000,
+       "o": 25973,
+       "h": 25978,
+       "l": 25962,
+       "c": 25962,
+       "bodyPct": 69,
+       "bodyPts": 11
+      },
+      {
+       "t": 1797359340000,
+       "o": 25965,
+       "h": 25967,
+       "l": 25948,
+       "c": 25951,
+       "bodyPct": 74,
+       "bodyPts": 14
+      }
+     ],
+     "testNote": null,
+     "confirmQuality": "Confirmation quality C — healthy but modest (bodies 69% / 74% of range)",
+     "healthyRule": "Two consecutive healthy 1m candles: full body beyond the line, body ≥60% of range (small wick fine, mostly-wick/struggling doesn't count), color matching the break, body ≥0.25× trailing ATR. Both must be healthy — one strong + one weak is not confirmed.",
+     "events": [
+      {
+       "at": 1797345900000,
+       "kind": "marked",
+       "direction": 0,
+       "price": null,
+       "label": "LEVELS MARKED — ORB IN PLAY",
+       "detail": "Opening range official: high 26,249.00 / mid 26,177.00 / low 26,105.00 (144 pts). Armed — no time limit; confirmation can come 1 minute or hours later."
+      },
+      {
+       "at": 1797359400000,
+       "kind": "confirmed",
+       "direction": -1,
+       "price": 25951,
+       "label": "ORB CONFIRMED DOWN — BEARISH",
+       "detail": "Two consecutive healthy closed candles with the full body below ORB low 26,105.00 (bodies 69% of range and 74% of range, each ≥60% body, red, ≥0.25× ATR) — confirmation close 25,951.00, 225 min after levels were marked. ORB play is IN PLAY until the 1× extension (25,961.00) or a failure back inside."
+      },
+      {
+       "at": 1797359400000,
+       "kind": "milestone",
+       "direction": -1,
+       "price": 25948,
+       "label": "0.5× extension reached",
+       "detail": "Move extended 157 pts beyond the ORB low (0.5× the 144pt range)."
+      },
+      {
+       "at": 1797359400000,
+       "kind": "complete",
+       "direction": -1,
+       "price": 25948,
+       "label": "ORB COMPLETE DOWN — PLAYED OUT",
+       "detail": "1× extension target 25,961.00 reached. The ORB move is done; further extension is tracked but is no longer the ORB play."
+      },
+      {
+       "at": 1797360120000,
+       "kind": "milestone",
+       "direction": -1,
+       "price": 25870,
+       "label": "1.5× extension reached",
+       "detail": "Move extended 235 pts beyond the ORB low (1.5× the 144pt range)."
+      },
+      {
+       "at": 1797368160000,
+       "kind": "milestone",
+       "direction": -1,
+       "price": 25794,
+       "label": "2× extension reached",
+       "detail": "Move extended 311 pts beyond the ORB low (2× the 144pt range)."
+      }
+     ],
+     "vote": "neutral",
+     "voteScore": 0,
+     "voteWeight": 0
+    }
+   },
+   "windows": [
+    {
+     "start": 1797345000000,
+     "end": 1797346800000,
+     "net": -141,
+     "range": 243,
+     "eff": 0.19,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797346800000,
+     "end": 1797348600000,
+     "net": -36,
+     "range": 190,
+     "eff": 0.06,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797348600000,
+     "end": 1797350400000,
+     "net": -65,
+     "range": 106,
+     "eff": 0.19,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797350400000,
+     "end": 1797352200000,
+     "net": 140,
+     "range": 201,
+     "eff": 0.33,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797352200000,
+     "end": 1797354000000,
+     "net": -23,
+     "range": 109,
+     "eff": 0.06,
+     "kind": "chop"
+    },
+    {
+     "start": 1797354000000,
+     "end": 1797355800000,
+     "net": -62,
+     "range": 97,
+     "eff": 0.24,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797355800000,
+     "end": 1797357600000,
+     "net": -18,
+     "range": 65,
+     "eff": 0.08,
+     "kind": "chop"
+    },
+    {
+     "start": 1797357600000,
+     "end": 1797359400000,
+     "net": 0,
+     "range": 163,
+     "eff": 0,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797359400000,
+     "end": 1797361200000,
+     "net": -83,
+     "range": 110,
+     "eff": 0.29,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797361200000,
+     "end": 1797363000000,
+     "net": 102,
+     "range": 169,
+     "eff": 0.29,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797363000000,
+     "end": 1797364800000,
+     "net": -48,
+     "range": 89,
+     "eff": 0.2,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797364800000,
+     "end": 1797366600000,
+     "net": -36,
+     "range": 135,
+     "eff": 0.12,
+     "kind": "mixed"
+    },
+    {
+     "start": 1797366600000,
+     "end": 1797368400000,
+     "net": -172,
+     "range": 216,
+     "eff": 0.48,
+     "kind": "solid move"
+    }
+   ],
+   "topMoves": [
+    {
+     "dir": 1,
+     "start": 1797357240000,
+     "end": 1797358020000,
+     "from": 25934,
+     "to": 26111,
+     "pts": 177,
+     "mins": 13
+    },
+    {
+     "dir": -1,
+     "start": 1797358020000,
+     "end": 1797360120000,
+     "from": 26111,
+     "to": 25856,
+     "pts": 255,
+     "mins": 35
+    },
+    {
+     "dir": -1,
+     "start": 1797366720000,
+     "end": 1797368340000,
+     "from": 25929,
+     "to": 25724,
+     "pts": 205,
+     "mins": 27
+    }
+   ],
+   "swings": 39,
+   "phases": [
+    {
+     "name": "First hour 9:30–10:30",
+     "net": -182,
+     "range": 357
+    },
+    {
+     "name": "Mid-morning 10:30–12:00",
+     "net": 50,
+     "range": 209
+    },
+    {
+     "name": "Lunch 12:00–1:00",
+     "net": -85,
+     "range": 126
+    },
+    {
+     "name": "Afternoon 1:00–3:00",
+     "net": -20,
+     "range": 260
+    },
+    {
+     "name": "Power hour 3:00–4:00",
+     "net": -212,
+     "range": 293
+    }
+   ],
+   "thresh": 36
+  }
+ },
+ "envArc": {
+  "open": -14,
+  "close": -29,
+  "min": -32,
+  "max": -5
+ },
+ "best": {
+  "symbol": "NQ",
+  "dir": 1,
+  "signal": "LONG SCALP OK",
+  "grade": "B",
+  "grades": [
+   "B"
+  ],
+  "start": 1797345540000,
+  "entry": 26128,
+  "target": 26153,
+  "invalidation": 26168,
+  "regime": "CHOP",
+  "regimeScore": -4,
+  "envScore": -19,
+  "signalEnd": 1797345780000,
+  "mins": 5,
+  "mfe": 67,
+  "mae": 0,
+  "outcome": "invalidated (same candle as target — counted conservative)",
+  "outcomeAt": 1797345600000,
+  "ambiguous": true,
+  "durationMin": 1,
+  "bestGrade": "B"
+ },
+ "worst": {
+  "symbol": "NQ",
+  "dir": 1,
+  "signal": "LONG SCALP OK",
+  "grade": "B",
+  "grades": [
+   "B"
+  ],
+  "start": 1797365160000,
+  "entry": 26012,
+  "target": 26037,
+  "invalidation": 25924,
+  "regime": "TRANSITION",
+  "regimeScore": 35,
+  "envScore": -20,
+  "signalEnd": 1797365400000,
+  "mins": 5,
+  "mfe": 4,
+  "mae": 90,
+  "outcome": "invalidated",
+  "outcomeAt": 1797365880000,
+  "ambiguous": false,
+  "durationMin": 12,
+  "bestGrade": "B"
+ },
+ "headlines": [
+  {
+   "title": "New York Fed President Williams points to more rate hikes, cites AI's impact",
+   "at": 1797363596000,
+   "tag": "Fed / rates",
+   "esMove15m": -8.4
+  },
+  {
+   "title": "People from all walks of life are using AI more than ever before, CNBC survey finds",
+   "at": 1797363432000,
+   "tag": "Mega-cap / AI",
+   "esMove15m": -0.6
+  },
+  {
+   "title": "AI testing startup linked to OpenAI, Anthropic rogue agent breaches raises $200 million",
+   "at": 1797341401000,
+   "tag": "Mega-cap / AI",
+   "esMove15m": null
+  },
+  {
+   "title": "Trump's cyber chief pick invested in Anthropic after helping Pentagon blacklist AI giant",
+   "at": 1797359338000,
+   "tag": "Mega-cap / AI",
+   "esMove15m": -14.6
+  },
+  {
+   "title": "How falling oil prices can take pressure off the Fed and help stocks",
+   "at": 1797364558000,
+   "tag": "Fed / rates",
+   "esMove15m": 2.6
+  },
+  {
+   "title": "OpenAI's Altman, Brockman try to shape DC's AI regulation push",
+   "at": 1797361534000,
+   "tag": "Mega-cap / AI",
+   "esMove15m": 21
+  },
+  {
+   "title": "Apple starts shipping first U.S.-made Mac minis from Houston",
+   "at": 1797362847000,
+   "tag": "Mega-cap / AI",
+   "esMove15m": 1
+  },
+  {
+   "title": "Canada inflation cools to 2.4%, boosting odds of a rate hike pause — for now",
+   "at": 1797342237000,
+   "tag": "Fed / rates",
+   "esMove15m": null
+  }
+ ],
+ "catalystsToday": [],
+ "validation": {
+  "at1605": {
+   "env": -29,
+   "inst": [
+    {
+     "symbol": "ES",
+     "signal": "SHORT SCALP OK",
+     "grade": "C",
+     "regime": "TREND DOWN",
+     "score": -90
+    },
+    {
+     "symbol": "NQ",
+     "signal": "SHORT SCALP OK",
+     "grade": "C",
+     "regime": "TREND DOWN",
+     "score": -90
+    }
+   ]
+  },
+  "orbES": {
+   "dateLabel": "Tue, Dec 15 9:30–9:45 AM ET",
+   "high": 7024.9,
+   "low": 7003.2,
+   "mid": 7014.05,
+   "range": 21.7,
+   "state": "ORB COMPLETE DOWN — PLAYED OUT · DONE",
+   "distToHigh": -130.9,
+   "distToLow": -109.2,
+   "targetUpHalf": 7035.75,
+   "targetUp1": 7046.6,
+   "targetDownHalf": 6992.35,
+   "targetDown1": 6981.5,
+   "failedBreakout": null,
+   "forming": false,
+   "phase": "complete",
+   "statusLabel": "ORB COMPLETE DOWN — PLAYED OUT · DONE",
+   "detail": "completed down — 1× range extension reached on the confirmation candle at 10:06 AM ET. Extension beyond 1× is still tracked below, but the ORB play itself is finished — don't chase it as an ORB trade.",
+   "direction": -1,
+   "inPlay": false,
+   "official": true,
+   "isCurrentSession": true,
+   "markedAt": 1797345900000,
+   "sessionEndsAt": 1797368400000,
+   "nextOrbAt": 1797431400000,
+   "confirmCount": 2,
+   "confirmDirection": -1,
+   "confirmedAt": 1797347160000,
+   "confirmationPrice": 6979.3,
+   "brokenLevel": 7003.2,
+   "attempt": 1,
+   "completedAt": 1797347160000,
+   "outcome": "completed down — 1× range extension reached on the confirmation candle",
+   "extremePrice": 6892,
+   "maxExtensionPts": 111.2,
+   "currentExtensionPts": 109.2,
+   "extensionMultiple": 5.12,
+   "targetMultipleReached": 2,
+   "upTargets": [
+    {
+     "multiple": 0.5,
+     "price": 7035.75,
+     "reached": false
+    },
+    {
+     "multiple": 1,
+     "price": 7046.6,
+     "reached": false
+    },
+    {
+     "multiple": 1.5,
+     "price": 7057.45,
+     "reached": false
+    },
+    {
+     "multiple": 2,
+     "price": 7068.3,
+     "reached": false
+    }
+   ],
+   "downTargets": [
+    {
+     "multiple": 0.5,
+     "price": 6992.35,
+     "reached": true
+    },
+    {
+     "multiple": 1,
+     "price": 6981.5,
+     "reached": true
+    },
+    {
+     "multiple": 1.5,
+     "price": 6970.65,
+     "reached": true
+    },
+    {
+     "multiple": 2,
+     "price": 6959.8,
+     "reached": true
+    }
+   ],
+   "retest": "no retest yet — price has not come back to the broken ORB low",
+   "minsMarkedToConfirm": 21,
+   "minsConfirmToComplete": 0,
+   "pointsTraveled": 87.3,
+   "fiveMin": {
+    "phase": "complete",
+    "statusLabel": "5m CONFIRMED DOWN (two healthy full-body 5m candles)",
+    "confirmCount": 2,
+    "direction": -1,
+    "confirmedAt": 1797352800000
+   },
+   "confirmCandles": [
+    {
+     "t": 1797347040000,
+     "o": 6985.8,
+     "h": 6985.9,
+     "l": 6981.6,
+     "c": 6981.9,
+     "bodyPct": 91,
+     "bodyPts": 3.9
+    },
+    {
+     "t": 1797347100000,
+     "o": 6982.5,
+     "h": 6983.9,
+     "l": 6978.8,
+     "c": 6979.3,
+     "bodyPct": 63,
+     "bodyPts": 3.2
+    }
+   ],
+   "testNote": null,
+   "confirmQuality": "Confirmation quality B — solid (bodies 91% / 63% of range)",
+   "healthyRule": "Two consecutive healthy 1m candles: full body beyond the line, body ≥60% of range (small wick fine, mostly-wick/struggling doesn't count), color matching the break, body ≥0.25× trailing ATR. Both must be healthy — one strong + one weak is not confirmed.",
+   "events": [
+    {
+     "at": 1797345900000,
+     "kind": "marked",
+     "direction": 0,
+     "price": null,
+     "label": "LEVELS MARKED — ORB IN PLAY",
+     "detail": "Opening range official: high 7,024.90 / mid 7,014.05 / low 7,003.20 (21.7 pts). Armed — no time limit; confirmation can come 1 minute or hours later."
+    },
+    {
+     "at": 1797347160000,
+     "kind": "confirmed",
+     "direction": -1,
+     "price": 6979.3,
+     "label": "ORB CONFIRMED DOWN — BEARISH",
+     "detail": "Two consecutive healthy closed candles with the full body below ORB low 7,003.20 (bodies 91% of range and 63% of range, each ≥60% body, red, ≥0.25× ATR) — confirmation close 6,979.30, 21 min after levels were marked. ORB play is IN PLAY until the 1× extension (6,981.50) or a failure back inside."
+    },
+    {
+     "at": 1797347160000,
+     "kind": "milestone",
+     "direction": -1,
+     "price": 6978.8,
+     "label": "0.5× extension reached",
+     "detail": "Move extended 24.4 pts beyond the ORB low (0.5× the 21.7pt range)."
+    },
+    {
+     "at": 1797347160000,
+     "kind": "complete",
+     "direction": -1,
+     "price": 6978.8,
+     "label": "ORB COMPLETE DOWN — PLAYED OUT",
+     "detail": "1× extension target 6,981.50 reached. The ORB move is done; further extension is tracked but is no longer the ORB play."
+    },
+    {
+     "at": 1797347460000,
+     "kind": "milestone",
+     "direction": -1,
+     "price": 6970,
+     "label": "1.5× extension reached",
+     "detail": "Move extended 33.2 pts beyond the ORB low (1.5× the 21.7pt range)."
+    },
+    {
+     "at": 1797347640000,
+     "kind": "milestone",
+     "direction": -1,
+     "price": 6954.3,
+     "label": "2× extension reached",
+     "detail": "Move extended 48.9 pts beyond the ORB low (2× the 21.7pt range)."
+    }
+   ],
+   "vote": "neutral",
+   "voteScore": 0,
+   "voteWeight": 0
+  },
+  "orbNQ": {
+   "dateLabel": "Tue, Dec 15 9:30–9:45 AM ET",
+   "high": 26249,
+   "low": 26105,
+   "mid": 26177,
+   "range": 144,
+   "state": "ORB COMPLETE DOWN — PLAYED OUT · DONE",
+   "distToHigh": -525,
+   "distToLow": -381,
+   "targetUpHalf": 26321,
+   "targetUp1": 26393,
+   "targetDownHalf": 26033,
+   "targetDown1": 25961,
+   "failedBreakout": null,
+   "forming": false,
+   "phase": "complete",
+   "statusLabel": "ORB COMPLETE DOWN — PLAYED OUT · DONE",
+   "detail": "completed down — 1× range extension reached on the confirmation candle at 1:30 PM ET. Extension beyond 1× is still tracked below, but the ORB play itself is finished — don't chase it as an ORB trade.",
+   "direction": -1,
+   "inPlay": false,
+   "official": true,
+   "isCurrentSession": true,
+   "markedAt": 1797345900000,
+   "sessionEndsAt": 1797368400000,
+   "nextOrbAt": 1797431400000,
+   "confirmCount": 2,
+   "confirmDirection": -1,
+   "confirmedAt": 1797359400000,
+   "confirmationPrice": 25951,
+   "brokenLevel": 26105,
+   "attempt": 1,
+   "completedAt": 1797359400000,
+   "outcome": "completed down — 1× range extension reached on the confirmation candle",
+   "extremePrice": 25723,
+   "maxExtensionPts": 382,
+   "currentExtensionPts": 381,
+   "extensionMultiple": 2.65,
+   "targetMultipleReached": 2,
+   "upTargets": [
+    {
+     "multiple": 0.5,
+     "price": 26321,
+     "reached": false
+    },
+    {
+     "multiple": 1,
+     "price": 26393,
+     "reached": false
+    },
+    {
+     "multiple": 1.5,
+     "price": 26465,
+     "reached": false
+    },
+    {
+     "multiple": 2,
+     "price": 26537,
+     "reached": false
+    }
+   ],
+   "downTargets": [
+    {
+     "multiple": 0.5,
+     "price": 26033,
+     "reached": true
+    },
+    {
+     "multiple": 1,
+     "price": 25961,
+     "reached": true
+    },
+    {
+     "multiple": 1.5,
+     "price": 25889,
+     "reached": true
+    },
+    {
+     "multiple": 2,
+     "price": 25817,
+     "reached": true
+    }
+   ],
+   "retest": "no retest yet — price has not come back to the broken ORB low",
+   "minsMarkedToConfirm": 225,
+   "minsConfirmToComplete": 0,
+   "pointsTraveled": 228,
+   "fiveMin": {
+    "phase": "expired",
+    "statusLabel": "5m: expired unconfirmed / session ended",
+    "confirmCount": 0,
+    "direction": 0,
+    "confirmedAt": null
+   },
+   "confirmCandles": [
+    {
+     "t": 1797359280000,
+     "o": 25973,
+     "h": 25978,
+     "l": 25962,
+     "c": 25962,
+     "bodyPct": 69,
+     "bodyPts": 11
+    },
+    {
+     "t": 1797359340000,
+     "o": 25965,
+     "h": 25967,
+     "l": 25948,
+     "c": 25951,
+     "bodyPct": 74,
+     "bodyPts": 14
+    }
+   ],
+   "testNote": null,
+   "confirmQuality": "Confirmation quality C — healthy but modest (bodies 69% / 74% of range)",
+   "healthyRule": "Two consecutive healthy 1m candles: full body beyond the line, body ≥60% of range (small wick fine, mostly-wick/struggling doesn't count), color matching the break, body ≥0.25× trailing ATR. Both must be healthy — one strong + one weak is not confirmed.",
+   "events": [
+    {
+     "at": 1797345900000,
+     "kind": "marked",
+     "direction": 0,
+     "price": null,
+     "label": "LEVELS MARKED — ORB IN PLAY",
+     "detail": "Opening range official: high 26,249.00 / mid 26,177.00 / low 26,105.00 (144 pts). Armed — no time limit; confirmation can come 1 minute or hours later."
+    },
+    {
+     "at": 1797359400000,
+     "kind": "confirmed",
+     "direction": -1,
+     "price": 25951,
+     "label": "ORB CONFIRMED DOWN — BEARISH",
+     "detail": "Two consecutive healthy closed candles with the full body below ORB low 26,105.00 (bodies 69% of range and 74% of range, each ≥60% body, red, ≥0.25× ATR) — confirmation close 25,951.00, 225 min after levels were marked. ORB play is IN PLAY until the 1× extension (25,961.00) or a failure back inside."
+    },
+    {
+     "at": 1797359400000,
+     "kind": "milestone",
+     "direction": -1,
+     "price": 25948,
+     "label": "0.5× extension reached",
+     "detail": "Move extended 157 pts beyond the ORB low (0.5× the 144pt range)."
+    },
+    {
+     "at": 1797359400000,
+     "kind": "complete",
+     "direction": -1,
+     "price": 25948,
+     "label": "ORB COMPLETE DOWN — PLAYED OUT",
+     "detail": "1× extension target 25,961.00 reached. The ORB move is done; further extension is tracked but is no longer the ORB play."
+    },
+    {
+     "at": 1797360120000,
+     "kind": "milestone",
+     "direction": -1,
+     "price": 25870,
+     "label": "1.5× extension reached",
+     "detail": "Move extended 235 pts beyond the ORB low (1.5× the 144pt range)."
+    },
+    {
+     "at": 1797368160000,
+     "kind": "milestone",
+     "direction": -1,
+     "price": 25794,
+     "label": "2× extension reached",
+     "detail": "Move extended 311 pts beyond the ORB low (2× the 144pt range)."
+    }
+   ],
+   "vote": "neutral",
+   "voteScore": 0,
+   "voteWeight": 0
+  }
+ },
+ "seedCrossCheck": {
+  "build": 93,
+  "engineAsOf": 1797365386343,
+  "instruments": [
+   {
+    "symbol": "ES",
+    "signal": "WAIT",
+    "grade": null,
+    "regime": "CHOP",
+    "score": 0
+   },
+   {
+    "symbol": "NQ",
+    "signal": "LONG SCALP OK",
+    "grade": "B",
+    "regime": "CHOP",
+    "score": -5
+   }
+  ],
+  "envScore": -27
+ }
+}
