@@ -3441,6 +3441,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
    * MAG-7/BTC background pulls stagger to every 3rd minute (cache carries
    * between), macro dailies already cache 15 min. */
   function candles(coin, start, end) {
+    var origStart = start; /* retain/filter against the ORIGINAL window:
+     * the incremental fetch below narrows `start` to the last ~2 minutes,
+     * and filtering the merged cache against that narrowed start truncated
+     * history to ~62 minutes, erasing the 9:30-9:45 ORB window (NQ NO DATA
+     * Dec 17, ES ORB misread Dec 18). Fix approved by Fresh Dec 18. */
     var cached = candleCache[coin] || [];
     if (cached.length && cached[0].t <= start + 3600000)
       start = Math.max(start, cached[cached.length - 1].t - 120000);
@@ -3458,7 +3463,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         });
       });
       var out = Object.keys(byT).map(function (k) { return byT[k]; })
-        .filter(function (c) { return c.t >= start - 3600000 && c.t <= end; })
+        .filter(function (c) { return c.t >= origStart - 3600000 && c.t <= end; })
         .sort(function (a, b) { return a.t - b.t; });
       candleCache[coin] = out;
       if (!out.length) throw new Error("proxy candles empty " + coin);
