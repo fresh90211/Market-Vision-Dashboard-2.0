@@ -3392,7 +3392,74 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     return data;
   }
 
+  /* ---- Market Vision 2.0 tags (Fresh Dec 20 2026) ----
+   * Display/sizing guidance only, from the Dec 17-18 replay journal:
+   * SPONSORED = votesAgree>=3 + env-aligned>=15 + relVol>=1.2
+   *   (backtest: 11/15 hits, +0.75R avg; >=3 because live env has more
+   *   weighted reads than replay — exact-3 would punish stronger agreement;
+   *   identical subset on backtest data).
+   * PUMP-FAKE RISK = votesAgree<=1 AND (CHOP regime OR against VWAP side)
+   *   (backtest: 40 eps, 32.5% hits, captures 15/20 pump fakes).
+   * 1.0 = none of this rendered. Tags never change engine numbers; the
+   * render layer shows capped grade / halved size vs original. */
+  function computeTags(inst, env, nowMs) {
+    nowMs = nowOr(nowMs);
+    var sig = (inst && inst.signal) || "";
+    var dir = /LONG/.test(sig) ? 1 : /SHORT/.test(sig) ? -1 : 0;
+    var reads = (env && env.reads) || [];
+    var agree = 0, against = 0;
+    reads.forEach(function (r) {
+      if (!(r.weight > 0)) return;
+      if ((dir > 0 && r.vote === "bullish") || (dir < 0 && r.vote === "bearish")) agree++;
+      else if ((dir > 0 && r.vote === "bearish") || (dir < 0 && r.vote === "bullish")) against++;
+    });
+    var envScore = env && typeof env.score === "number" ? env.score : null;
+    var envAligned = dir !== 0 && envScore !== null ? dir * envScore : null;
+    var relVol = inst && inst.flow && typeof inst.flow.relVol === "number" ? inst.flow.relVol : null;
+    var regime = (inst && inst.regime) || null;
+    var chop = !!regime && /CHOP/.test(regime);
+    var vwapZ = inst && inst.vwapBands && typeof inst.vwapBands.z === "number" ? inst.vwapBands.z : null;
+    var vwapZAligned = dir !== 0 && vwapZ !== null ? Math.round(dir * vwapZ * 100) / 100 : null;
+    var againstVwap = vwapZAligned !== null && vwapZAligned < 0;
+    var readAlign = function (id) {
+      var r = reads.filter(function (x) { return x.id === id; })[0];
+      if (!r || dir === 0) return null;
+      if (r.vote === "neutral" || r.vote === "sit") return "neutral";
+      return ((dir > 0 && r.vote === "bullish") || (dir < 0 && r.vote === "bearish")) ? "aligned" : "against";
+    };
+    var et = etParts(nowMs);
+    var etMins = et.hour * 60 + et.minute;
+    var timeLane = etMins < 570 ? "premarket" : etMins < 720 ? "morning"
+      : etMins < 780 ? "lunch" : etMins < 960 ? "afternoon" : "after-hours";
+    var px = inst && typeof inst.price === "number" ? inst.price : null;
+    var riskPts = px !== null && inst.invalidation != null ? Math.abs(px - inst.invalidation) : null;
+    var targetPts = px !== null && inst.target != null ? Math.abs(inst.target - px) : null;
+    var riskLtTarget = riskPts !== null && targetPts !== null ? riskPts < targetPts : null;
+    var sponsored = dir !== 0 && agree >= 3 && envAligned !== null && envAligned >= 15
+      && relVol !== null && relVol >= 1.2;
+    var pumpReasons = [];
+    if (dir !== 0 && agree <= 1) {
+      if (chop) pumpReasons.push("CHOP regime");
+      if (againstVwap) pumpReasons.push("against VWAP (z " + vwapZAligned + ")");
+    }
+    var pumpFake = pumpReasons.length > 0;
+    return {
+      dir: dir, votesAgree: agree, votesAgainst: against,
+      envScore: envScore, envAligned: envAligned, relVol: relVol,
+      regime: regime, chop: chop, vwapZ: vwapZ, vwapZAligned: vwapZAligned,
+      againstVwap: againstVwap, timeLane: timeLane,
+      copperGold: readAlign("coppergold"), macro: readAlign("macro"),
+      riskPts: riskPts === null ? null : Math.round(riskPts * 100) / 100,
+      targetPts: targetPts === null ? null : Math.round(targetPts * 100) / 100,
+      riskLtTarget: riskLtTarget,
+      sponsored: sponsored, pumpFake: pumpFake, pumpReasons: pumpReasons,
+      cappedGrade: pumpFake && inst && inst.grade ? "C" : (inst ? inst.grade : null),
+      sizeFactor: pumpFake ? 0.5 : 1
+    };
+  }
+
   var api = {
+    computeTags: computeTags,
     recomputeZones: recomputeZones,
     recomputeBounce: recomputeBounce,
     buildMag7: buildMag7,
@@ -4182,6 +4249,26 @@ const stateStyle=s=>STATE[s]||STATE['WAIT'];
 const VOTE={bullish:['#052e16','#4ade80','▲ BULLISH ENV'],bearish:['#2e0a0a','#f87171','▼ BEARISH ENV'],
 neutral:['#1c1917','#a8a29e','● NEUTRAL'],sit:['#2a1e05','#fbbf24','✋ SIT ON HANDS']};
 let D=null,prevState={},prevBounce={},briefOpen=false,mode=localStorage.getItem('mv-mode')||'index',selMag=localStorage.getItem('mv-mag')||'NVDA';
+let mvVersion=localStorage.getItem('mv-version')||'2.0';
+window.setMvVersion=v=>{mvVersion=v;localStorage.setItem('mv-version',v);render();};
+const tagsFor=(i,env)=>mvVersion==='2.0'&&window.MVExtras&&MVExtras.computeTags?MVExtras.computeTags(i,env):null;
+function tagBlock(i,env){const t=tagsFor(i,env);if(!t||!t.dir)return'';
+const chip=(txt,tone)=>`<span class="chip mono" style="border:1px solid ${tone};color:${tone}">${esc(txt)}</span>`;
+const chips=[chip(t.votesAgree+' votes agree'+(t.votesAgainst?' · '+t.votesAgainst+' against':''),t.votesAgree>=3?'#4ade80':t.votesAgree<=1?'#f87171':'#a8a29e'),
+chip('env aligned '+(t.envAligned==null?'n/a':(t.envAligned>0?'+':'')+t.envAligned),t.envAligned>=15?'#4ade80':t.envAligned<0?'#f87171':'#a8a29e'),
+chip('relVol '+(t.relVol==null?'n/a':fmt(t.relVol,2)+'×'),t.relVol>=1.2?'#4ade80':t.relVol!=null&&t.relVol<0.8?'#f87171':'#a8a29e'),
+chip('VWAP '+(t.vwapZAligned==null?'n/a':'z '+(t.vwapZAligned>0?'+':'')+fmt(t.vwapZAligned,2)+(t.againstVwap?' against':' with')),t.againstVwap?'#f87171':'#a8a29e'),
+chip('regime '+(t.regime||'n/a'),t.chop?'#f87171':'#a8a29e'),
+chip(t.timeLane+' lane',t.timeLane==='morning'?'#4ade80':t.timeLane==='afternoon'?'#fbbf24':'#a8a29e'),
+chip('copper/gold '+(t.copperGold||'n/a'),t.copperGold==='aligned'?'#4ade80':t.copperGold==='against'?'#f87171':'#a8a29e'),
+chip('macro '+(t.macro||'n/a'),t.macro==='aligned'?'#4ade80':t.macro==='against'?'#f87171':'#a8a29e'),
+chip(t.riskLtTarget==null?'invalidation vs noise n/a':t.riskLtTarget?'⚠ invalidation inside noise (risk '+fmt(t.riskPts,1)+' < target '+fmt(t.targetPts,1)+')':'invalidation ≥ target dist ('+fmt(t.riskPts,1)+' vs '+fmt(t.targetPts,1)+')',t.riskLtTarget?'#fbbf24':'#a8a29e')].join(' ');
+const head=t.sponsored?`<div style="border:2px solid #22c55e;background:rgba(5,46,22,.55);border-radius:8px;padding:8px 10px;margin:8px 0"><span class="disp" style="font-size:18px;font-weight:900;color:#4ade80">✓ SPONSORED</span> <span class="mono small">${t.votesAgree} votes agree · env aligned +${t.envAligned} · relVol ${fmt(t.relVol,2)}×</span><div class="mut small">2.0 confirmation stack (Dec 17–18 replay: 11/15 hits) — display guidance, analysis only.</div></div>`
+:t.pumpFake?`<div style="border:2px solid #ef4444;background:rgba(46,10,10,.55);border-radius:8px;padding:8px 10px;margin:8px 0"><span class="disp" style="font-size:18px;font-weight:900;color:#f87171">⚠ PUMP-FAKE RISK</span> <span class="mono small">${t.votesAgree} vote${t.votesAgree===1?'':'s'} agree · ${esc(t.pumpReasons.join(' · '))}</span><div class="mut small">2.0 warning: grade capped at C, size halved below (originals shown). Replay: flagged lane 13/40 hits, captured 15/20 pump fakes.</div></div>`:'';
+return `${head}<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">2.0 specificity</span>${chips}</div>`}
+function gradeChip(i,env,ring,fg){if(!i.grade)return'';const t=tagsFor(i,env);
+if(t&&t.pumpFake&&i.grade!=='C')return `<span class="chip" style="border:1px solid #ef4444;color:#f87171">Grade C <s style="opacity:.65">was ${esc(i.grade)}</s> · 2.0 pump-fake cap</span>`;
+return `<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(i.grade)}</span>`}
 const decOf=i=>i.dec??(i.symbol==='ES'?1:0);alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m',BTC:'5m'},sizeSel={};
 let livePx={};
 let SEED=null,LIVE=null;
@@ -4239,9 +4326,10 @@ return `<div class="card ${changed?'flash':''}" style="background:${bg};border:2
 <div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol} <span class="mut small" style="font-weight:500">Hyperliquid index proxy — real-time, NOT CME futures print</span></span>
 <span class="mono" id="live-${i.symbol}" style="font-size:24px;font-weight:700">${fmt(livePx[i.symbol]||i.price,dec)}</span></div>
 <div class="row" style="align-items:baseline"><span class="disp" style="font-size:34px;font-weight:700;color:${fg};line-height:1.1">${esc(i.signal)}</span>
-${i.grade?`<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(i.grade)}</span>`:''}
+${gradeChip(i,D.payload.environment,ring,fg)}
 ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGED</span>':''}</div>
 <div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
+${tagBlock(i,D.payload.environment)}
 <ul>${(i.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
 ${bounceBlock(i)}
 ${zonesBlock(i)}
@@ -4250,7 +4338,7 @@ ${zonesBlock(i)}
 <div class="inset"><div class="lbl">Target · proxy level</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">${fmt(i.target,dec)}${fut(i,i.target,dec)}</div><div class="mut small">${i.target!=null?fmt(Math.abs(i.target-(livePx[i.symbol]||i.price)),dec)+' pts away':''}</div>
 <div class="mut small">${esc(i.targetNote||'')}</div></div></div>
 <div class="inset" style="margin-top:10px"><div class="lbl">Size · $${sz.dailyGoal||500} goal</div>
-<div class="mono" style="font-size:20px;font-weight:900;color:${fg}">${sz.recommendedNow??0} micros now · plan ${sz.planMicros??'—'}${sz.plannedRange?` (range ${sz.plannedRange[0]}–${sz.plannedRange[1]})`:''}</div>
+<div class="mono" style="font-size:20px;font-weight:900;color:${fg}">${(()=>{const t=tagsFor(i,D.payload.environment);if(t&&t.pumpFake&&(sz.recommendedNow||sz.planMicros))return `${Math.ceil((sz.recommendedNow??0)/2)} micros now · plan ${Math.ceil((sz.planMicros??0)/2)} <s style="opacity:.65;font-size:14px">was ${sz.recommendedNow??0} now · plan ${sz.planMicros??'—'}${sz.plannedRange?` (range ${sz.plannedRange[0]}–${sz.plannedRange[1]})`:''}</s> <span class="small" style="color:#f87171">2.0 pump-fake: size halved</span>`;return `${sz.recommendedNow??0} micros now · plan ${sz.planMicros??'—'}${sz.plannedRange?` (range ${sz.plannedRange[0]}–${sz.plannedRange[1]})`:''}`})()}</div>
 <div class="mono mut small">${sz.planMicros??'—'} micros = $${fmt(sz.dollarsPerPoint,0)}/pt · ${fmt(sz.pointsToGoal,1)} pts = goal</div>
 <div>${esc(sz.waitGuidance||'')}</div>
 ${(()=>{const z=(sz.entryZones||[]).find(z=>z.favored);return z?`<div class="small" style="margin-top:4px">⭐ Best entry zone: <b>${esc(z.name)} ${fmt(z.price,dec)} proxy</b>${fut(i,z.price,dec)} <span class="mut">(${sgn(z.distPts,dec)} pts) — trigger: pullback there + confirmation candle/structure trigger; ${sz.planMicros} micros only on confirm, 0 until then</span></div>`:''})()}
@@ -4671,12 +4759,23 @@ window.setMode=m=>{mode=m;localStorage.setItem('mv-mode',m);render();window.scro
 window.selectMag=s=>{selMag=s;localStorage.setItem('mv-mag',s);render();
 setTimeout(()=>document.getElementById('mag-detail')?.scrollIntoView({behavior:'smooth',block:'start'}),50);};
 
+function clockNote(phase){if(mvVersion!=='2.0')return'';
+const notes={'OPENING RANGE FORMING':'2.0: early window — most action/opportunity of the day builds here (journal mornings 18/21 hits, Dec 17–18).',
+'FIRST HOUR — ORB LINES DRAWN':'2.0: prime action window — journal hit rate highest in the morning (18/21, Dec 17–18).',
+'MID-MORNING':'2.0: still the strong lane — mornings carried the journal (18/21 hits, Dec 17–18).',
+'LUNCH — SIT ON HANDS':'2.0 ⚠ lunch lull — fewer plays pop off; sit-on-hands, demand Grade A at a major level or wait.',
+'1 PM TURNAROUND / POP WATCH':'2.0 ⚠ drag window starts — afternoon pump-fake heavy in journal (18/20 pump fakes after 1 PM); be selective.',
+'AFTERNOON':'2.0 ⚠ drag window — pump-fake heavy, journal afternoon hits only 29/77; smaller/selective.',
+'POWER HOUR':'2.0: power hour — action/volume picks up, be selective (journal: 40% hits so far, 10/25).',
+'CLOSE':'2.0: close — protect the day, no forcing late.'};
+const n=notes[phase];return n?`<div class="small" style="margin:4px 0;color:#22d3ee">${esc(n)}</div>`:''}
 function clockCard(p){const c=p.sessionClock;if(!c)return'';
 const tone=/FIRST HOUR|POWER/.test(c.phase)?'#4ade80':/LUNCH/.test(c.phase)?'#fbbf24':/TURNAROUND/.test(c.phase)?'#22d3ee':'#e6edf3';
 return `<div class="card" style="border:2px solid ${tone};padding:12px 16px">
 <div class="row spread"><span class="disp" style="font-size:20px;font-weight:700;color:${tone}">🕐 ${esc(c.phase)} <span class="mono mut" style="font-size:13px">${esc(c.window)} ET</span></span>
 <span class="mono mut small">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET${c.next?` · next: ${esc(c.next.phase)} ${esc(c.next.window)}`:''}${c.silverBullet?` · ⚡ ${esc(c.silverBullet)} (secondary)`:''}</span></div>
 <div class="small" style="margin:4px 0">${esc(c.detail)}${c.orbDrawn?' · ORB lines drawn ✓':''}</div>
+${clockNote(c.phase)}
 <div class="row" style="gap:6px">${(c.windows||[]).map(w=>`<span class="chip" style="border:1px solid ${w.active?tone:'var(--border)'};color:${w.active?tone:'var(--dim)'};${w.active?'font-weight:900':''}">${esc(w.window)} ${esc(w.phase.split(' — ')[0])}</span>`).join('')}</div></div>`}
 
 function catalystStrip(p){const c=p.catalysts;if(!c)return'';
@@ -4703,10 +4802,11 @@ return `<div class="card ${changed?'flash':''}" style="background:${bg};border:2
 <div class="row spread"><span style="font-size:18px;font-weight:700">BTC <span class="mut small" style="font-weight:500">Bitcoin · Hyperliquid perp — live, 24/7 · no ORB (no open/close)</span></span>
 <span class="mono" id="live-BTC" style="font-size:24px;font-weight:700">$${fmt(px,0)}</span></div>
 <div class="row" style="align-items:baseline"><span class="disp" style="font-size:34px;font-weight:700;color:${fg};line-height:1.1">${esc(i.signal)}</span>
-${i.grade?`<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(i.grade)}</span>`:''}
+${gradeChip(i,p.btc?p.btc.environment:null,ring,fg)}
 <span class="mono ${cls(i.dayChangePct)}" style="font-weight:700">${sgn(i.dayChangePct)}% vs prior day</span>
 ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGED</span>':''}</div>
 <div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
+${tagBlock(i,p.btc?p.btc.environment:null)}
 <ul>${(i.reasons||[]).map(r=>`<li>${esc(usdPts(r))}</li>`).join('')}</ul>
 ${usdPts(bounceBlock(i))}
 ${usdPts(zonesBlock(i))}
@@ -4715,7 +4815,7 @@ ${usdPts(zonesBlock(i))}
 <div class="inset"><div class="lbl">Target · $ level</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">$${fmt(i.target,0)}</div><div class="mut small">${i.target!=null?'$'+fmt(Math.abs(i.target-px),0)+' away ('+fmt(Math.abs(i.target-px)/px*100,2)+'%)':''}</div>
 <div class="mut small">${esc(usdPts(i.targetNote||''))}</div></div></div>
 <div class="inset" style="margin-top:10px"><div class="lbl">Size · $${sz.dailyGoal||500} goal · dollar risk, not micros</div>
-<div class="mono" style="font-size:20px;font-weight:900;color:${fg}">${sz.riskNow>0?'$'+sz.riskNow+' risk now':'$0 now'} · plan $${sz.plannedRisk??0} risk${sz.qtyBtc?` = ${sz.qtyBtc} BTC (~$${fmt(sz.notional,0)} notional)`:''}</div>
+<div class="mono" style="font-size:20px;font-weight:900;color:${fg}">${(()=>{const t=tagsFor(i,p.btc?p.btc.environment:null);if(t&&t.pumpFake&&(sz.riskNow||sz.plannedRisk))return `$${Math.ceil((sz.riskNow||0)/2)} risk now · plan $${Math.ceil((sz.plannedRisk??0)/2)} risk <s style="opacity:.65;font-size:14px">was $${sz.riskNow||0} now · plan $${sz.plannedRisk??0}</s> <span class="small" style="color:#f87171">2.0 pump-fake: size halved</span>`;return `${sz.riskNow>0?'$'+sz.riskNow+' risk now':'$0 now'} · plan $${sz.plannedRisk??0} risk${sz.qtyBtc?` = ${sz.qtyBtc} BTC (~$${fmt(sz.notional,0)} notional)`:''}`})()}</div>
 <div class="mono mut small">$${fmt(sz.invDist,0)} to invalidation (${sz.invDistPct??'—'}%) · $${fmt(sz.tgtDist,0)} to target (${sz.tgtDistPct??'—'}%) · target pays ~$${fmt(sz.targetPays,0)} · $${fmt(sz.moveToGoal,0)} move (${sz.moveToGoalPct??'—'}%) = goal at planned size</div>
 <div>${esc(sz.waitGuidance||'')}</div>
 ${(()=>{const z=(sz.entryZones||[]).find(z=>z.favored);return z?`<div class="small" style="margin-top:4px">⭐ Best entry zone: <b>${esc(z.name)} $${fmt(z.price,0)}</b> <span class="mut">(${sgn(z.distPts,0)} $) — trigger: pullback there + confirmation candle/structure trigger; $${sz.plannedRisk} risk only on confirm, $0 until then</span></div>`:''})()}
@@ -4889,7 +4989,9 @@ const html=`
 <div class="row spread" style="margin-top:6px"><span class="small">${p.session.silverBullet?`<span class="chip" style="background:#fbbf24;color:#000;font-weight:900">⚡ ${esc(p.session.silverBullet)}</span>`:`<span class="mut">${esc(p.session.nextWindow||'')}</span>`}
 <span class="mut" id="meta"> · build ${d.build} · ${p.liveEngine?'live engine '+age+'s old':'snapshot '+age+'s old'} · auto-refresh 30s</span>
 <span class="mut small"> · ${p.liveEngine?'⚡ signals computed in-page from live proxy candles each minute — server seed build '+d.build+' supplies Day Brief/calendar/Finnhub tape only':'server snapshot mode (in-page engine starting…)'}${p.engineAsOf?' · seed '+(new Date(p.engineAsOf).toLocaleDateString('en-CA',{timeZone:'America/New_York'})===new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'})?'':new Date(p.engineAsOf).toLocaleDateString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'})+' ')+etTime(p.engineAsOf)+' ET':''}</span></span>
-<span><button class="${mode==='index'?'on':'cy'}" onclick="setMode('index')">📈 Index</button>
+<span><button class="${mvVersion==='1.0'?'on':'cy'}" onclick="setMvVersion('1.0')" title="1.0 = original system, no 2.0 tags/caps">1.0</button>
+<button class="${mvVersion==='2.0'?'on':'cy'}" onclick="setMvVersion('2.0')" title="2.0 = SPONSORED / PUMP-FAKE RISK tags + specificity chips (test period)">2.0 tags</button>
+<button class="${mode==='index'?'on':'cy'}" onclick="setMode('index')">📈 Index</button>
 <button class="${mode==='mag7'?'on':'cy'}" onclick="setMode('mag7')">MAG 7</button>
 <button class="${mode==='btc'?'on':'cy'}" onclick="setMode('btc')">₿ BTC</button>
 <button class="cy" onclick="toggleBrief()">📰 Daily Brief</button>
