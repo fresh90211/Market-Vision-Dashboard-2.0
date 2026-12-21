@@ -1,1 +1,48 @@
-schedule, cron for ten forty-four to midnight UTC on weekdays, plus workflow dispatch. Job runs on ubuntu-latest, checks out the repo, sets up Python, installs requests, runs the moc monitor script, then commits any changes back to main.
+name: MOC imbalance capture
+# Fresh Dec 21, 2026: approval-free daily MOC print capture. Actions
+# commits need no tap. Cron fires early (~3:39 PM ET) so GitHub start
+# delay is absorbed by the watch process waiting until 3:49:30, then
+# polling FinancialJuice public posts every 5s until 3:56 PM ET.
+# Two UTC crons cover EST/EDT; the ET gate lets only the right one run.
+on:
+  schedule:
+    - cron: "39 19 * * 1-5"   # 3:39 PM EDT
+    - cron: "39 20 * * 1-5"   # 3:39 PM EST
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: moc-capture
+  cancel-in-progress: false
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gate to MOC window (Mon-Fri 3:35-3:55 PM ET start)
+        id: gate
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          now = datetime.now(ZoneInfo("America/New_York"))
+          mins = now.hour * 60 + now.minute
+          print("run=" + ("yes" if now.weekday() < 5 and 935 <= mins <= 955 else "no"))
+          PY
+      - name: Watch for 3:50 PM ET print (5s poll, inject into data.json)
+        if: steps.gate.outputs.run == 'yes'
+        run: python3 moc/moc_monitor.py --watch --inject data.json
+      - name: Commit moc state + data if changed
+        if: steps.gate.outputs.run == 'yes'
+        run: |
+          git config user.name "market-vision-bot"
+          git config user.email "actions@github.com"
+          git add moc/moc_state.json moc/moc_log.json data.json
+          if git diff --cached --quiet; then echo "unchanged"; exit 0; fi
+          git commit -m "MOC imbalance print (Actions)"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            sleep 5
+          done
+          exit 1
