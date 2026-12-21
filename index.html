@@ -4796,7 +4796,7 @@ const notes={'OPENING RANGE FORMING':'2.0: early window — most action/opportun
 'POWER HOUR':'2.0: power hour — action/volume picks up, be selective (journal: 40% hits so far, 10/25).',
 'CLOSE':'2.0: close — protect the day, no forcing late.'};
 const n=notes[phase];return n?`<div class="small" style="margin:4px 0;color:#22d3ee">${esc(n)}</div>`:''}
-function clockCard(p){const c=p.sessionClock;if(!c)return'';
+function clockCard(p){if(mocCompute(p).morph)return mocMorphHtml(p);const c=p.sessionClock;if(!c)return'';
 const tone=/FIRST HOUR|POWER/.test(c.phase)?'#4ade80':/LUNCH/.test(c.phase)?'#fbbf24':/TURNAROUND/.test(c.phase)?'#22d3ee':'#e6edf3';
 return `<div class="card" style="border:2px solid ${tone};padding:12px 16px">
 <div class="row spread"><span class="disp" style="font-size:20px;font-weight:700;color:${tone}">🕐 ${esc(c.phase)} <span class="mono mut" style="font-size:13px">${esc(c.window)} ET</span></span>
@@ -4820,6 +4820,92 @@ ${c.todayEvents?.length?c.todayEvents.map(row).join(''):'<div class="small mut" 
 <details><summary>Full catalyst rundown (${(c.events||[]).length} scheduled)</summary>
 ${(c.events||[]).map(row).join('')}
 <p class="mut small">${esc(c.note||'')} Source: ${esc(c.source||'')}</p></details></div>`}
+
+/* ===== MOC Imbalance (Fresh Dec 21) =====
+   Permanent card under Catalyst/ES-NQ + session-clock box morphs into an
+   expanded MOC indicator 3:45-4:00 PM ET only (reverts at 4:00; outside
+   window no size/design change). Verdict/countdowns recomputed in-page;
+   during 3:45-4:00 the page polls moc data every 5s (raw repo state first
+   to skip Pages deploy lag, data.json fallback) and flips immediately on
+   a new print — no approvals/taps in daily operation. Capture is the
+   GitHub Actions moc.yml workflow running moc_monitor.py watch (5s poll
+   3:49:30-3:56) and committing moc_state/data. Fresh guide rules,
+   uncalibrated, analysis only. */
+function mocNow(){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+const g=t=>parts.find(x=>x.type===t)?.value;
+return{todayET:`${g('year')}-${g('month')}-${g('day')}`,secs:(+g('hour'))*3600+(+g('minute'))*60+(+g('second')),weekday:!['Sat','Sun'].includes(g('weekday'))}}
+const MOC_PRINT=15*3600+50*60,MOC_FLAT=15*3600+55*60,MOC_END=15*3600+56*60,MOC_MORPH_START=15*3600+45*60,MOC_MORPH_END=16*3600;
+function mocCompute(p){const m=p.moc||{},now=mocNow();
+const has=[m.spx,m.ndx,m.dow,m.mag7].every(v=>typeof v==='number'&&isFinite(v));
+const isToday=has&&m.date===now.todayET;
+const comb=has?m.spx+m.ndx:null;
+const aligned=has&&m.spx!==0&&m.ndx!==0&&(m.spx>0)===(m.ndx>0);
+const solo=has&&Math.abs(m.spx)>=1500,combinedGate=has&&Math.abs(comb)>=2500;
+let verdict=null,reason='';
+if(has){if(!aligned){verdict='SKIP';reason='SPX/NDX divergence — rotational pin, no trade';}
+else if(solo||combinedGate){verdict=m.spx>0?'EXECUTE CALL':'EXECUTE PUT';reason=(solo&&combinedGate?'both thresholds cleared':solo?'solo threshold cleared':'combined threshold cleared')+' · aligned '+(m.spx>0?'buy':'sell');}
+else{verdict='SKIP';reason=`sub-threshold — solo short $${fmt(1500-Math.abs(m.spx),0)}M, combined short $${fmt(2500-Math.abs(comb),0)}M`;}}
+return{m,now,has,isToday,comb,aligned,solo,combinedGate,verdict,reason,
+live:now.weekday&&now.secs>=MOC_PRINT&&now.secs<MOC_END&&isToday,
+awaiting:now.weekday&&now.secs>=MOC_PRINT&&now.secs<MOC_END&&!isToday,
+armed:now.weekday&&now.secs<MOC_PRINT,
+morph:now.weekday&&now.secs>=MOC_MORPH_START&&now.secs<MOC_MORPH_END}}
+const mocDur=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),mm=Math.floor(s%3600/60),ss=s%60;return h?`${h}h ${mm}m`:mm?`${mm}m ${String(ss).padStart(2,'0')}s`:`${ss}s`};
+const mocMoney=v=>v==null?'—':`${v>0?'+':v<0?'−':''}$${fmt(Math.abs(v),0)}M${Math.abs(v)>=1000?` (${v>0?'+':'−'}$${fmt(Math.abs(v)/1000,2)}B)`:''}`;
+function mocTiles(c){const m=c.m;
+const tile=(lbl,v,gate)=>`<div class="inset" style="text-align:center;padding:10px 6px"><div class="lbl">${lbl}</div><div class="mono" style="font-size:19px;font-weight:700;color:${v==null?'var(--dim)':v>0?'#4ade80':v<0?'#f87171':'var(--tx)'}">${mocMoney(v)}</div>${gate?`<div class="mut small">${gate}</div>`:''}</div>`;
+const chip=(txt,ok)=>`<span class="chip mono" style="border:1px solid ${ok?'#4ade80':'#f87171'};color:${ok?'#4ade80':'#f87171'}">${ok?'✓':'✗'} ${txt}</span>`;
+return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0">
+${tile('S&amp;P 500',m.spx,'solo gate |SPX| ≥ $1.5B')}${tile('Nasdaq 100',m.ndx,'alignment vs SPX')}${tile('Dow 30',m.dow,'context')}${tile('Mag 7',m.mag7,'context')}${tile('SPX + NDX',c.comb,'combined gate ≥ $2.5B')}</div>
+<div class="row" style="gap:6px">${chip('alignment '+(c.aligned?(m.spx>0?'both buy':'both sell'):'DIVERGENT'),c.aligned)}${chip(`solo |SPX| $${fmt(Math.abs(m.spx),0)}M / $1,500M`,c.solo)}${chip(`combined |SPX+NDX| $${fmt(Math.abs(c.comb),0)}M / $2,500M`,c.combinedGate)}</div>`}
+function mocTone(c){return c.live?(c.verdict==='EXECUTE CALL'?'#4ade80':c.verdict==='EXECUTE PUT'?'#f87171':'#9ca3af'):c.awaiting?'#fbbf24':'var(--accent)'}
+function mocSub(c){const secs=c.now.secs;
+return c.live?(secs<MOC_FLAT?`⏱ flat by 3:55 PM ET — ${mocDur(MOC_FLAT-secs)} left (hard flat 3:55–3:56)`:`⏱ FLAT NOW — hard-flat window closes 3:56 PM ET (${mocDur(MOC_END-secs)})`)
+:c.awaiting?'Print window open — capturing every 5s (3:49:30–3:56 PM ET).'
+:c.armed?`⏱ print in ${mocDur(MOC_PRINT-secs)}`:'Next print next session 3:50 PM ET'}
+function mocMorphHtml(p){const c=mocCompute(p),tone=mocTone(c),m=c.m;
+const dateLbl=m.date?new Date(m.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}):'—';
+const bg=c.live&&c.verdict==='EXECUTE CALL'?'#052e16':c.live&&c.verdict==='EXECUTE PUT'?'#2e0a0a':'#131a26';
+const head=c.live?c.verdict:c.awaiting?'AWAITING 3:50 PRINT':c.now.secs<MOC_PRINT?'⚖️ MOC ARMED':'MOC — '+dateLbl.toUpperCase();
+return `<div class="card moc-morph" id="moc-morph" style="background:${bg};border:2px solid ${tone};padding:14px 16px;min-height:210px;transition:min-height .6s ease,border-color .6s ease,background .6s ease">
+<div class="row spread"><span class="disp" style="font-size:16px;font-weight:700">⚖️ MOC Imbalance <span class="mut small" style="font-weight:500">session clock morphs 3:45–4:00 PM ET · Fresh guide, uncalibrated</span></span>
+<span class="mono mut small">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET · polling 5s</span></div>
+<div class="disp" style="font-size:42px;font-weight:900;color:${tone};line-height:1.1;margin-top:4px">${esc(head)}</div>
+<div class="mono" style="font-size:18px;font-weight:700">${esc(mocSub(c))}${c.live||c.awaiting?'':' · print 3:50 PM ET'}</div>
+${c.has&&c.isToday?`<div class="small" style="margin:2px 0"><span class="mut">${esc(c.reason)} · source ${esc(m.source||'FinancialJuice public print')}</span></div>${mocTiles(c)}`
+:c.has?`<div class="small mut" style="margin:6px 0">Last print ${esc(dateLbl)}: <b style="color:${c.verdict==='EXECUTE CALL'?'#4ade80':c.verdict==='EXECUTE PUT'?'#f87171':'#9ca3af'}">${esc(c.verdict)}</b> — ${esc(c.reason)} · SPX ${mocMoney(m.spx)} · NDX ${mocMoney(m.ndx)} · Dow ${mocMoney(m.dow)} · Mag 7 ${mocMoney(m.mag7)}</div>`
+:`<div class="small mut" style="margin:6px 0">No print captured yet — never faked.</div>`}
+<p class="mut small" style="margin:8px 0 0">Alignment mandatory · |SPX| ≥ $1.5B solo OR |SPX+NDX| ≥ $2.5B combined · hard flat 3:55–3:56 PM ET · analysis only. Detail + log in MOC card below ES/NQ.</p></div>`}
+function mocCard(p){const c=mocCompute(p),tone=mocTone(c),m=c.m;
+const dateLbl=m.date?new Date(m.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}):'—';
+const bg=c.live&&c.verdict==='EXECUTE CALL'?'#052e16':c.live&&c.verdict==='EXECUTE PUT'?'#2e0a0a':'transparent';
+const head=c.live?c.verdict:c.awaiting?'AWAITING 3:50 PRINT':c.armed?'ARMED — MOC PRINT 3:50 PM ET':'MOC — LAST PRINT '+dateLbl.toUpperCase();
+const sub=c.live||c.awaiting?mocSub(c):c.armed?mocSub(c)+(/POWER/.test(p.sessionClock?.phase||'')?' · power hour — closing imbalances building':'')+` · last print ${dateLbl} below`:`Next print next session 3:50 PM ET · last print ${dateLbl} below`;
+return `<div class="card" id="moc-card" style="background:${bg};border:2px solid ${tone};padding:14px 16px">
+<div class="row spread"><span class="disp" style="font-size:16px;font-weight:700">⚖️ MOC Imbalance <span class="mut small" style="font-weight:500">market-on-close · 3:50 PM ET print · Fresh guide, uncalibrated</span></span>
+<span class="chip mono" style="border:1px solid ${tone};color:${tone}">${c.live?'LIVE WINDOW':c.awaiting?'CAPTURING':c.armed?'ARMED':'LAST PRINT '+esc(dateLbl)}</span></div>
+<div class="row" style="align-items:baseline;margin-top:4px"><span class="disp" style="font-size:34px;font-weight:700;color:${tone};line-height:1.1">${esc(head)}</span>
+<span class="mono" style="font-weight:700">${esc(sub)}</span></div>
+${c.has?`<div class="small" style="margin:2px 0">${c.live||c.awaiting?'':'Last print verdict: '}<b style="color:${c.verdict==='EXECUTE CALL'?'#4ade80':c.verdict==='EXECUTE PUT'?'#f87171':'#9ca3af'}">${esc(c.verdict)}</b> <span class="mut">— ${esc(c.reason)} · print ${esc(dateLbl)}${m.capturedEt?' · captured '+esc(String(m.capturedEt).slice(11,16))+' ET':''} · source ${esc(m.source||'FinancialJuice public print')}</span></div>
+${mocTiles(c)}`
+:`<p class="mut small" style="margin:6px 0">No print captured yet — never faked. Capture polls FinancialJuice public posts every 5s from 3:49:30 PM ET (GitHub Actions, no tap).</p>`}
+<p class="mut small" style="margin:8px 0 0">Rules: SPX/NDX signs must align (divergence = SKIP) · |SPX| ≥ $1.5B solo OR |SPX+NDX| ≥ $2.5B combined · hard flat 3:55–3:56 PM ET. Signal per Fresh's MOC guide — uncalibrated prior, analysis only, never places trades.</p></div>`}
+/* 5s poll inside 3:45-4:00 ET window only: refresh morph + card nodes in
+   place (no full-page re-render / layout thrash), flip verdict the moment
+   a new print lands. Raw repo state bypasses Pages deploy lag. */
+async function mocPoll(){const now=mocNow();
+if(!now.weekday||now.secs<MOC_MORPH_START||now.secs>=MOC_MORPH_END||!D)return;
+try{const r=await fetch('https://raw.githubusercontent.com/fresh90211/Market-Vision-Dashboard-2.0/main/moc/moc_state.json?v='+Date.now(),{cache:'no-store'});
+if(r.ok){const s=await r.json();
+if(s&&typeof s.spx==='number'&&(s.date!==(D.payload.moc||{}).date||s.captured_et!==(D.payload.moc||{}).capturedEt)){
+D.payload.moc={date:s.date,capturedEt:s.captured_et,source:s.source,spx:s.spx,ndx:s.ndx,dow:s.dow,mag7:s.mag7};
+if(SEED)SEED.payload.moc=D.payload.moc;}}}catch(e){}
+const morph=document.getElementById('moc-morph');
+if(morph&&mode!=='btc')morph.outerHTML=mocMorphHtml(D.payload);
+const card=document.getElementById('moc-card');
+if(card)card.outerHTML=mocCard(D.payload);
+if(!morph&&mode!=='btc')render();}
+setInterval(mocPoll,5000);
 
 const usdPts=s=>String(s??'').replace(/([\d][\d.,]*)\s?pts\b/g,'$$$1').replace(/([\d][\d.,]*)pt\b/g,'$$$1');
 function btcBanner(i,p){const[bg,fg,ring]=stateStyle(i.signal),sz=i.sizing||{},ctx=i.ctx||{};
@@ -5037,6 +5123,7 @@ ${goalCard(d)}
 ${magDetail(p.mag7.names.find(n=>n.symbol===selMag)||p.mag7.names[0],p)}
 ${tapeCard(p)}`:`
 <div class="grid2" ${staleLive?'style="opacity:.55;filter:grayscale(.6)"':''}>${p.instruments.map(banner).join('')}</div>
+${mocCard(p)}
 ${dayBriefCard(p)}
 ${envCard(p)}
 ${goalCard(d)}

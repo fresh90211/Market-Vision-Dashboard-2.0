@@ -218,6 +218,10 @@ def refresh_tape(data):
         print("greeks build failed (keeping prior block, age-labeled):", e)
     build_day_brief(data)
     build_catalysts(data)
+    try:
+        build_moc(data)
+    except Exception as e:  # fail-open: keep prior moc block, never kill build
+        print("moc build failed (keeping prior block):", e)
     build_btc_seed(data)
     p["asOf"] = int(time.time() * 1000)
     data["build"] = data.get("build", 0) + 1
@@ -1142,6 +1146,67 @@ def build_catalysts(data):
                  "MAG-7 earnings are not in this feed and are never invented.")}
     return p["catalysts"]
 
+
+
+def build_moc(data):
+    """MOC imbalance box (Fresh Dec 21): 3:50 PM ET FinancialJuice print
+    (SPX/NDX/Dow30/Mag7 $M) parsed by moc/moc_monitor.py into
+    moc/moc_state.json. Live capture depends on that monitor running
+    3:49-3:56 PM ET (scheduled separately; this builder only reads the
+    state file). Fail-open: state file absent (e.g. GitHub Actions, where
+    moc/ is not in the repo) keeps the prior payload.moc block so the
+    5-min Actions refresh never erases the last print. Verdict math is
+    recomputed in-page from the four numbers; stored verdict is a label.
+    Rules (Fresh's guide, uncalibrated): SPX/NDX sign alignment mandatory;
+    |SPX| >= $1.5B solo OR |SPX+NDX| >= $2.5B combined; EXECUTE CALL/PUT
+    else SKIP; hard flat 3:55-3:56 PM ET. Analysis only."""
+    p = data["payload"]
+    prev = p.get("moc") or {}
+    state = None
+    for cand in (os.path.join(BASE, "moc", "moc_state.json"),
+                 os.path.join(BASE, "..", "moc", "moc_state.json")):
+        try:
+            with open(cand) as f:
+                state = json.load(f)
+            break
+        except Exception:
+            state = None
+    if state and all(isinstance(state.get(k), (int, float))
+                     for k in ("spx", "ndx", "dow", "mag7")):
+        if not prev.get("date") or str(state.get("date", "")) >= str(prev["date"]):
+            spx, ndx = float(state["spx"]), float(state["ndx"])
+            comb = spx + ndx
+            aligned = spx != 0 and ndx != 0 and (spx > 0) == (ndx > 0)
+            solo, combined = abs(spx) >= 1500, abs(comb) >= 2500
+            if not aligned:
+                verdict, reason = "SKIP", "SPX/NDX divergence"
+            elif solo or combined:
+                verdict = "EXECUTE CALL" if spx > 0 else "EXECUTE PUT"
+                reason = ("both thresholds" if solo and combined else
+                          "solo threshold" if solo else "combined threshold")
+            else:
+                verdict = "SKIP"
+                reason = ("sub-threshold (solo short $%sM, combined short $%sM)"
+                          % (f"{1500 - abs(spx):,.0f}", f"{2500 - abs(comb):,.0f}"))
+            p["moc"] = {
+                "date": state.get("date"), "capturedEt": state.get("captured_et"),
+                "source": state.get("source") or "financialjuice-public",
+                "spx": spx, "ndx": ndx,
+                "dow": float(state["dow"]), "mag7": float(state["mag7"]),
+                "combined": comb, "aligned": aligned, "solo": solo,
+                "combinedGate": combined, "verdict": verdict, "reason": reason,
+                "note": ("Fresh MOC guide rules, uncalibrated. Print 3:50 PM ET; "
+                         "hard flat 3:55-3:56 PM ET. Analysis only.")}
+            return p["moc"]
+    if not prev:  # no print captured yet — armed placeholder, never faked
+        p["moc"] = {"date": None, "spx": None, "ndx": None, "dow": None,
+                    "mag7": None, "combined": None, "aligned": None,
+                    "solo": None, "combinedGate": None, "verdict": None,
+                    "reason": "no print captured yet",
+                    "source": "financialjuice-public",
+                    "note": ("Fresh MOC guide rules, uncalibrated. Print 3:50 PM ET; "
+                             "hard flat 3:55-3:56 PM ET. Analysis only.")}
+    return p["moc"]
 
 
 def build_btc_seed(data):
