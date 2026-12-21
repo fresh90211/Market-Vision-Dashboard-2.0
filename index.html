@@ -296,6 +296,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     let retestCount = 0;
     let pendingHealthy = [];
     let pendingDir = 0;
+    let beyondDir = 0;
+    let beyondStreak = 0;
+    let beyondSince = null;
     let confirmCandles = [];
     let testNote = null;
     const milestonesHit = new Set;
@@ -390,6 +393,23 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       const atr = priorRanges.length >= 5 ? priorRanges.reduce((a, b) => a + b, 0) / priorRanges.length : null;
       if (phase === "armed" || phase === "testing" || phase === "failed") {
         const testDir = above ? 1 : below ? -1 : 0;
+        /* Broken-but-unconfirmed tracking (Fresh Dec 21): price can break
+           and hold beyond the line for many minutes while weak/green
+           consolidation candles keep resetting the healthy pair — the
+           card must read BROKEN, not merely TESTING. Close beyond the
+           line counts here; confirmation still needs the healthy pair. */
+        const closeDir = c.c > high ? 1 : c.c < low ? -1 : 0;
+        if (closeDir !== 0 && closeDir === beyondDir) {
+          beyondStreak++;
+        } else if (closeDir !== 0) {
+          beyondDir = closeDir;
+          beyondStreak = 1;
+          beyondSince = c.t;
+        } else {
+          beyondDir = 0;
+          beyondStreak = 0;
+          beyondSince = null;
+        }
         if (testDir !== 0) {
           if (pendingDir !== 0 && pendingDir !== testDir) {
             up = 0;
@@ -575,7 +595,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       });
     }
     const confirmCount = phase === "confirmed" || phase === "complete" || phase === "expired" && direction !== 0 ? 2 : Math.min(1, Math.max(up, down, 0));
-    const confirmDirection = direction !== 0 && phase !== "failed" ? direction : up !== 0 ? 1 : down !== 0 ? -1 : 0;
+    const confirmDirection = direction !== 0 && phase !== "failed" ? direction : up !== 0 ? 1 : down !== 0 ? -1 : pendingDir;
+    const brokenDirection = (phase === "testing" || phase === "armed" || phase === "failed") && beyondStreak >= 2 ? beyondDir : 0;
     return {
       phase,
       direction,
@@ -592,6 +613,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       retestCount,
       events,
       confirmCandles: phase === "testing" || phase === "armed" || phase === "failed" ? pendingHealthy : confirmCandles,
+      brokenDirection,
+      beyondStreak,
+      beyondSince,
       testNote
     };
   }
@@ -791,8 +815,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       const dir = scan.direction;
       const dirWord = dir > 0 ? "UP" : dir < 0 ? "DOWN" : "";
       const testWord = scan.confirmDirection > 0 ? "UP" : scan.confirmDirection < 0 ? "DOWN" : "";
-      const statusLabel = scan.phase === "forming" ? "ORB FORMING — range building" : scan.phase === "armed" ? "ORB IN PLAY — levels marked, awaiting confirmation" : scan.phase === "testing" ? `ORB TESTING ${testWord} — ${scan.confirmCount} of 2 healthy candles, NOT confirmed` : scan.phase === "confirmed" ? `ORB CONFIRMED ${dirWord} — ${dir > 0 ? "BULLISH" : "BEARISH"} · IN PLAY` : scan.phase === "complete" ? `ORB COMPLETE ${dirWord} — PLAYED OUT · DONE` : scan.phase === "failed" ? `ORB FAILED ${dirWord} — DONE${scan.confirmCount === 1 ? ` · testing ${testWord} 1/2 for reversal` : " · watching for opposite confirmation"}` : `ORB EXPIRED — ${scan.outcome ?? "session ended"}`;
-      const detail = scan.phase === "forming" ? `First 15 minutes still printing (${orbCandles.length}/15). Live high/low shown — levels become official at 9:45 AM ET.` : scan.phase === "armed" ? `Levels officially marked at 9:45 AM ET. The play stays armed until two healthy closed 1m candles put their full body beyond a line — whether that comes in 1 minute or hours. Wick pokes, mostly-wick/struggling candles, and single candles do not confirm.` : scan.phase === "testing" ? scan.confirmCount >= 1 ? `One healthy 1m candle is beyond ORB ${scan.confirmDirection > 0 ? `high ${fmtPx(orbHigh)}` : `low ${fmtPx(orbLow)}`} (body ${scan.confirmCandles[0]?.bodyPct ?? "—"}% of range). One more healthy candle confirms ${testWord} — a weak/mostly-wick second candle does NOT count and breaks the pair (count resets — the two healthy candles must be back-to-back); a candle back inside also resets to 0.` : `Price is testing beyond ORB ${scan.confirmDirection > 0 ? `high ${fmtPx(orbHigh)}` : `low ${fmtPx(orbLow)}`} but no healthy candle yet — the beyond-line candle(s) were weak/struggling. Needs two healthy candles to confirm ${testWord}.` : scan.phase === "confirmed" ? `Confirmed ${scan.confirmedAt ? fmtEt(scan.confirmedAt) : ""} at ${scan.confirmationPrice !== null ? fmtPx(scan.confirmationPrice) : "—"}. In play until the 1× extension ${fmtPx(dir > 0 ? orbHigh + orbRange : orbLow - orbRange)} (complete) or failure back inside / through the mid ${fmtPx(orbMid)}. Not time-based.` : scan.phase === "complete" ? `${scan.outcome ?? "1× extension reached"}${scan.completedAt ? ` at ${fmtEt(scan.completedAt)}` : ""}. Extension beyond 1× is still tracked below, but the ORB play itself is finished — don't chase it as an ORB trade.` : scan.phase === "failed" ? `${scan.outcome ?? "breakout failed"}${scan.completedAt ? ` at ${fmtEt(scan.completedAt)}` : ""}. That direction is done. A fresh confirmation needs two full-body candles beyond a line again (opposite side = reversal play).` : `${scan.outcome ?? "session ended"}. ${orbIsCurrent ? "" : "Prior session outcome — "}Next opening range forms ${fmtEtDay(nextOrbAt)} 9:30 AM ET.`;
+      const statusLabel = scan.phase === "forming" ? "ORB FORMING — range building" : scan.phase === "armed" ? "ORB IN PLAY — levels marked, awaiting confirmation" : scan.phase === "testing" ? scan.brokenDirection ? `ORB BROKEN ${testWord} — price beyond OR ${scan.brokenDirection > 0 ? "high" : "low"} ${scan.beyondStreak} closes, healthy-pair confirmation pending (${scan.confirmCount}/2)` : `ORB TESTING ${testWord} — ${scan.confirmCount} of 2 healthy candles, NOT confirmed` : scan.phase === "confirmed" ? `ORB CONFIRMED ${dirWord} — ${dir > 0 ? "BULLISH" : "BEARISH"} · IN PLAY` : scan.phase === "complete" ? `ORB COMPLETE ${dirWord} — PLAYED OUT · DONE` : scan.phase === "failed" ? `ORB FAILED ${dirWord} — DONE${scan.confirmCount === 1 ? ` · testing ${testWord} 1/2 for reversal` : " · watching for opposite confirmation"}` : `ORB EXPIRED — ${scan.outcome ?? "session ended"}`;
+      const detail = scan.phase === "forming" ? `First 15 minutes still printing (${orbCandles.length}/15). Live high/low shown — levels become official at 9:45 AM ET.` : scan.phase === "armed" ? `Levels officially marked at 9:45 AM ET. The play stays armed until two healthy closed 1m candles put their full body beyond a line — whether that comes in 1 minute or hours. Wick pokes, mostly-wick/struggling candles, and single candles do not confirm.` : scan.phase === "testing" ? scan.brokenDirection ? `Price broke ${testWord.toLowerCase()} and has closed beyond ORB ${scan.brokenDirection > 0 ? `high ${fmtPx(orbHigh)}` : `low ${fmtPx(orbLow)}`} for ${scan.beyondStreak} straight 1m closes — the break is real, but confirmation still needs two consecutive healthy full-body candles beyond the line (currently ${scan.confirmCount}/2; weak/green consolidation candles reset the pair without un-breaking price). Treat as broken-but-unconfirmed, not a confirmed ORB play.` : scan.confirmCount >= 1 ? `One healthy 1m candle is beyond ORB ${scan.confirmDirection > 0 ? `high ${fmtPx(orbHigh)}` : `low ${fmtPx(orbLow)}`} (body ${scan.confirmCandles[0]?.bodyPct ?? "—"}% of range). One more healthy candle confirms ${testWord} — a weak/mostly-wick second candle does NOT count and breaks the pair (count resets — the two healthy candles must be back-to-back); a candle back inside also resets to 0.` : `Price is testing beyond ORB ${scan.confirmDirection > 0 ? `high ${fmtPx(orbHigh)}` : `low ${fmtPx(orbLow)}`} but no healthy candle yet — the beyond-line candle(s) were weak/struggling. Needs two healthy candles to confirm ${testWord}.` : scan.phase === "confirmed" ? `Confirmed ${scan.confirmedAt ? fmtEt(scan.confirmedAt) : ""} at ${scan.confirmationPrice !== null ? fmtPx(scan.confirmationPrice) : "—"}. In play until the 1× extension ${fmtPx(dir > 0 ? orbHigh + orbRange : orbLow - orbRange)} (complete) or failure back inside / through the mid ${fmtPx(orbMid)}. Not time-based.` : scan.phase === "complete" ? `${scan.outcome ?? "1× extension reached"}${scan.completedAt ? ` at ${fmtEt(scan.completedAt)}` : ""}. Extension beyond 1× is still tracked below, but the ORB play itself is finished — don't chase it as an ORB trade.` : scan.phase === "failed" ? `${scan.outcome ?? "breakout failed"}${scan.completedAt ? ` at ${fmtEt(scan.completedAt)}` : ""}. That direction is done. A fresh confirmation needs two full-body candles beyond a line again (opposite side = reversal play).` : `${scan.outcome ?? "session ended"}. ${orbIsCurrent ? "" : "Prior session outcome — "}Next opening range forms ${fmtEtDay(nextOrbAt)} 9:30 AM ET.`;
       const currentExt = dir !== 0 && price !== null ? r2(dir > 0 ? price - orbHigh : orbLow - price) : null;
       const extMultiple = scan.maxExtensionPts !== null && orbRange > 0 ? r2(scan.maxExtensionPts / orbRange) : null;
       const targetMultipleReached = extMultiple === null ? 0 : extMultiple >= 2 ? 2 : extMultiple >= 1.5 ? 1.5 : extMultiple >= 1 ? 1 : extMultiple >= 0.5 ? 0.5 : 0;
@@ -857,6 +881,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           confirmedAt: scan5.confirmedAt
         },
         confirmCandles: scan.confirmCandles,
+        brokenDirection: scan.brokenDirection,
+        beyondStreak: scan.beyondStreak,
+        beyondSince: scan.beyondSince,
         testNote: scan.testNote,
         confirmQuality: scan.confirmCandles.length >= 2 ? (() => {
           const [a, b] = scan.confirmCandles;
