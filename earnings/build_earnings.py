@@ -17,15 +17,21 @@ Tiering (computed, UNCALIBRATED priors — Fresh's playbook labels, mechanized):
   DUD    below that, or no quote (illiquid / wide-spread trap risk)
 Implied move is displayed, not a tier input, until graded forward.
 
-Sympathy: sector-peer map seeded from Fresh's July-27/Aug-24 playbook,
-extensible below. Unknown names get sympathy=null (page: n/a), never invented.
+Sympathy: hand-mapped peers seeded from Fresh's July-27/Aug-24 playbook
+(sympathySource="mapped"); names not in that map fall back to liquid
+sector peers from their Finnhub industry (sympathySource="sector peers"),
+or index peers when the industry is unrecognized. Sector comes from
+Finnhub /stock/profile2 (bounded lookups, cached in profile_cache.json
+next to this file, fail-open). Peers are generic liquid proxies, labeled
+as such on the page — never presented as hand-picked chains.
 
 Usage: build_earnings.py [--date YYYY-MM-DD] [--out PATH]
 Default out: ../publish/earnings.json relative to this file when run from
 the workspace copy; in the repo (publish/earnings/) default is ../earnings.json.
 Analysis only — never place trades.
 """
-import argparse, json, os, re, subprocess, sys, urllib.parse, urllib.request
+import argparse, json, os, re, subprocess, sys, time, urllib.error
+import urllib.parse, urllib.request
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -33,6 +39,7 @@ ET = ZoneInfo("America/New_York")
 TIER1_DOLLAR_VOL = 100_000_000
 TIER2_DOLLAR_VOL = 10_000_000
 MAX_CHAIN_LOOKUPS = 48  # Tradier chain calls per run (T1/T2 first)
+MAX_PROFILE_LOOKUPS = 160  # Finnhub profile calls per run (uncached only)
 
 # Sympathy peers seeded from Fresh's source playbook (Dec 21, 2026).
 SYMPATHY = {
@@ -76,18 +83,106 @@ SYMPATHY = {
 }
 
 
+# Liquid sector-peer fallback, keyed by lowercase keyword matched against
+# the Finnhub industry string (substring, first match wins — specific
+# industries before generic ones). Peers are liquid proxies/ETFs so the
+# sympathy leg is always tradeable; labeled "sector peers" on the page.
+SECTOR_PEERS = [
+    (("semiconductor",), "NVDA, AMD, AVGO, SMH"),
+    (("software", "application software"), "MSFT, CRM, NOW, IGV"),
+    (("internet", "interactive media", "e-commerce", "ecommerce"),
+     "GOOGL, META, AMZN, XLC"),
+    (("biotech",), "XBI, AMGN, GILD, REGN"),
+    (("pharmaceutical", "drug"), "LLY, PFE, MRK, XLV"),
+    (("life science", "medical device", "health care equipment",
+      "healthcare equipment", "diagnostic"), "TMO, DHR, ISRG, XLV"),
+    (("health care provider", "healthcare provider", "managed health",
+      "health insurance"), "UNH, ELV, CI, XLV"),
+    (("health",), "XLV, UNH, LLY, TMO"),
+    (("bank",), "JPM, BAC, WFC, XLF"),
+    (("insurance",), "PGR, TRV, AIG, KIE"),
+    (("asset management", "capital market", "investment bank",
+      "brokerage", "wealth"), "BLK, GS, MS, SCHW"),
+    (("consumer finance", "credit", "payment"), "V, MA, AXP, XLF"),
+    (("financial", "finance", "mortgage"), "JPM, V, MA, XLF"),
+    (("closed-end", "closed end", "fund", "trust"), "SPY, QQQ, AGG"),
+    (("real estate", "reit", "property"), "XLRE, PLD, AMT, EQIX"),
+    (("homebuild", "residential construction", "building material",
+      "construction"), "DHI, LEN, HD, XHB"),
+    (("airline", "air freight"), "DAL, UAL, AAL, JETS"),
+    (("aerospace", "defense", "defence"), "RTX, LMT, NOC, ITA"),
+    (("solar", "renewable", "alternative energy"), "ENPH, FSLR, TAN"),
+    (("oil", "gas", "energy", "petroleum", "refining", "drilling"),
+     "XOM, CVX, COP, XLE"),
+    (("electrical equipment",), "ETN, EMR, GE, XLI"),
+    (("utilit", "water", "power"), "XLU, NEE, DUK, SO"),
+    (("distributor",), "GWW, FAST, XLI"),
+    (("gold", "silver", "metals", "mining", "steel", "aluminum",
+      "copper"), "NEM, FCX, NUE, XME"),
+    (("chemical", "fertilizer", "agricultur"), "LIN, SHW, APD, XLB"),
+    (("auto", "vehicle", "tire"), "TSLA, GM, F, AZO"),
+    (("restaurant", "hotel", "leisure", "casino", "gaming", "travel",
+      "lodging", "cruise"), "MCD, SBUX, MAR, XLY"),
+    (("apparel", "textile", "luxury", "footwear"), "NKE, LULU, GAP, XRT"),
+    (("food retail", "grocery", "supermarket"), "WMT, COST, KR, XLP"),
+    (("retail", "department store", "discount store"),
+     "WMT, COST, TGT, XRT"),
+    (("beverage",), "KO, PEP, MNST, XLP"),
+    (("tobacco",), "PM, MO, XLP"),
+    (("food",), "MDLZ, GIS, PEP, XLP"),
+    (("household", "personal product", "consumer staple",
+      "consumer product"),
+     "PG, CL, KMB, XLP"),
+    (("consumer service", "consumer discretionary", "consumer durable",
+      "consumer electronic"), "XLY, AMZN, HD, LOW"),
+    (("media", "entertainment", "broadcast", "publishing", "advertising"),
+     "DIS, NFLX, CMCSA, XLC"),
+    (("telecom", "communication"), "T, VZ, TMUS, XLC"),
+    (("transport", "logistic", "railroad", "trucking", "marine",
+      "shipping"), "FDX, UPS, UNP, IYT"),
+    (("machinery", "industrial", "electrical equipment", "conglomerate"),
+     "CAT, DE, HON, XLI"),
+    (("professional service", "commercial service", "staffing",
+      "education", "environmental", "waste"), "ADP, PAYX, CTAS, XLI"),
+    (("container", "packaging", "paper", "forest"), "AMCR, BALL, PKG, XLB"),
+    (("crypto", "blockchain", "bitcoin"), "COIN, MARA, MSTR"),
+    (("cannabis",), "MSOS, TLRY, CGC"),
+    (("technology", "information technology", "it service",
+      "electronic", "computer", "hardware"), "XLK, MSFT, NVDA, AAPL"),
+]
+
+
+def sympathy_for(sym, sector):
+    """(sympathy, source): hand-mapped first, then sector peers, then
+    index peers for a known-but-unmatched industry; (None, None) when
+    we know nothing. Self is always excluded."""
+    if sym in SYMPATHY:
+        peers = [p.strip() for p in SYMPATHY[sym].split(",")
+                 if p.strip() and p.strip() != sym]
+        return ", ".join(peers), "mapped"
+    if sector:
+        low = sector.lower()
+        for keys, peers in SECTOR_PEERS:
+            if any(k in low for k in keys):
+                lst = [p.strip() for p in peers.split(",")
+                       if p.strip() and p.strip() != sym]
+                return ", ".join(lst), "sector peers"
+        return "SPY, QQQ", "index peers"
+    return None, None
+
+
 def _get_json(url, headers=None, timeout=30):
     req = urllib.request.Request(url, headers=headers or {})
     with urllib.request.urlopen(req, timeout=timeout) as f:
         return json.load(f)
 
 
-def finnhub_calendar(frm, to):
+def finnhub_get(path):
     key = os.environ.get("FINNHUB_API_KEY")
-    url = ("https://finnhub.io/api/v1/calendar/earnings?from=%s&to=%s"
-           % (frm, to))
+    url = "https://finnhub.io/api/v1" + path
     if key:  # GitHub Actions repo secret
-        return _get_json(url + "&token=" + key)
+        sep = "&" if "?" in url else "?"
+        return _get_json(url + sep + "token=" + key)
     # Local: surrogate credential via connector helper pattern (no raw key).
     sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
     from dynamic_credentials import (add_surrogate_to_request,
@@ -105,6 +200,56 @@ def finnhub_calendar(frm, to):
                                  allowed_hosts=["finnhub.io"])
     with urllib.request.urlopen(req, timeout=30) as r:
         return read_json_response(r)
+
+
+def finnhub_calendar(frm, to):
+    return finnhub_get("/calendar/earnings?from=%s&to=%s" % (frm, to))
+
+
+PROFILE_CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "profile_cache.json")
+
+
+def fetch_sectors(symbols_by_priority):
+    """Finnhub industry per symbol: cache first, then bounded live
+    lookups (fail-open; a 429 stops further lookups this run). Cache
+    persists across weekly runs so coverage accumulates."""
+    cache = {}
+    try:
+        with open(PROFILE_CACHE) as f:
+            cache = json.load(f)
+    except Exception:
+        cache = {}
+    sectors = {s: (cache.get(s) or {}).get("industry")
+               for s in symbols_by_priority if s in cache}
+    lookups = 0
+    for sym in symbols_by_priority:
+        if sym in cache or lookups >= MAX_PROFILE_LOOKUPS:
+            continue
+        lookups += 1
+        try:
+            prof = finnhub_get("/stock/profile2?symbol=" + sym) or {}
+            industry = prof.get("finnhubIndustry") or None
+            cache[sym] = {"industry": industry,
+                          "name": prof.get("name"),
+                          "fetched": datetime.now(ET).date().isoformat()}
+            sectors[sym] = industry
+        except urllib.error.HTTPError as e:
+            print("profile failed", sym, e.code)
+            if e.code == 429:  # rate limited: stop, cache carries us
+                break
+        except Exception as e:
+            print("profile failed", sym, e)
+        time.sleep(0.05)
+    try:
+        with open(PROFILE_CACHE, "w") as f:
+            json.dump(cache, f, indent=1, sort_keys=True)
+    except Exception as e:
+        print("profile cache write failed", e)
+    print("profiles: %d/%d sector known (%d live lookups)"
+          % (sum(1 for v in sectors.values() if v),
+             len(symbols_by_priority), lookups))
+    return sectors
 
 
 def tradier(*args):
@@ -207,6 +352,13 @@ def build(ref=None):
                 quotes[item["symbol"]] = item
         except Exception as e:
             print("quote batch failed", batch[:3], e)
+    # Sector (Finnhub industry) for sympathy fallback; liquid names
+    # first so the bounded lookup budget covers the tradeable ones.
+    def _dollar_vol(sym):
+        q = quotes.get(sym) or {}
+        return (q.get("last") or q.get("close") or 0) \
+            * (q.get("average_volume") or 0)
+    sectors = fetch_sectors(sorted(syms, key=lambda s: -_dollar_vol(s)))
     stocks = []
     for r in rows:
         sym = r["symbol"].upper()
@@ -219,16 +371,20 @@ def build(ref=None):
         d = date.fromisoformat(r["date"])
         hour = (r.get("hour") or "").lower()
         session = "BMO" if hour == "bmo" else "AMC" if hour == "amc" else "TBD"
+        sector = sectors.get(sym)
+        sympathy, sympathy_source = sympathy_for(sym, sector)
+        if sector and sector.strip().upper() in ("N/A", "NA"):
+            sector = None  # Finnhub placeholder (mostly closed-end funds)
         stocks.append({
             "ticker": sym, "name": q.get("description") or sym,
             "price": round(float(price), 2) if price else None,
             "date": r["date"], "day": d.strftime("%a").upper(),
             "session": session, "tier": tier,
-            "sector": None, "move": None, "movePct": None, "ivPct": None,
+            "sector": sector, "move": None, "movePct": None, "ivPct": None,
             "atmSpread": None, "atmOI": None, "expiry": None,
             "epsEstimate": r.get("epsEstimate"),
             "avgDollarVol": int(dollar_vol) if dollar_vol else None,
-            "sympathy": SYMPATHY.get(sym),
+            "sympathy": sympathy, "sympathySource": sympathy_source,
             "reason": None, "setup": None,
         })
     # Implied move for the liquid names first (bounded chain calls).
@@ -269,7 +425,10 @@ def build(ref=None):
         "source": "Finnhub earnings calendar + Tradier quotes/options",
         "tiering": ("TIER1 avg $vol >= $100M/day; TIER2 >= $10M/day; "
                     "else DUD. Uncalibrated priors."),
-        "counts": counts, "stocks": stocks,
+        "counts": counts,
+        "sectorCoverage": sum(1 for s in stocks if s["sector"]),
+        "sympathyCoverage": sum(1 for s in stocks if s["sympathy"]),
+        "stocks": stocks,
     }
 
 

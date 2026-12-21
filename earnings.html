@@ -22,7 +22,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:7px;border-bottom:1px so
 <p><a href="./">← Market Vision Dashboard</a> · <a href="report-cards/">📋 Report Card</a></p>
 <h1>Market Vision <span style="color:var(--acc)">Earnings Playbook</span></h1>
 <p class="mut" id="weekLabel">Loading this week's earnings…</p>
-<p class="small mut">Analysis only — never place trades off this page. Tiers are uncalibrated liquidity priors (TIER1 avg $vol ≥ $100M/day · TIER2 ≥ $10M/day · else DUD). Implied move = ATM straddle ÷ spot (Tradier) when available, else n/a — never fabricated. Golden rule: never hold naked weekly options through earnings; trade the reaction.</p>
+<p class="small mut">Analysis only — never place trades off this page. Tiers are uncalibrated liquidity priors (TIER1 avg $vol ≥ $100M/day · TIER2 ≥ $10M/day · else DUD). Implied move = ATM straddle ÷ spot (Tradier) when available, else n/a — never fabricated. Sympathy: "mapped" = hand-picked chain from the source playbook; "sector peers" = liquid proxies from the reporter's Finnhub industry; "index peers" = SPY/QQQ fallback. Golden rule: never hold naked weekly options through earnings; trade the reaction.</p>
 <div class="row" id="tabs">
 <button data-view="playbook" class="on" onclick="switchView('playbook')">Playbook &amp; Tiers</button>
 <button data-view="tracker" onclick="switchView('tracker')">Tracker Simulator</button>
@@ -119,7 +119,7 @@ function applyFilters(){
     <div class="row spread small" style="margin:8px 0"><span class="mut">📅 ${esc(s.date)} · ${esc(s.day)} ${esc(s.session)}</span>
     <b style="color:var(--amb)">${s.move?'±'+esc(s.move)+' implied':'implied n/a'}</b></div>
     <p class="small">${esc(s.reason||'')}</p>
-    <div class="row spread small"><span class="mut">Sympathy: <span style="color:var(--acc)">${esc(s.sympathy||'n/a')}</span></span>
+    <div class="row spread small"><span class="mut">Sympathy: <span style="color:var(--acc)">${esc(s.sympathy||'n/a')}</span>${s.sympathySource?' <span class="mut" style="font-size:10px">('+esc(s.sympathySource)+(s.sector?' · '+esc(s.sector):'')+')</span>':''}</span>
     <button onclick="openModal('${esc(s.ticker)}')">Plan →</button></div></div>`).join('');
 }
 function openModal(ticker){const s=stocksData.find(x=>x.ticker===ticker);if(!s)return;
@@ -134,7 +134,7 @@ function openModal(ticker){const s=stocksData.find(x=>x.ticker===ticker);if(!s)r
    <div class="small mut">Avg $vol ${s.avgDollarVol?'$'+(s.avgDollarVol/1e6).toFixed(1)+'M':'n/a'}</div></div></div>
    <h4>Catalyst &amp; thesis</h4><p class="small">${esc(s.reason||'')}</p>
    <h4 style="color:var(--acc)">Scalp setup</h4><p class="small">${esc(s.setup||'')}</p>
-   <h4>Sympathy chain</h4><p class="small" style="color:var(--grn)">${esc(s.sympathy||'No mapped sympathisers')}</p>
+   <h4>Sympathy chain${s.sympathySource?' <span class="mut" style="font-size:10px;text-transform:none">('+esc(s.sympathySource)+(s.sector?' · '+esc(s.sector):'')+')</span>':''}</h4><p class="small" style="color:var(--grn)">${esc(s.sympathy||'No mapped sympathisers')}</p>
    <div class="row" style="justify-content:flex-end"><button onclick="closeModal()">Close</button>
    <button class="on" onclick="trackFromModal('${esc(s.ticker)}')">Track in Simulator</button></div>`;
   document.getElementById('modalOverlay').classList.remove('hidden');}
@@ -166,7 +166,7 @@ function renderSympathyTable(){
    stocksData.filter(s=>s.sympathy&&s.tier!=='DUD').map(s=>`<tr>
     <td><b>${esc(s.ticker)}</b> <span class="mut small">${esc(s.name)}</span></td>
     <td>${esc(s.date)} · ${esc(s.day)} ${esc(s.session)}</td>
-    <td class="pos">${esc(s.sympathy.split(',')[0])}</td>
+    <td class="pos">${esc(s.sympathy.split(',')[0])}${s.sympathySource?'<span class="mut small block" style="font-size:10px">'+esc(s.sympathySource)+'</span>':''}</td>
     <td style="color:var(--amb)">${esc(s.sympathy.split(',').slice(1).join(',')||'n/a')}</td>
     <td class="small">${esc(s.setup||'')}</td></tr>`).join('')
    ||'<tr><td colspan="5" class="mut">No mapped sympathy plays among Tier 1/2 names this week.</td></tr>';

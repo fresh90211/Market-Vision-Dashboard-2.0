@@ -1,0 +1,517 @@
+{
+ "ABIT": {
+  "fetched": "2026-12-21",
+  "industry": "Media",
+  "name": "Athena Bitcoin Global"
+ },
+ "ABLT": {
+  "fetched": "2026-12-21",
+  "industry": "Chemicals",
+  "name": "American Biltrite Inc"
+ },
+ "ADTX": {
+  "fetched": "2026-12-21",
+  "industry": "Biotechnology",
+  "name": "Aditxt Inc"
+ },
+ "AFB": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Alliancebernstein National Municipal Income Fund Inc"
+ },
+ "AHRO": {
+  "fetched": "2026-12-21",
+  "industry": "Textiles, Apparel & Luxury Goods",
+  "name": "Authentic Holdings Inc"
+ },
+ "AIDG": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "AIS Holdings Group, Inc."
+ },
+ "AIMUF": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Aimfinity Investment Corp I"
+ },
+ "ANEB": {
+  "fetched": "2026-12-21",
+  "industry": "Pharmaceuticals",
+  "name": "Anebulo Pharmaceuticals Inc"
+ },
+ "AOREF": {
+  "fetched": "2026-12-21",
+  "industry": "Insurance",
+  "name": "American Overseas Group Ltd"
+ },
+ "AQUC": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Aquaron Acquisition Corp"
+ },
+ "AREC": {
+  "fetched": "2026-12-21",
+  "industry": "Energy",
+  "name": "American Resources Corp"
+ },
+ "ARKR": {
+  "fetched": "2026-12-21",
+  "industry": "Hotels, Restaurants & Leisure",
+  "name": "Ark Restaurants Corp"
+ },
+ "AURI": {
+  "fetched": "2026-12-21",
+  "industry": "Textiles, Apparel & Luxury Goods",
+  "name": "Auri Inc"
+ },
+ "AVXL": {
+  "fetched": "2026-12-21",
+  "industry": "Biotechnology",
+  "name": "Anavex Life Sciences Corp"
+ },
+ "BACK": {
+  "fetched": "2026-12-21",
+  "industry": "Biotechnology",
+  "name": "IMAC Holdings Inc"
+ },
+ "BNBX": {
+  "fetched": "2026-12-21",
+  "industry": "Life Sciences Tools & Services",
+  "name": "BNB Plus Corp"
+ },
+ "BRTX": {
+  "fetched": "2026-12-21",
+  "industry": "Biotechnology",
+  "name": "BioRestorative Therapies Inc"
+ },
+ "BSHI": {
+  "fetched": "2026-12-21",
+  "industry": "Distributors",
+  "name": "Boss Holdings Inc"
+ },
+ "BTAI": {
+  "fetched": "2026-12-21",
+  "industry": "Biotechnology",
+  "name": "BioXcel Therapeutics Inc"
+ },
+ "BXLC": {
+  "fetched": "2026-12-21",
+  "industry": "Financial Services",
+  "name": "Bexil Corp"
+ },
+ "BZYR": {
+  "fetched": "2026-12-21",
+  "industry": "Biotechnology",
+  "name": "Burzynski Research Institute Inc"
+ },
+ "CBFC": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "CNB Financial Services Inc"
+ },
+ "CBIH": {
+  "fetched": "2026-12-21",
+  "industry": "Life Sciences Tools & Services",
+  "name": "Cannabis Bioscience International Holdings Inc"
+ },
+ "CCTG": {
+  "fetched": "2026-12-21",
+  "industry": "Electrical Equipment",
+  "name": "CCSC Technology International Holdings Ltd"
+ },
+ "CPZ": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Calamos Long/Short Equity & Dynamic Income Trust"
+ },
+ "CRZY": {
+  "fetched": "2026-12-21",
+  "industry": "Banking",
+  "name": "Crazy Woman Creek Bancorp Inc"
+ },
+ "CTOR": {
+  "fetched": "2026-12-21",
+  "industry": "Biotechnology",
+  "name": "Citius Oncology Inc"
+ },
+ "CTXR": {
+  "fetched": "2026-12-21",
+  "industry": "Pharmaceuticals",
+  "name": "Citius Pharmaceuticals Inc"
+ },
+ "CURR": {
+  "fetched": "2026-12-21",
+  "industry": "Financial Services",
+  "name": "CURRENC Group Inc"
+ },
+ "CYAN": {
+  "fetched": "2026-12-21",
+  "industry": "Consumer products",
+  "name": "Cyanotech Corp"
+ },
+ "CYBL": {
+  "fetched": "2026-12-21",
+  "industry": "Electrical Equipment",
+  "name": "Cyberlux Corp"
+ },
+ "CYCA": {
+  "fetched": "2026-12-21",
+  "industry": "Electrical Equipment",
+  "name": "Cytta Corp"
+ },
+ "DAVA": {
+  "fetched": "2026-12-21",
+  "industry": "Technology",
+  "name": "Endava PLC"
+ },
+ "DMNIF": {
+  "fetched": "2026-12-21",
+  "industry": "Automobiles",
+  "name": "Damon Inc"
+ },
+ "DPG": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Duff & Phelps Utility and Infrastructure Fund Inc"
+ },
+ "DREM": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Dream Homes & Development Corp"
+ },
+ "DRVN": {
+  "fetched": "2026-12-21",
+  "industry": "Diversified Consumer Services",
+  "name": "Driven Brands Holdings Inc."
+ },
+ "DTF": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "DTF Tax-Free Income 2028 Term Fund Inc"
+ },
+ "DTGI": {
+  "fetched": "2026-12-21",
+  "industry": "Telecommunication",
+  "name": "Digerati Technologies Inc"
+ },
+ "EBF": {
+  "fetched": "2026-12-21",
+  "industry": "Commercial Services & Supplies",
+  "name": "Ennis Inc"
+ },
+ "EESE": {
+  "fetched": "2026-12-21",
+  "industry": "Chemicals",
+  "name": "Energy and Environmental Services Inc"
+ },
+ "EFR": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Eaton Vance Senior Floating-Rate Trust"
+ },
+ "ENGN": {
+  "fetched": "2026-12-21",
+  "industry": "Biotechnology",
+  "name": "enGene Therapeutics Inc."
+ },
+ "EPAC": {
+  "fetched": "2026-12-21",
+  "industry": "Machinery",
+  "name": "Enerpac Tool Group Corp."
+ },
+ "FEED": {
+  "fetched": "2026-12-21",
+  "industry": "Health Care",
+  "name": "ENvue Medical, Inc."
+ },
+ "FGNV": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Forge Innovation Development Corp"
+ },
+ "GBCS": {
+  "fetched": "2026-12-21",
+  "industry": "Real Estate",
+  "name": "Selectis Health Inc"
+ },
+ "GRST": {
+  "fetched": "2026-12-21",
+  "industry": "Health Care",
+  "name": "Ethema Health Corp"
+ },
+ "GWH": {
+  "fetched": "2026-12-21",
+  "industry": "Electrical Equipment",
+  "name": "ESS Tech, Inc."
+ },
+ "GWOX": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Goodheart-Willcox Company Inc"
+ },
+ "HGTXU": {
+  "fetched": "2026-12-21",
+  "industry": "Energy",
+  "name": "Hugoton Royalty Trust"
+ },
+ "HLSQ": {
+  "fetched": "2026-12-21",
+  "industry": "Biotechnology",
+  "name": "Tessera Defense and Homeland Security Inc"
+ },
+ "HTD": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "John Hancock Tax Advantaged Dividend Income Fund"
+ },
+ "INTE": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Integral Acquisition Corp 1"
+ },
+ "JF": {
+  "fetched": "2026-12-21",
+  "industry": "Financial Services",
+  "name": "J and Friends Holdings Limited"
+ },
+ "JHI": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "John Hancock Investors Trust"
+ },
+ "JHS": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "John Hancock Income Securities Trust"
+ },
+ "JL": {
+  "fetched": "2026-12-21",
+  "industry": "Distributors",
+  "name": "J-Long Group Ltd"
+ },
+ "JOCM": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Jocom Holdings Corp"
+ },
+ "KAYS": {
+  "fetched": "2026-12-21",
+  "industry": "Pharmaceuticals",
+  "name": "Kaya Holdings Inc"
+ },
+ "KCRD": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Kindcard Inc"
+ },
+ "KITL": {
+  "fetched": "2026-12-21",
+  "industry": "Hotels, Restaurants & Leisure",
+  "name": "Kisses From Italy Inc"
+ },
+ "KTEL": {
+  "fetched": "2026-12-21",
+  "industry": "Telecommunication",
+  "name": "KonaTel Inc"
+ },
+ "LSMG": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "FinTrade Sherpa Inc"
+ },
+ "LVVV": {
+  "fetched": "2026-12-21",
+  "industry": "Consumer products",
+  "name": "Livewire Ergogenics Inc"
+ },
+ "LYRA": {
+  "fetched": "2026-12-21",
+  "industry": "Pharmaceuticals",
+  "name": "Lyra Therapeutics Inc"
+ },
+ "MALG": {
+  "fetched": "2026-12-21",
+  "industry": "Distributors",
+  "name": "Microalliance Group Inc"
+ },
+ "MJNA": {
+  "fetched": "2026-12-21",
+  "industry": "Health Care",
+  "name": "Medical Marijuana Inc"
+ },
+ "MLEC": {
+  "fetched": "2026-12-21",
+  "industry": "Food Products",
+  "name": "Moolec Science SA"
+ },
+ "MSS": {
+  "fetched": "2026-12-21",
+  "industry": "Retail",
+  "name": "Maison Solutions Inc"
+ },
+ "MWG": {
+  "fetched": "2026-12-21",
+  "industry": "Trading Companies & Distributors",
+  "name": "Multi Ways Holdings Ltd"
+ },
+ "OCLN": {
+  "fetched": "2026-12-21",
+  "industry": "Machinery",
+  "name": "OriginClear Inc"
+ },
+ "ORIB": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Orion Bliss Corp"
+ },
+ "PAVS": {
+  "fetched": "2026-12-21",
+  "industry": "Consumer products",
+  "name": "Paranovus Entertainment Technology Ltd."
+ },
+ "PCOK": {
+  "fetched": "2026-12-21",
+  "industry": "Real Estate",
+  "name": "Pacific Oak Strategic Opportunity REIT Inc"
+ },
+ "PDT": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "John Hancock Premium Dividend Fund"
+ },
+ "PHBI": {
+  "fetched": "2026-12-21",
+  "industry": "Pharmaceuticals",
+  "name": "Pharmagreen Biotech Inc"
+ },
+ "PPYA": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Papaya Growth Opportunity Corp I"
+ },
+ "QH": {
+  "fetched": "2026-12-21",
+  "industry": "Commercial Services & Supplies",
+  "name": "Quhuo Ltd"
+ },
+ "RBCN": {
+  "fetched": "2026-12-21",
+  "industry": "Semiconductors",
+  "name": "Rubicon Technology Inc"
+ },
+ "RBTK": {
+  "fetched": "2026-12-21",
+  "industry": "Metals & Mining",
+  "name": "Zhen Ding Resources Inc"
+ },
+ "RDCT": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "Redacted Industries Inc"
+ },
+ "RSCF": {
+  "fetched": "2026-12-21",
+  "industry": "Life Sciences Tools & Services",
+  "name": "Reflect Scientific Inc"
+ },
+ "RTEZ": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "REST EZ Inc"
+ },
+ "SBSAA": {
+  "fetched": "2026-12-21",
+  "industry": "Media",
+  "name": "Spanish Broadcasting System Inc"
+ },
+ "SCGX": {
+  "fetched": "2026-12-21",
+  "industry": "Financial Services",
+  "name": "Saxon Capital Group Inc"
+ },
+ "SCGY": {
+  "fetched": "2026-12-21",
+  "industry": "Hotels, Restaurants & Leisure",
+  "name": "Scientific Energy Inc"
+ },
+ "SELX": {
+  "fetched": "2026-12-21",
+  "industry": "Semiconductors",
+  "name": "Semilux International Ltd"
+ },
+ "SIDU": {
+  "fetched": "2026-12-21",
+  "industry": "Aerospace & Defense",
+  "name": "Sidus Space Inc"
+ },
+ "SNYR": {
+  "fetched": "2026-12-21",
+  "industry": "Consumer products",
+  "name": "Synergy CHC Corp"
+ },
+ "SODI": {
+  "fetched": "2026-12-21",
+  "industry": "Semiconductors",
+  "name": "Solitron Devices Inc"
+ },
+ "TCCO": {
+  "fetched": "2026-12-21",
+  "industry": "Communications",
+  "name": "Technical Communications Corp"
+ },
+ "TRCK": {
+  "fetched": "2026-12-21",
+  "industry": "Electrical Equipment",
+  "name": "Track Group Inc"
+ },
+ "UXIN": {
+  "fetched": "2026-12-21",
+  "industry": "Retail",
+  "name": "Uxin Ltd"
+ },
+ "VPLM": {
+  "fetched": "2026-12-21",
+  "industry": "Telecommunication",
+  "name": "Voip-Pal.Com Inc"
+ },
+ "WALD": {
+  "fetched": "2026-12-21",
+  "industry": "Consumer products",
+  "name": "Waldencast PLC"
+ },
+ "WDSP": {
+  "fetched": "2026-12-21",
+  "industry": "N/A",
+  "name": "World Scan Project Inc"
+ },
+ "WTER": {
+  "fetched": "2026-12-21",
+  "industry": "Beverages",
+  "name": "Alkaline Water Company Inc"
+ },
+ "XITO": {
+  "fetched": "2026-12-21",
+  "industry": "Textiles, Apparel & Luxury Goods",
+  "name": "Xenous Holdings Inc"
+ },
+ "YRD": {
+  "fetched": "2026-12-21",
+  "industry": "Financial Services",
+  "name": "Yiren Digital Ltd"
+ },
+ "ZENA": {
+  "fetched": "2026-12-21",
+  "industry": "Technology",
+  "name": "Zenatech, Inc."
+ },
+ "ZIVO": {
+  "fetched": "2026-12-21",
+  "industry": "Consumer products",
+  "name": "Zivo Bioscience Inc"
+ },
+ "ZVSA": {
+  "fetched": "2026-12-21",
+  "industry": "Biotechnology",
+  "name": "Zyversa Therapeutics Inc"
+ }
+}
