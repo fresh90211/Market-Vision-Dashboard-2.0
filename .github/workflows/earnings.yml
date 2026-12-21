@@ -1,0 +1,53 @@
+name: Earnings Playbook weekly refresh
+# Fresh Dec 21, 2026: weekly earnings calendar for the Earnings Playbook
+# tab. Runs Mon ~6 AM ET (dual UTC crons for EST/EDT, ET gate inside),
+# builds earnings.json from Finnhub + Tradier repo secrets, commits it.
+# No approval tap. NOTE: workflow files cannot be pushed by the GitHub
+# connector — Fresh adds this file manually via GitHub UI (like moc.yml).
+on:
+  schedule:
+    - cron: "0 10 * * 1"   # 6 AM EDT Mon
+    - cron: "0 11 * * 1"   # 6 AM EST Mon
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: earnings-refresh
+  cancel-in-progress: false
+jobs:
+  earnings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gate to Monday morning ET (dispatch always runs)
+        id: gate
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          now = datetime.now(ZoneInfo("America/New_York"))
+          ok = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" \
+              or (now.weekday() == 0 and 300 <= now.hour * 60 + now.minute <= 480)
+          print("run=" + ("yes" if ok else "no"))
+          PY
+      - name: Build earnings.json
+        if: steps.gate.outputs.run == 'yes'
+        env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          TRADIER_TOKEN: ${{ secrets.TRADIER_TOKEN }}
+        run: python3 earnings/build_earnings.py --out earnings.json
+      - name: Commit if changed
+        if: steps.gate.outputs.run == 'yes'
+        run: |
+          git config user.name "market-vision-bot"
+          git config user.email "actions@github.com"
+          git add earnings.json earnings/profile_cache.json
+          if git diff --cached --quiet; then echo "unchanged"; exit 0; fi
+          git commit -m "Earnings Playbook weekly refresh (Actions)"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            sleep 5
+          done
+          exit 1
