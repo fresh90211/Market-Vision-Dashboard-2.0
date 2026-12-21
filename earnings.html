@@ -1,0 +1,211 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market Vision — Earnings Playbook</title>
+<style>
+:root{--bg:#0b0f14;--card:#111827;--line:#22303d;--txt:#e8eef4;--mut:#94a3b8;--acc:#2dd4bf;--amb:#fbbf24;--grn:#4ade80;--red:#f87171}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--txt);font:15px/1.55 -apple-system,BlinkMacSystemFont,sans-serif;margin:0;padding:16px;max-width:1100px;margin:auto}
+a{color:var(--acc)}h1{font-size:24px;margin:4px 0}.mut{color:var(--mut)}.small{font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.spread{justify-content:space-between}
+button{background:#1e293b;color:var(--txt);border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer;font-weight:600}
+button.on{background:var(--acc);color:#04211c;border-color:var(--acc)}
+input,select{background:#0f172a;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.badge{font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;border:1px solid}
+.t1{color:var(--grn);border-color:#14532d;background:#052e16}.t2{color:var(--amb);border-color:#713f12;background:#2a1a03}.dud{color:var(--red);border-color:#7f1d1d;background:#2a0606}
+table{width:100%;border-collapse:collapse}td,th{padding:7px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}
+.kpi{font-size:28px;font-weight:800}.hidden{display:none}
+#modalOverlay{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
+#modalOverlay.hidden{display:none}#modalContent{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:560px;width:100%;max-height:90vh;overflow:auto}
+.pos{color:var(--grn);font-weight:700}.neg{color:var(--red);font-weight:700}
+</style></head><body>
+<p><a href="./">← Market Vision Dashboard</a> · <a href="report-cards/">📋 Report Card</a></p>
+<h1>Market Vision <span style="color:var(--acc)">Earnings Playbook</span></h1>
+<p class="mut" id="weekLabel">Loading this week's earnings…</p>
+<p class="small mut">Analysis only — never place trades off this page. Tiers are uncalibrated liquidity priors (TIER1 avg $vol ≥ $100M/day · TIER2 ≥ $10M/day · else DUD). Implied move = ATM straddle ÷ spot (Tradier) when available, else n/a — never fabricated. Golden rule: never hold naked weekly options through earnings; trade the reaction.</p>
+<div class="row" id="tabs">
+<button data-view="playbook" class="on" onclick="switchView('playbook')">Playbook &amp; Tiers</button>
+<button data-view="tracker" onclick="switchView('tracker')">Tracker Simulator</button>
+<button data-view="sympathy" onclick="switchView('sympathy')">Sympathy Matrix</button>
+<button data-view="rules" onclick="switchView('rules')">Scalping Rules</button>
+</div>
+
+<section id="view-playbook">
+<div class="grid" id="kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"></div>
+<div class="card"><div class="row">
+<input id="searchInput" placeholder="Search ticker / name / sympathy" oninput="applyFilters()" style="flex:1;min-width:180px">
+<span id="tierBtns"></span><span id="dayBtns"></span><span id="timeBtns"></span>
+</div></div>
+<div class="grid" id="cardsGrid"></div>
+<p class="mut hidden" id="emptyState">No names match those filters this week.</p>
+</section>
+
+<section id="view-tracker" class="hidden">
+<div class="card"><h3>IV-Crush Scenario Simulator</h3>
+<p class="small mut">Black-Scholes reprice after earnings: post IV ≈ 42% of pre IV (source playbook assumption, uncalibrated). BEAT/MISS = ±implied move, FLAT = 0%, SQUEEZE = ±15%.</p>
+<div class="row" id="scenBtns"></div>
+<div class="row" style="margin-top:10px">
+<select id="add-ticker" onchange="onTickerSelectChange()"></select>
+<select id="add-type"><option>CALL</option><option>PUT</option></select>
+<input id="manualPriceInput" type="number" step="0.01" style="width:110px" onchange="onManualPriceChange()" title="Spot">
+<select id="add-strike-select"></select>
+<input id="add-iv" type="number" value="80" style="width:80px" title="Pre-earnings IV %">
+<button class="on" onclick="addContractFromForm()">Track Contract</button>
+<span class="mut small" id="trackerCount"></span></div>
+<div style="overflow-x:auto"><table><thead><tr><th>Ticker</th><th>Contract</th><th>Spot</th><th>Pre $</th><th>IV pre→post</th><th>Est post $</th><th>P&amp;L %</th><th></th></tr></thead>
+<tbody id="trackerTableBody"></tbody></table></div></div>
+</section>
+
+<section id="view-sympathy" class="hidden">
+<div class="card"><h3>Sympathy Matrix</h3>
+<p class="small mut">Trade peers that didn't report — momentum spillover without IV crush. Only names with a seeded peer map appear; unmapped = n/a, never invented.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>Reporter</th><th>When</th><th>Primary sympathy</th><th>Secondary</th><th>Read</th></tr></thead>
+<tbody id="sympathyTableBody"></tbody></table></div></div>
+</section>
+
+<section id="view-rules" class="hidden">
+<div class="grid">
+<div class="card"><h3>1 · Opening Range Breakout</h3><p>Never buy options ahead of after-close earnings. Morning after: wait 5–15 min, let the knee-jerk sweep settle, mark the 5-minute high/low, scalp the clean breakout.</p></div>
+<div class="card"><h3>2 · IV Crush &amp; Contracts</h3><p>IV falls 40–60% overnight; ATM weeklies can lose 50–70% even when direction is right. Prefer ITM/ATM, delta &gt; 0.60 for scalps (playbook rule; simulator uses 0.35–0.50 / 7–14 DTE as the swing variant — uncalibrated, grade forward).</p></div>
+<div class="card"><h3>3 · Friday 0DTE Protocol</h3><p>Thursday AMC reporters open Friday on same-day expiry — gamma/theta maxed. Take 15–30% quick or cut instantly at technical breaks.</p></div>
+<div class="card"><h3>4 · Liquidity Gates</h3><p>Bid-ask ≤ $0.15–0.20 (except high-dollar names), open interest &gt; 1,000. Wide spreads = Dud, skip.</p></div>
+<div class="card"><h3>5 · Timing</h3><p>BMO: 9:30 opening-range breakout on first 5-min close beyond premarket range. AMC: next-morning continuation; don't buy the 4 PM close into IV crush.</p></div>
+<div class="card"><h3>6 · Risk</h3><p>Max 1–2% account per scalp. Hard stop −15–20% premium (tight scalp) to −30–40% (simulator variant) or underlying crossing VWAP/ORB support. Targets +15–30% 0DTE, +50–100% swing. Sympathy window: 2–5 min after open.</p></div>
+</div></section>
+
+<div id="modalOverlay" class="hidden" onclick="if(event.target===this)closeModal()"><div id="modalContent"></div></div>
+<p class="small mut" id="foot"></p>
+<script>
+let stocksData=[], trackedContracts=[], globalScenario='BEAT';
+let currentTier='ALL', currentDay='ALL', currentTiming='ALL';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function normCDF(x){return 0.5*(1+Math.tanh(x/Math.sqrt(2)*0.7978845608*(1+0.044715*x*x)))}
+function calculateBlackScholes(S,K,T,r,iv,type){
+  if(S<=0||K<=0||T<=0||iv<=0)return 0;
+  const d1=(Math.log(S/K)+(r+iv*iv/2)*T)/(iv*Math.sqrt(T)), d2=d1-iv*Math.sqrt(T);
+  return type==='CALL'?S*normCDF(d1)-K*Math.exp(-r*T)*normCDF(d2)
+                      :K*Math.exp(-r*T)*normCDF(-d2)-S*normCDF(-d1);
+}
+function btnRow(el,items,cur,fn){document.getElementById(el).innerHTML=
+  items.map(i=>`<button class="${cur===i[0]?'on':''}" onclick="${fn}('${i[0]}')">${i[1]}</button>`).join(' ')}
+function renderFilterBtns(){
+  btnRow('tierBtns',[['ALL','All tiers'],['TIER1','Tier 1'],['TIER2','Tier 2'],['DUD','Duds']],currentTier,'setTierFilter');
+  btnRow('dayBtns',[['ALL','All days'],['MON','Mon'],['TUE','Tue'],['WED','Wed'],['THU','Thu'],['FRI','Fri']],currentDay,'setDayFilter');
+  btnRow('timeBtns',[['ALL','BMO+AMC'],['BMO','BMO'],['AMC','AMC'],['TBD','TBD']],currentTiming,'setTimingFilter');
+  btnRow('scenBtns',[['BEAT','Beat +implied'],['FLAT','Flat 0%'],['MISS','Miss −implied'],['SQUEEZE','Squeeze ±15%']],globalScenario,'setGlobalScenario');
+}
+function setTierFilter(t){currentTier=t;renderFilterBtns();applyFilters()}
+function setDayFilter(d){currentDay=d;renderFilterBtns();applyFilters()}
+function setTimingFilter(t){currentTiming=t;renderFilterBtns();applyFilters()}
+function setGlobalScenario(s){globalScenario=s;renderFilterBtns();renderTrackerTable()}
+function switchView(v){['playbook','tracker','sympathy','rules'].forEach(x=>{
+  document.getElementById('view-'+x).classList.toggle('hidden',x!==v)});
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.view===v));
+  if(v==='tracker')renderTrackerTable(); if(v==='sympathy')renderSympathyTable();}
+function badge(t){return t==='TIER1'?'<span class="badge t1">TIER 1 • HIGH PRI</span>'
+  :t==='TIER2'?'<span class="badge t2">TIER 2 • SECONDARY</span>'
+  :'<span class="badge dud">DUD • LOW VOL</span>'}
+function applyFilters(){
+  const q=(document.getElementById('searchInput').value||'').toLowerCase().trim();
+  const f=stocksData.filter(s=>(currentTier==='ALL'||s.tier===currentTier)
+    &&(currentDay==='ALL'||s.day===currentDay)
+    &&(currentTiming==='ALL'||s.session===currentTiming)
+    &&(!q||s.ticker.toLowerCase().includes(q)||(s.name||'').toLowerCase().includes(q)
+      ||(s.sympathy||'').toLowerCase().includes(q)));
+  document.getElementById('emptyState').classList.toggle('hidden',f.length>0);
+  document.getElementById('cardsGrid').innerHTML=f.map(s=>`<div class="card" style="margin:0">
+    <div class="row spread"><div><b style="font-size:18px">${esc(s.ticker)}</b>
+    <span class="mut small">${esc(s.name)}</span></div>${badge(s.tier)}</div>
+    <div class="row spread small" style="margin:8px 0"><span class="mut">📅 ${esc(s.date)} · ${esc(s.day)} ${esc(s.session)}</span>
+    <b style="color:var(--amb)">${s.move?'±'+esc(s.move)+' implied':'implied n/a'}</b></div>
+    <p class="small">${esc(s.reason||'')}</p>
+    <div class="row spread small"><span class="mut">Sympathy: <span style="color:var(--acc)">${esc(s.sympathy||'n/a')}</span></span>
+    <button onclick="openModal('${esc(s.ticker)}')">Plan →</button></div></div>`).join('');
+}
+function openModal(ticker){const s=stocksData.find(x=>x.ticker===ticker);if(!s)return;
+  document.getElementById('modalContent').innerHTML=`
+   <div class="row spread"><div><b style="font-size:24px">${esc(s.ticker)}</b>
+   <span class="mut">${esc(s.name)}</span><div class="small mut">${s.price?'Reference $'+s.price.toFixed(2):'Price n/a'}${s.expiry?' · chain expiry '+esc(s.expiry):''}</div></div>
+   <span class="badge t2">${esc(s.date)} · ${esc(s.day)} ${esc(s.session)}</span></div>
+   <div class="grid" style="grid-template-columns:1fr 1fr;margin:12px 0">
+   <div class="card" style="margin:0"><span class="mut small">Expected move</span><br><b style="color:var(--amb);font-size:18px">${s.move?'±'+esc(s.move):'n/a'}</b>
+   <div class="small mut">IV ${s.ivPct??'n/a'}${s.ivPct?'%':''} · ATM spread ${s.atmSpread??'n/a'} · OI ${s.atmOI??'n/a'}</div></div>
+   <div class="card" style="margin:0"><span class="mut small">Priority tier</span><br>${badge(s.tier)}
+   <div class="small mut">Avg $vol ${s.avgDollarVol?'$'+(s.avgDollarVol/1e6).toFixed(1)+'M':'n/a'}</div></div></div>
+   <h4>Catalyst &amp; thesis</h4><p class="small">${esc(s.reason||'')}</p>
+   <h4 style="color:var(--acc)">Scalp setup</h4><p class="small">${esc(s.setup||'')}</p>
+   <h4>Sympathy chain</h4><p class="small" style="color:var(--grn)">${esc(s.sympathy||'No mapped sympathisers')}</p>
+   <div class="row" style="justify-content:flex-end"><button onclick="closeModal()">Close</button>
+   <button class="on" onclick="trackFromModal('${esc(s.ticker)}')">Track in Simulator</button></div>`;
+  document.getElementById('modalOverlay').classList.remove('hidden');}
+function closeModal(){document.getElementById('modalOverlay').classList.add('hidden')}
+function trackFromModal(t){closeModal();switchView('tracker');
+  document.getElementById('add-ticker').value=t;onTickerSelectChange();}
+function renderTrackerTable(){
+  document.getElementById('trackerCount').textContent=trackedContracts.length+' contracts';
+  document.getElementById('trackerTableBody').innerHTML=trackedContracts.map(c=>{
+    const s=stocksData.find(x=>x.ticker===c.ticker)||{price:100,movePct:10,day:'',session:''};
+    const mv=(s.movePct??10)/100; let target=s.price;
+    if(globalScenario==='BEAT')target=c.type==='CALL'?s.price*(1+mv):s.price*(1-mv);
+    else if(globalScenario==='MISS')target=c.type==='CALL'?s.price*(1-mv):s.price*(1+mv);
+    else if(globalScenario==='SQUEEZE')target=c.type==='CALL'?s.price*1.15:s.price*0.85;
+    const post=calculateBlackScholes(target,c.strike,4/365,0.045,c.postIv/100,c.type);
+    const pnl=c.prePrice?((post-c.prePrice)/c.prePrice)*100:0;
+    return `<tr><td><b>${esc(c.ticker)}</b><span class="mut small block">${esc(s.day)} ${esc(s.session)}</span></td>
+    <td class="${c.type==='CALL'?'pos':'neg'}">$${c.strike.toFixed(2)} ${c.type}</td>
+    <td>$${(s.price??0).toFixed(2)}</td><td>$${c.prePrice.toFixed(2)}</td>
+    <td>${c.preIv}% → <b style="color:var(--red)">${c.postIv}%</b></td>
+    <td class="pos">$${post.toFixed(2)}</td>
+    <td class="${pnl>=0?'pos':'neg'}">${pnl>=0?'+':''}${pnl.toFixed(1)}%</td>
+    <td><button onclick="removeContract('${c.id}')">🗑</button></td></tr>`}).join('')
+    ||'<tr><td colspan="8" class="mut">No contracts tracked — add one above.</td></tr>';
+}
+function removeContract(id){trackedContracts=trackedContracts.filter(c=>c.id!==id);renderTrackerTable()}
+function renderSympathyTable(){
+  document.getElementById('sympathyTableBody').innerHTML=
+   stocksData.filter(s=>s.sympathy&&s.tier!=='DUD').map(s=>`<tr>
+    <td><b>${esc(s.ticker)}</b> <span class="mut small">${esc(s.name)}</span></td>
+    <td>${esc(s.date)} · ${esc(s.day)} ${esc(s.session)}</td>
+    <td class="pos">${esc(s.sympathy.split(',')[0])}</td>
+    <td style="color:var(--amb)">${esc(s.sympathy.split(',').slice(1).join(',')||'n/a')}</td>
+    <td class="small">${esc(s.setup||'')}</td></tr>`).join('')
+   ||'<tr><td colspan="5" class="mut">No mapped sympathy plays among Tier 1/2 names this week.</td></tr>';
+}
+function populateTickerDropdown(){const sel=document.getElementById('add-ticker');
+  sel.innerHTML=stocksData.map(s=>`<option value="${esc(s.ticker)}">${esc(s.ticker)} - ${esc(s.name)}</option>`).join('');
+  onTickerSelectChange();}
+function onTickerSelectChange(){const s=stocksData.find(x=>x.ticker===document.getElementById('add-ticker').value);
+  if(!s)return; if(s.price)document.getElementById('manualPriceInput').value=s.price.toFixed(2);
+  if(s.ivPct)document.getElementById('add-iv').value=s.ivPct;
+  generateStrikeOptions(s.price||100);}
+function generateStrikeOptions(base){const sel=document.getElementById('add-strike-select');
+  const step=base>200?5:base>50?2.5:1, center=Math.round(base/step)*step;let h='';
+  for(let i=-4;i<=4;i++){const k=center+i*step;if(k<=0)continue;
+    h+=`<option value="${k}"${i===1?' selected':''}>$${k.toFixed(2)} (${i===0?'ATM':(i*step>0?'+':'')+(i*step)})</option>`}
+  sel.innerHTML=h;}
+function onManualPriceChange(){const v=parseFloat(document.getElementById('manualPriceInput').value);
+  if(v>0)generateStrikeOptions(v)}
+function addContractFromForm(){
+  const ticker=document.getElementById('add-ticker').value,
+        type=document.getElementById('add-type').value,
+        strike=parseFloat(document.getElementById('add-strike-select').value),
+        iv=parseFloat(document.getElementById('add-iv').value)||80,
+        s=stocksData.find(x=>x.ticker===ticker)||{price:100};
+  trackedContracts.push({id:'c_'+Date.now(),ticker,type,strike,
+    prePrice:calculateBlackScholes(s.price||100,strike,7/365,0.045,iv/100,type),
+    preIv:iv,postIv:Math.round(iv*0.42),qty:1});
+  renderTrackerTable();}
+fetch('earnings.json?v='+Date.now()).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()})
+ .then(d=>{stocksData=d.stocks||[];
+  document.getElementById('weekLabel').textContent=
+   `Week of ${d.weekOf} → ${d.weekEnd} · ${stocksData.length} reporters · refreshed weekly (Mon ~6 AM ET)`;
+  const c=d.counts||{};
+  document.getElementById('kpis').innerHTML=
+   [['Companies',stocksData.length],['Tier 1',c.TIER1??0],['Tier 2',c.TIER2??0],['Duds / Traps',c.DUD??0]]
+   .map(k=>`<div class="card" style="margin:0"><div class="kpi">${k[1]}</div><div class="mut small">${k[0]}</div></div>`).join('');
+  document.getElementById('foot').textContent=
+   `Source: ${d.source||''} · Generated ${d.generatedAt||''} · ${d.tiering||''}`;
+  renderFilterBtns();applyFilters();populateTickerDropdown();renderTrackerTable();})
+ .catch(e=>{document.getElementById('weekLabel').textContent=
+   'Earnings data unavailable ('+e.message+') — weekly refresh pending. Nothing fabricated.';renderFilterBtns();});
+</script></body></html>
