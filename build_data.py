@@ -216,6 +216,10 @@ def refresh_tape(data):
         build_greeks(data)
     except Exception as e:
         print("greeks build failed (keeping prior block, age-labeled):", e)
+    try:
+        build_biotech_flow(data)
+    except Exception as e:
+        print("biotech flow failed (keeping prior block):", e)
     build_day_brief(data)
     build_catalysts(data)
     try:
@@ -1538,6 +1542,193 @@ def _tradier(*args):
     if r.returncode != 0:
         raise RuntimeError("tradier helper failed: " + r.stderr.strip()[:300])
     return json.loads(r.stdout)
+
+
+# Curated biotech names (pipeline_seed.json tickers, Dec 21 2026; 81 names).
+BIOTECH_TICKERS = (
+    "ABBV ABEO ABVX ADCT AGIO ALNY AMGN ANAB ANNX APLS ARGX ARWR AURA AZN "
+    "BCRX BIIB BMY BNTX CAPR CGON CLDX CMPS CORT CRNX CYTK DAWN DBVT DNLI "
+    "ERAS EXEL FOLD GERN GILD GSK HCM IBRX IDYA IMMP INCY INSM IONS JAGX "
+    "JAZZ KOD LLY LQDA MDGL MIRM MLTX MLYS MRK MRNA NBIX NTLA NVCR NVO NVS "
+    "OCUL ONC PFE PRAX PTCT PTGX RARE REGN RGNX RVMD RYTM SLGL SMMT SNY "
+    "SRPT STOK TGTX VERA VIR VNDA VRDN VRTX VTRS ZLAB").split()
+
+
+def _biotech_flow_row(ticker, price):
+    """One name's nearest-expiry flow + ATM straddle from Tradier.
+    Thresholds mirror biotech-streamlit app.py exactly (uncalibrated)."""
+    import math
+    from datetime import date, datetime
+    if not price:
+        return {"ticker": ticker, "error": "no share price"}
+    exps = _tradier("expirations", ticker)["expirations"]["date"]
+    if isinstance(exps, str):
+        exps = [exps]
+    today = date.today()
+    expiry = dte = None
+    for e in exps or []:
+        d = datetime.strptime(e, "%Y-%m-%d").date()
+        if (d - today).days >= 0:
+            expiry, dte = e, (d - today).days
+            break
+    if not expiry:
+        return {"ticker": ticker, "error": "chain fetch failed "
+                "(no expirations returned)"}
+    opts = _tradier("chain", ticker, expiry)["options"]["option"]
+    if isinstance(opts, dict):
+        opts = [opts]
+    calls = [o for o in opts if o.get("option_type") == "call"]
+    puts = [o for o in opts if o.get("option_type") == "put"]
+    if not calls and not puts:
+        return {"ticker": ticker, "error": "chain fetch failed (empty chain)"}
+
+    def side(rows):
+        vol = sum(max(float(o.get("volume") or 0), 0) for o in rows)
+        oi = sum(max(float(o.get("open_interest") or 0), 0) for o in rows)
+        premium, best = 0.0, None
+        for o in rows:
+            v = max(float(o.get("volume") or 0), 0)
+            o_i = max(float(o.get("open_interest") or 0), 0)
+            bid, ask = float(o.get("bid") or 0), float(o.get("ask") or 0)
+            mid = (bid + ask) / 2.0
+            if bid > 0 and ask >= bid and mid > 0:
+                premium += v * mid * 100.0
+            if o_i > 0 and v > 0:
+                ratio = v / o_i
+                if best is None or ratio > best["ratio"]:
+                    best = {"ratio": ratio, "volume": v,
+                            "strike": float(o.get("strike") or 0)}
+        return vol, oi, premium, best
+
+    cv, coi, cprem, cbest = side(calls)
+    pv, poi, pprem, pbest = side(puts)
+    total_vol, total_oi = cv + pv, coi + poi
+    cp = (cv / pv) if pv > 0 else None
+    agg = (total_vol / total_oi) if total_oi > 0 else None
+    best, best_side = None, None
+    for cand, label in ((cbest, "C"), (pbest, "P")):
+        if cand and (best is None or cand["ratio"] > best["ratio"]):
+            best, best_side = cand, label
+    skew = abs(math.log2(cp)) if cp and cp > 0 else 0.0
+    score = (agg or 0.0) + (0.5 * min(best["ratio"], 5.0) if best else 0.0)
+    score += 0.5 * min(skew, 3.0)
+    score += math.log10(total_vol) if total_vol > 0 else 0.0
+    heavy = bool(total_vol >= 1000 and (
+        (agg is not None and agg >= 1.0)
+        or (best and best["ratio"] >= 3.0 and best["volume"] >= 500)
+        or (cp is not None and (cp >= 3.0 or cp <= 0.33))))
+    elevated = bool(total_vol >= 500 and (
+        (agg is not None and agg >= 0.5)
+        or (best and best["ratio"] >= 1.5 and best["volume"] >= 250)
+        or (cp is not None and (cp >= 2.0 or cp <= 0.5))))
+    row = {
+        "ticker": ticker, "expiry": expiry, "dte": dte, "price": price,
+        "call_vol": cv, "put_vol": pv, "cp_ratio": cp, "vol_oi": agg,
+        "max_vol_oi": best["ratio"] if best else None,
+        "max_contract": (f"${best['strike']:,.0f}{best_side} "
+                         f"({best['volume']:,.0f} contracts)"
+                         if best else None),
+        "call_premium": cprem, "put_premium": pprem,
+        "net_premium": cprem - pprem, "flow_score": score,
+        "flow_flag": "🔥" if heavy else ("⚠️" if elevated else ""),
+    }
+
+    def atm(rows):
+        cands = []
+        for o in rows:
+            bid, ask = float(o.get("bid") or 0), float(o.get("ask") or 0)
+            mid = (bid + ask) / 2.0
+            if mid > 0 and o.get("strike") is not None:
+                cands.append((abs(float(o["strike"]) - price),
+                              float(o["strike"]), mid,
+                              (ask - bid) / mid))
+        if not cands:
+            return None
+        _, strike, mid, spread_ratio = min(cands)
+        return {"strike": strike, "mid": mid, "spread_ratio": spread_ratio}
+
+    call, put = atm(calls), atm(puts)
+    if call is None or put is None:
+        row["error"] = ("no reliably priceable ATM strike "
+                        "(spread too wide or no quotes)")
+        return row
+    straddle = call["mid"] + put["mid"]
+    pct = straddle / price * 100.0
+    if pct > 50.0 and (call["spread_ratio"] > 1.5
+                       or put["spread_ratio"] > 1.5):
+        row["error"] = ("expected move above 50% but ATM spreads "
+                        "too wide to price reliably")
+        return row
+    row.update({"atm_strike": call["strike"], "call_mid": call["mid"],
+                "put_mid": put["mid"], "call_iv": None, "put_iv": None,
+                "straddle_usd": straddle, "straddle_pct": pct})
+    return row
+
+
+def build_biotech_flow(data, force=False):
+    """Biotech options flow via Tradier, for the Streamlit Biotech
+    Pipeline dashboard (Yahoo chains return nothing from Streamlit
+    Cloud IPs, verified Dec 21 2026). Embedded in payload.biotechFlow
+    so the existing 5-min Actions refresh commits it inside data.json
+    with no workflow change; also written to biotech_flow.json beside
+    data.json. Rebuild gate: missing, or >45 min old during ET market
+    hours (Mon-Fri 8:30 AM-4:15 PM). Fail-open: prior block kept,
+    never breaks the MV seed. ~2 Tradier calls/name hourly, bounded."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    p = data["payload"]
+    prev = p.get("biotechFlow") or {}
+    now_ms = int(time.time() * 1000)
+    now_et = datetime.now(ZoneInfo("America/New_York"))
+    mins = now_et.hour * 60 + now_et.minute
+    market = now_et.weekday() < 5 and 510 <= mins <= 975
+    fresh = prev.get("generatedAt") and \
+        now_ms - prev["generatedAt"] < 45 * 60 * 1000
+    if not force and prev.get("rows") and (fresh or not market):
+        _write_biotech_flow_file(prev)
+        return prev
+    prices = {}
+    for i in range(0, len(BIOTECH_TICKERS), 40):
+        chunk = BIOTECH_TICKERS[i:i + 40]
+        q = _tradier("quote", ",".join(chunk))["quotes"]["quote"]
+        if isinstance(q, dict):
+            q = [q]
+        for row in q or []:
+            if row.get("last"):
+                prices[row["symbol"]] = float(row["last"])
+    rows = []
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        futs = {ex.submit(_biotech_flow_row, t, prices.get(t)): t
+                for t in BIOTECH_TICKERS}
+        for f in as_completed(futs):
+            try:
+                rows.append(f.result())
+            except Exception as e:  # fail-open per name
+                rows.append({"ticker": futs[f],
+                             "error": f"chain fetch failed: {e}"[:160]})
+    rows.sort(key=lambda r: r.get("flow_score") or 0, reverse=True)
+    block = {"generatedAt": now_ms,
+             "generatedAtET": now_et.strftime("%b %-d, %Y %-I:%M %p ET"),
+             "source": "Tradier chains via Market Vision Actions "
+                       "(hourly gate, market hours)",
+             "rows": rows}
+    p["biotechFlow"] = block
+    _write_biotech_flow_file(block)
+    flagged = sum(1 for r in rows if r.get("flow_flag"))
+    print("biotech flow:", len(rows), "rows,", flagged, "flagged")
+    return block
+
+
+def _write_biotech_flow_file(block):
+    for path in (os.path.join(SITE, "biotech_flow.json"),
+                 os.path.join(BASE, "biotech_flow.json")):
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                json.dump(block, f)
+        except Exception as e:
+            print("biotech_flow.json write failed", path, e)
 
 
 def build_greeks(data):
