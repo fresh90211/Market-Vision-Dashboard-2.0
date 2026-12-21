@@ -1,0 +1,1 @@
+schedule, cron for ten forty-four to midnight UTC on weekdays, plus workflow dispatch. Job runs on ubuntu-latest, checks out the repo, sets up Python, installs requests, runs the moc monitor script, then commits any changes back to main.
