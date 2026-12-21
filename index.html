@@ -4858,6 +4858,49 @@ const chip=(txt,ok)=>`<span class="chip mono" style="border:1px solid ${ok?'#4ad
 return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0">
 ${tile('S&amp;P 500',m.spx,'solo gate |SPX| ≥ $1.5B')}${tile('Nasdaq 100',m.ndx,'alignment vs SPX')}${tile('Dow 30',m.dow,'context')}${tile('Mag 7',m.mag7,'context')}${tile('SPX + NDX',c.comb,'combined gate ≥ $2.5B')}</div>
 <div class="row" style="gap:6px">${chip('alignment '+(c.aligned?(m.spx>0?'both buy':'both sell'):'DIVERGENT'),c.aligned)}${chip(`solo |SPX| $${fmt(Math.abs(m.spx),0)}M / $1,500M`,c.solo)}${chip(`combined |SPX+NDX| $${fmt(Math.abs(c.comb),0)}M / $2,500M`,c.combinedGate)}</div>`}
+
+/* Heads-up caution strip (Fresh Dec 21): pre-print tells only — calendar,
+   volume pace, trend day, breadth extreme. Uncalibrated caution, NOT a
+   prediction; verdict still comes only from the 3:50 print gates above.
+   Fail-open: missing/stale data = gray n/a chip, never fabricated. */
+function mocHeadsUp(p){
+const now=mocNow(),[Y,Mo,Da]=now.todayET.split('-').map(Number);
+const d=new Date(Date.UTC(Y,Mo-1,Da)),dow=d.getUTCDay();
+const thirdFri=dow===5&&Da>=15&&Da<=21;
+const dim=new Date(Date.UTC(Y,Mo,0)).getUTCDate();
+let wkLeft=0;for(let x=Da;x<=dim;x++){const w=new Date(Date.UTC(Y,Mo-1,x)).getUTCDay();if(w>0&&w<6)wkLeft++}
+const monthEnd=now.weekday&&wkLeft<=2,quarterEnd=monthEnd&&[3,6,9,12].includes(Mo);
+const rebalance=thirdFri&&[3,6,9,12].includes(Mo);
+const cal=[thirdFri?'OPEX (3rd Fri)':null,rebalance?'index rebalance':null,quarterEnd?'quarter-end':monthEnd?'month-end':null].filter(Boolean);
+const inst={};(p.instruments||[]).forEach(i=>{if(i&&i.symbol)inst[i.symbol]=i});
+const rv=s=>{const v=inst[s]?.flow?.relVol;return typeof v==='number'&&isFinite(v)?v:null};
+const rvES=rv('ES'),rvNQ=rv('NQ'),rvMax=Math.max(rvES??-1,rvNQ??-1);
+const dc=s=>{const v=inst[s]?.dayChangePct;return typeof v==='number'&&isFinite(v)?v:null};
+const dcES=dc('ES'),dcNQ=dc('NQ');
+const vw=s=>{const i=inst[s];return i&&typeof i.price==='number'&&typeof i.vwap==='number'&&i.vwap>0?(i.price>i.vwap?1:i.price<i.vwap?-1:0):null};
+const vwES=vw('ES'),vwNQ=vw('NQ');
+let trend=null;
+if(dcES!=null&&dcNQ!=null){const avg=(dcES+dcNQ)/2,same=(dcES>0)===(dcNQ>0)&&dcES!==0;
+const vwSame=vwES!=null&&vwES===vwNQ&&vwES!==0&&((avg>0)===(vwES>0));
+trend={lit:same&&Math.abs(avg)>=0.5&&vwSame,dir:avg>0?'▲ up':'▼ down',avg}}
+const b=p.environment?.breadth;
+const bToday=b&&b.at&&new Date(b.at).toLocaleDateString('en-CA',{timeZone:'America/New_York'})===now.todayET;
+let breadth=null;
+if(bToday&&typeof b.advancers==='number'&&typeof b.decliners==='number'&&(b.advancers+b.decliners)>0){
+const r=b.advancers/(b.advancers+b.decliners);breadth={lit:r>=0.75||r<=0.25,r,adv:b.advancers,dec:b.decliners}}
+const tells=[
+{label:'📅 Calendar',lit:cal.length>0,txt:cal.length?cal.join(' · '):'no OPEX/month-end',na:false},
+{label:'🔊 Volume pace',lit:rvMax>=1.2,na:rvMax<0,txt:rvMax<0?'n/a':`ES ${rvES==null?'—':fmt(rvES,2)+'×'} · NQ ${rvNQ==null?'—':fmt(rvNQ,2)+'×'} relVol${rvMax>=1.2?' HOT':''}`},
+{label:'🧭 Trend day',lit:!!trend?.lit,na:!trend,txt:!trend?'n/a':`${trend.dir} avg ${trend.avg>0?'+':''}${fmt(trend.avg,2)}% vs VWAP`},
+{label:'🌡️ Breadth',lit:!!breadth?.lit,na:!breadth,txt:!breadth?'n/a':`${breadth.adv} adv / ${breadth.dec} dec (${fmt(breadth.r*100,0)}%)`}];
+const lit=tells.filter(t=>t.lit).length;
+const power=now.weekday&&now.secs>=15*3600&&now.secs<MOC_PRINT;
+const summary=lit>=2?`⚠️ Heads-up: ${lit} of 4 tells lit — elevated chance of a big print`
+:`Heads-up: ${lit} of 4 tells lit — quiet setup`;
+const chip=t=>`<span class="chip mono" style="border:1px solid ${t.na?'#6b7280':t.lit?'#fbbf24':'var(--line,#374151)'};color:${t.na?'#9ca3af':t.lit?'#fbbf24':'var(--dim)'}">${t.lit?'⚠️ ':''}${t.label}: ${esc(t.txt)}</span>`;
+return `<div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--line,#374151)">
+<div class="row" style="gap:6px;align-items:center"><b class="small" style="color:${lit>=2?'#fbbf24':'var(--dim)'}">${esc(summary)}</b><span class="mut small">${power?'power hour — watch the 3:50 print':'today\'s setup'} · uncalibrated caution, not a prediction — verdict only from the 3:50 print gates</span></div>
+<div class="row" style="gap:6px;margin-top:6px">${tells.map(chip).join('')}</div></div>`}
 function mocTone(c){return c.live?(c.verdict==='EXECUTE CALL'?'#4ade80':c.verdict==='EXECUTE PUT'?'#f87171':'#9ca3af'):c.awaiting?'#fbbf24':'var(--accent)'}
 function mocSub(c){const secs=c.now.secs;
 return c.live?(secs<MOC_FLAT?`⏱ flat by 3:55 PM ET — ${mocDur(MOC_FLAT-secs)} left (hard flat 3:55–3:56)`:`⏱ FLAT NOW — hard-flat window closes 3:56 PM ET (${mocDur(MOC_END-secs)})`)
@@ -4875,6 +4918,7 @@ return `<div class="card moc-morph" id="moc-morph" style="background:${bg};borde
 ${c.has&&c.isToday?`<div class="small" style="margin:2px 0"><span class="mut">${esc(c.reason)} · source ${esc(m.source||'FinancialJuice public print')}</span></div>${mocTiles(c)}`
 :c.has?`<div class="small mut" style="margin:6px 0">Last print ${esc(dateLbl)}: <b style="color:${c.verdict==='EXECUTE CALL'?'#4ade80':c.verdict==='EXECUTE PUT'?'#f87171':'#9ca3af'}">${esc(c.verdict)}</b> — ${esc(c.reason)} · SPX ${mocMoney(m.spx)} · NDX ${mocMoney(m.ndx)} · Dow ${mocMoney(m.dow)} · Mag 7 ${mocMoney(m.mag7)}</div>`
 :`<div class="small mut" style="margin:6px 0">No print captured yet — never faked.</div>`}
+${c.live?'':mocHeadsUp(p)}
 <p class="mut small" style="margin:8px 0 0">Alignment mandatory · |SPX| ≥ $1.5B solo OR |SPX+NDX| ≥ $2.5B combined · hard flat 3:55–3:56 PM ET · analysis only. Detail + log in MOC card below ES/NQ.</p></div>`}
 function mocCard(p){const c=mocCompute(p),tone=mocTone(c),m=c.m;
 const dateLbl=m.date?new Date(m.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}):'—';
@@ -4889,6 +4933,7 @@ return `<div class="card" id="moc-card" style="background:${bg};border:2px solid
 ${c.has?`<div class="small" style="margin:2px 0">${c.live||c.awaiting?'':'Last print verdict: '}<b style="color:${c.verdict==='EXECUTE CALL'?'#4ade80':c.verdict==='EXECUTE PUT'?'#f87171':'#9ca3af'}">${esc(c.verdict)}</b> <span class="mut">— ${esc(c.reason)} · print ${esc(dateLbl)}${m.capturedEt?' · captured '+esc(String(m.capturedEt).slice(11,16))+' ET':''} · source ${esc(m.source||'FinancialJuice public print')}</span></div>
 ${mocTiles(c)}`
 :`<p class="mut small" style="margin:6px 0">No print captured yet — never faked. Capture polls FinancialJuice public posts every 5s from 3:49:30 PM ET (GitHub Actions, no tap).</p>`}
+${mocHeadsUp(p)}
 <p class="mut small" style="margin:8px 0 0">Rules: SPX/NDX signs must align (divergence = SKIP) · |SPX| ≥ $1.5B solo OR |SPX+NDX| ≥ $2.5B combined · hard flat 3:55–3:56 PM ET. Signal per Fresh's MOC guide — uncalibrated prior, analysis only, never places trades.</p></div>`}
 /* 5s poll inside 3:45-4:00 ET window only: refresh morph + card nodes in
    place (no full-page re-render / layout thrash), flip verdict the moment
