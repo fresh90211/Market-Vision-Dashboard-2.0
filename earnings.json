@@ -1,7 +1,7 @@
 {
  "weekOf": "2026-12-21",
  "weekEnd": "2026-12-25",
- "generatedAt": "2026-12-21T17:10:09.019092-05:00",
+ "generatedAt": "2026-12-21T17:24:33.546985-05:00",
  "source": "Finnhub earnings calendar + Tradier quotes/options",
  "tiering": "TIER1 avg $vol >= $100M/day; TIER2 >= $10M/day; else DUD. Uncalibrated priors.",
  "counts": {
