@@ -287,6 +287,36 @@ def recompute_orb(i):
         except Exception:
             pass
         return
+    # ORB range must be TODAY's 9:30-9:45 window (Fresh Dec 22: seed carried
+    # Dec 16 range forward, cards read IN PLAY on a completed ORB).
+    orb_start = int(now_et.replace(hour=9, minute=30, second=0, microsecond=0).timestamp() * 1000)
+    orb_end = orb_start + 15 * 60000
+    orb_bars = [c for c in candles if orb_start <= c["t"] < orb_end]
+    if len(orb_bars) >= 10:
+        stale = not o.get("markedAt") or abs(o["markedAt"] - orb_end) > 3600000
+        o["high"] = round(max(float(c["h"]) for c in orb_bars), dec)
+        o["low"] = round(min(float(c["l"]) for c in orb_bars), dec)
+        o["mid"] = round((o["high"] + o["low"]) / 2, dec)
+        o["range"] = round(o["high"] - o["low"], dec)
+        rng = o["range"]
+        o["markedAt"] = orb_end
+        o["isCurrentSession"] = True
+        o["dateLabel"] = now_et.strftime("%a, %b %-d 9:30–9:45 AM ET")
+        o["distToHigh"] = round(px - o["high"], dec)
+        o["distToLow"] = round(px - o["low"], dec)
+        for side, sign in (("upTargets", 1), ("downTargets", -1)):
+            base = o["high"] if sign > 0 else o["low"]
+            o[side] = [{"multiple": m, "price": round(base + sign * rng * m, dec),
+                        "reached": False} for m in (0.5, 1, 1.5, 2)]
+        o["targetUpHalf"] = o["upTargets"][0]["price"]
+        o["targetUp1"] = o["upTargets"][1]["price"]
+        o["targetDownHalf"] = o["downTargets"][0]["price"]
+        o["targetDown1"] = o["downTargets"][1]["price"]
+        if stale:
+            for k in ("confirmedAt", "confirmationPrice", "completedAt",
+                      "outcome", "extremePrice", "events"):
+                o.pop(k, None)
+            o["attempt"] = 0; o["direction"] = 0; o["confirmCount"] = 0
     def healthy(c, direction):
         op, hi, lo, cl = (float(c[k]) for k in ("o", "h", "l", "c"))
         if hi - lo <= 0 or abs(cl - op) / (hi - lo) < 0.60:
