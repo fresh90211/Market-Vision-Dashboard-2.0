@@ -39,6 +39,14 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 .tile{border:1px dashed var(--border);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--dim);font-family:ui-monospace,Menlo,monospace}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.spread{justify-content:space-between}
 .kv{display:flex;justify-content:space-between;gap:12px;padding:3px 0}.kv .v{font-family:ui-monospace,Menlo,monospace;text-align:right}
+#mvPlanBanner{position:fixed;left:50%;top:18px;transform:translate(-50%,-150%);z-index:99999;width:min(700px,94vw);padding:18px 20px;border-radius:16px;border:3px solid var(--accent);background:#0b1220;color:var(--tx);box-shadow:0 0 0 4px rgba(34,211,238,.18),0 18px 60px rgba(0,0,0,.65);transition:transform .35s ease}
+#mvPlanBanner.show{transform:translate(-50%,0);animation:mvPlanPulse 1s ease-in-out 4}#mvPlanBanner h2{margin:0 34px 4px 0;font-size:24px}
+#mvPlanBanner.warn{border-color:var(--amb)}#mvPlanBanner.danger{border-color:var(--red)}#mvPlanBanner.hunt{border-color:var(--grn)}
+#mvPlanClose{position:absolute;right:10px;top:10px}.mvPlanGlow{animation:mvPlanBodyGlow 1s ease-in-out 4}
+@keyframes mvPlanPulse{50%{box-shadow:0 0 0 10px rgba(34,211,238,.28),0 18px 60px rgba(0,0,0,.65)}}
+@keyframes mvPlanBodyGlow{50%{box-shadow:inset 0 0 0 5px rgba(34,211,238,.55)}}
+#mvPlanChip{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;border:1px solid var(--border);border-radius:999px;padding:3px 8px;font-size:12px;color:var(--dim)}
+#mvPlanChip b{color:var(--tx)}#mvPlanChip.protect{border-color:var(--red);color:#fecaca}#mvPlanChip.hunt{border-color:var(--grn)}
 </style></head><body><div class="wrap" id="app">
 <div class="card"><b>Market Vision Dashboard</b><div class="mut small">Loading live snapshot…</div></div>
 </div>
@@ -4632,6 +4640,55 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 </script>
 <!--MV-ENGINE-END-->
 <script>
+/* Trading Plan cross-tab sync: banner/sound/status on main dashboard.
+   Outside MV-ENGINE markers; assemble_index.py preserves this block. */
+(() => {
+'use strict';
+const KEY='mvTradingPlanV1',EVENT_KEY='mvTradingPlanAlertEventV1',CLAIM_KEY='mvTradingPlanSoundClaimV1',CHANNEL='mv-trading-plan-v1';
+const TAB_ID='main-'+Math.random().toString(36).slice(2)+Date.now().toString(36);
+const bc=('BroadcastChannel'in window)?new BroadcastChannel(CHANNEL):null;
+let audioCtx=null,bannerTimer=null,audioUnlocked=false;const seen=new Set();
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function readState(){try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}}
+function writeState(st){localStorage.setItem(KEY,JSON.stringify(st));if(bc)bc.postMessage({type:'state',source:TAB_ID,at:Date.now()});refreshChip()}
+function alerts(){const a=readState().alerts||{};return{enabled:false,muted:false,volume:.7,...a}}
+function ensureAudio(){if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();audioUnlocked=true;return audioCtx}
+function playTone(kind){const a=alerts();if(!a.enabled||a.muted)return;try{const ctx=ensureAudio(),vol=Math.max(0,Math.min(1,+a.volume||0))*.25;
+ const seq=kind==='hunt'?[[660,0],[880,.16],[1174,.32]]:kind==='danger'?[[392,0],[330,.18],[262,.36]]:kind==='warn'?[[740,0],[740,.22]]:[[587,0],[784,.18]];
+ for(const[f,delay]of seq){const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+delay;o.type=kind==='danger'?'sawtooth':'sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(.0001,vol),t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.28);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.3)}}catch(e){console.warn('Trading Plan alert audio unavailable',e)}}
+function claimSound(event){const a=alerts();if(!a.enabled||a.muted)return;
+ const delay=document.hidden?300:0; // visible main dashboard claims before plan-tab fallback
+ setTimeout(()=>{try{const cur=JSON.parse(localStorage.getItem(CLAIM_KEY)||'null');if(cur&&cur.id===event.id)return;
+  localStorage.setItem(CLAIM_KEY,JSON.stringify({id:event.id,tab:TAB_ID,at:Date.now()}));
+  const verify=JSON.parse(localStorage.getItem(CLAIM_KEY)||'null');if(verify&&verify.id===event.id&&verify.tab===TAB_ID)playTone(event.kind)}catch(e){playTone(event.kind)}},delay)}
+function ensureBanner(){let b=document.getElementById('mvPlanBanner');if(b)return b;
+ b=document.createElement('div');b.id='mvPlanBanner';b.setAttribute('role','alert');b.setAttribute('aria-live','assertive');
+ b.innerHTML='<button id="mvPlanClose" aria-label="Dismiss Trading Plan alert">×</button><h2 id="mvPlanTitle"></h2><div id="mvPlanMsg"></div><div class="small mut" id="mvPlanMeta"></div>';
+ document.body.appendChild(b);b.querySelector('#mvPlanClose').addEventListener('click',()=>b.classList.remove('show'));return b}
+function showAlert(event){if(!event||seen.has(event.id)||!alerts().enabled)return false;seen.add(event.id);
+ const b=ensureBanner();b.className='show '+(event.kind||'info');b.querySelector('#mvPlanTitle').textContent=event.title||'Trading Plan alert';
+ b.querySelector('#mvPlanMsg').textContent=event.msg||'';b.querySelector('#mvPlanMeta').textContent=(event.meta||'')+' · Trading Plan alert · synced from plan · analysis only';
+ document.body.classList.remove('mvPlanGlow');void document.body.offsetWidth;document.body.classList.add('mvPlanGlow');
+ claimSound(event);if(navigator.vibrate)navigator.vibrate(event.kind==='danger'?[180,80,180,80,260]:event.kind==='hunt'?[120,60,180]:[140]);
+ clearTimeout(bannerTimer);bannerTimer=setTimeout(()=>b.classList.remove('show'),12000);return true}
+function emit(event){showAlert(event);try{localStorage.setItem(EVENT_KEY,JSON.stringify(event))}catch(e){}if(bc)bc.postMessage({type:'alert',source:TAB_ID,event})}
+function chipHtml(){const st=readState(),a=alerts(),y=st.sync||{};
+ const label=!a.enabled?'🧭 Plan alerts off':y.status?`🧭 <b>${esc(y.status)}</b> · ${esc(y.remaining??'—')} trade(s) left · P&L ${y.pnl==null?'—':'$'+Number(y.pnl).toLocaleString()}${y.cooldownMins?' · cooldown '+esc(y.cooldownMins)+'m':''}${a.muted?' · muted':''}`:'🧭 Plan alerts on';
+ const cls=y.protect?'protect':/HUNT/.test(y.status||'')?'hunt':'';
+ return `<span id="mvPlanChip" class="${cls}" title="Trading Plan status synced from the plan tab in this browser">${label}<button type="button" onclick="MVPlanSync.enable()">${a.enabled&&audioUnlocked?'🔔 Plan sound on':'Enable Plan Alerts'}</button>${a.enabled?`<button type="button" onclick="MVPlanSync.toggleMute()">${a.muted?'Unmute plan':'Mute plan'}</button>`:''}</span>`}
+function refreshChip(){const old=document.getElementById('mvPlanChip');if(old)old.outerHTML=chipHtml()}
+window.MVPlanSync={chipHtml,refreshChip,showAlert,
+ enable(){const st=readState();st.alerts={enabled:true,muted:false,volume:.7,seen:{},...(st.alerts||{}),enabled:true};writeState(st);ensureAudio();
+  emit({id:'main-enable:'+Date.now()+':'+TAB_ID,key:'test',title:'🔔 Plan alerts enabled on main dashboard',msg:'Trading Plan banners and sound are synced here while you watch signals. Sound plays once across tabs.',kind:'hunt',at:Date.now(),meta:new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York'})+' ET',source:TAB_ID})},
+ toggleMute(){const st=readState();st.alerts={enabled:false,muted:false,volume:.7,...(st.alerts||{})};st.alerts.muted=!st.alerts.muted;writeState(st)}};
+if(bc)bc.onmessage=e=>{const m=e.data||{};if(m.source===TAB_ID)return;if(m.type==='alert')showAlert(m.event);else if(m.type==='state')refreshChip()};
+window.addEventListener('storage',e=>{if(e.key===EVENT_KEY&&e.newValue){try{showAlert(JSON.parse(e.newValue))}catch(err){}}else if(e.key===KEY)refreshChip()});
+const unlock=()=>{if(alerts().enabled&&!alerts().muted)try{ensureAudio()}catch(e){}};
+window.addEventListener('pointerdown',unlock,{once:true});window.addEventListener('keydown',unlock,{once:true});
+document.addEventListener('DOMContentLoaded',()=>{ensureBanner();refreshChip()});
+})();
+</script>
+<script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=(n,d=2)=>n==null||isNaN(n)?'—':Number(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 const sgn=(n,d=2)=>(n>0?'+':'')+fmt(n,d), cls=n=>n>0.05?'pos':n<-0.05?'neg':'mut';
@@ -5574,6 +5631,8 @@ const html=`
 <button class="cy" onclick="toggleBrief()">📰 Daily Brief</button>
 <a href="report-cards/"><button class="cy">📋 Report Card</button></a>
 <a href="earnings.html"><button class="cy">📅 Earnings Playbook</button></a>
+<a href="trading-plan.html" target="_blank" rel="noopener"><button class="cy">🧭 Trading Plan</button></a>
+${window.MVPlanSync?MVPlanSync.chipHtml():''}
 <a href="https://dos-biotech-dashboard-sucifkz3s5ky9zwqwxbttl.streamlit.app/" target="_blank" rel="noopener"><button class="cy">🧬 Biotech Pipeline</button></a>
 <button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
