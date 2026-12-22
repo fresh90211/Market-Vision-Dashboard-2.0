@@ -317,6 +317,12 @@ def recompute_orb(i):
                       "outcome", "extremePrice", "events"):
                 o.pop(k, None)
             o["attempt"] = 0; o["direction"] = 0; o["confirmCount"] = 0
+            o["phase"] = "armed"; o["inPlay"] = True
+            o["statusLabel"] = o["state"] = "ORB IN PLAY — levels marked, awaiting confirmation"
+            o["detail"] = "Levels marked 9:45 AM ET; awaiting two healthy candles."
+            o["maxExtensionPts"] = None; o["currentExtensionPts"] = None
+            o["extensionMultiple"] = None; o["confirmCandles"] = []
+            o["confirmDirection"] = 0
     def healthy(c, direction):
         op, hi, lo, cl = (float(c[k]) for k in ("o", "h", "l", "c"))
         if hi - lo <= 0 or abs(cl - op) / (hi - lo) < 0.60:
@@ -1698,11 +1704,23 @@ def apply_exact_orb_env_seed(data, i, ex, now_ms):
         d = _dt.datetime.fromtimestamp(t / 1000, tz)
         return "%02d:%02d" % (d.hour, d.minute)
     orb_bars = [c for c in bars if "09:30" <= hm(c["t"]) < "09:45"]
-    if len(orb_bars) < 10 or not i.get("orb"):
+    if not i.get("orb") or not bars:
         return False
-    high = max(c["h"] for c in orb_bars); low = min(c["l"] for c in orb_bars)
+    if len(orb_bars) >= 10:
+        high = max(c["h"] for c in orb_bars); low = min(c["l"] for c in orb_bars)
+    elif ex.get("last") is not None and i.get("price") is not None \
+            and i["orb"].get("high") and i["orb"].get("low"):
+        # Exact ORB window thin (collector gaps, Fresh Dec 22: ORB completed
+        # DOWN but stale Dec 16 COMPLETE UP stood). Shift today's proxy
+        # range by basis and scan exact candles against it chronologically;
+        # first healthy pair either direction wins, never stale opposite.
+        basis = ex["last"] - i["price"]
+        high = i["orb"]["high"] + basis; low = i["orb"]["low"] + basis
+    else:
+        return False
     rng = high - low; mid = (high + low) / 2
-    marked = orb_bars[0]["t"] + 15 * 60000
+    marked = i["orb"].get("markedAt") or (orb_bars[0]["t"] + 15 * 60000
+                                          if orb_bars else bars[0]["t"])
     dec = 1 if i["symbol"] == "ES" else 0
     phase = "forming" if now_ms < marked else "armed"
     direction = up = down = fail = opp = 0
@@ -1825,6 +1843,51 @@ def apply_exact_orb_env_seed(data, i, ex, now_ms):
                 extreme = (max(extreme, c["h"]) if d > 0
                            else min(extreme, c["l"]))
                 max_ext = extreme - high if d > 0 else low - extreme
+    # Gap reconstruction (Fresh Dec 22): collector missed the confirmation
+    # window, so no healthy pair survives in exact bars, yet price extended
+    # >=1x the exact ORB range beyond a line with sustained closes beyond
+    # it. Reconstruct completion from exact extremes vs the collector's
+    # exact ORB high/low, labeled as gap reconstruction in detail — never
+    # leave a stale opposite-direction COMPLETE standing.
+    gap_note = None
+    exo = ex.get("orb") or {}
+    if phase in ("armed", "testing") and exo.get("high") and exo.get("low") \
+            and (exo.get("bars") or 0) < 10:
+        eh, el = float(exo["high"]), float(exo["low"]); erng = eh - el
+        post = [c for c in bars if c["t"] >= marked]
+        if erng > 0 and post:
+            dn_ext = el - min(c["l"] for c in post)
+            up_ext = max(c["h"] for c in post) - eh
+            for d, ext, line in ((-1, dn_ext, el), (1, up_ext, eh)):
+                closes_beyond = [c for c in post
+                                 if (c["c"] < line if d < 0 else c["c"] > line)]
+                if ext >= erng and len(closes_beyond) >= 2 and \
+                        ext >= (up_ext if d < 0 else dn_ext):
+                    direction = d; phase = "complete"
+                    high, low, rng, mid = eh, el, erng, (eh + el) / 2
+                    extreme = (min(c["l"] for c in post) if d < 0
+                               else max(c["h"] for c in post))
+                    max_ext = ext
+                    confirmed_at = closes_beyond[1]["t"] + 60000
+                    confirmation = closes_beyond[1]["c"]
+                    broken = line
+                    hit = next(c for c in post if
+                               (c["l"] <= line - erng if d < 0
+                                else c["h"] >= line + erng))
+                    completed = hit["t"] + 60000
+                    outcome = ("completed %s — 1× exact range extension "
+                               "reached (gap reconstruction: confirmation "
+                               "candles missing in collector gap, sustained "
+                               "closes beyond the line + exact extremes)"
+                               % ("down" if d < 0 else "up"))
+                    i["_exactConfirmCandles"] = [
+                        {"t": c["t"], "o": c["o"], "h": c["h"], "l": c["l"],
+                         "c": c["c"],
+                         "bodyPct": round(abs(c["c"] - c["o"]) /
+                                          max(1e-9, c["h"] - c["l"]) * 100)}
+                        for c in closes_beyond[:2]]
+                    gap_note = outcome
+                    break
     px = ex.get("last")
     confirm_count = 2 if phase in ("confirmed", "complete") else min(1, max(up, down, 0))
     confirm_dir = (direction if direction and phase != "failed"
@@ -1836,7 +1899,7 @@ def apply_exact_orb_env_seed(data, i, ex, now_ms):
         "testing": "ORB TESTING %s — %d of 2 healthy candles, NOT confirmed (exact CME)"
                    % ("UP" if confirm_dir > 0 else "DOWN", confirm_count),
         "confirmed": "ORB CONFIRMED %s · IN PLAY (exact CME)" % ("UP" if direction > 0 else "DOWN"),
-        "complete": "ORB COMPLETE %s — PLAYED OUT (exact CME)" % ("UP" if direction > 0 else "DOWN"),
+        "complete": "ORB COMPLETE %s — PLAYED OUT · DONE" % ("UP" if direction > 0 else "DOWN"),
         "failed": "ORB FAILED %s — DONE (exact CME)" % ("UP" if direction > 0 else "DOWN"),
     }.get(phase, "ORB %s (exact CME)" % phase.upper())
     live_window = bool(i["orb"].get("isCurrentSession")) and now_ms >= marked
@@ -1854,7 +1917,15 @@ def apply_exact_orb_env_seed(data, i, ex, now_ms):
         "high": round(high, dec), "low": round(low, dec),
         "mid": round(mid, dec), "range": round(rng, dec),
         "phase": phase, "statusLabel": status, "state": status,
-        "detail": "Exact CME opening range via tastytrade DXLink. " +
+        "detail": "Exact CME candle scan via tastytrade DXLink. " +
+                  (("Confirmed %s %s (%s, exact CME scan); " % (
+                        "up" if direction > 0 else "down",
+                        _dt.datetime.fromtimestamp(
+                            confirmed_at / 1000, tz).strftime("%-I:%M %p ET"),
+                        "gap reconstruction, sustained closes beyond line"
+                        if gap_note else
+                        "two healthy full-body 1m candles"))
+                   if confirmed_at else "") +
                   (outcome or "Two healthy full-body 1m candles beyond a "
                               "line confirm; weak/wick candles do not count."),
         "direction": direction, "confirmCount": confirm_count,
