@@ -1956,6 +1956,25 @@ def merge_exact_cme(data):
                 break
             except Exception:
                 pass
+
+    # Approaching-area warning episode archive (collector-appended,
+    # deduped/cooldown; report-card-ready, ungraded, display only).
+    for path in [os.environ.get("MV_EXACT_AREA_WARN_LOG"),
+                 os.path.join(BASE, "exact_area_warning_log.json"),
+                 os.path.join(SITE, "exact_area_warning_log.json")]:
+        if path and os.path.exists(path):
+            try:
+                log = json.load(open(path))
+                eps = log.get("episodes") or []
+                data["payload"]["areaWarningArchive"] = {
+                    "episodes": eps[-200:], "totalEpisodes": len(eps),
+                    "updatedAtMs": log.get("updatedAtMs"),
+                    "note": ("exact-CME approaching-area warning episodes "
+                             "(trap/accumulation/sweep/acceptance/"
+                             "rejection); uncalibrated, never votes")}
+                break
+            except Exception:
+                pass
     return data
 
 def _tradier(*args):

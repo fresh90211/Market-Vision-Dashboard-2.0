@@ -4539,6 +4539,48 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       exactAgeMs: nowMs - ex.receivedAtMs });
   }
 
+
+  /* Approaching-area warnings + Key Level Watch (display-only).
+   * Collector computes classification/archive from exact CME candles,
+   * profile, tape, cumDelta, overnight/prior levels. Here we only
+   * freshness-gate and enrich evidence with bounce/pressure context.
+   * Stale exact -> null (stand down, never proxy-estimated).
+   * No vote/grade/gate/sizing effect. */
+  function exactAreaWarnings(i, nowMs) {
+    nowMs = nowOr(nowMs);
+    if (!i || (i.symbol !== "ES" && i.symbol !== "NQ")) return null;
+    var ex = i.exactCme;
+    if (!ex || !ex.receivedAtMs || nowMs - ex.receivedAtMs > 7 * 60000)
+      return null;
+    var warnings = (ex.areaWarnings || []).filter(function (w) {
+      return !w.expiresAtMs || w.expiresAtMs >= nowMs;
+    }).map(function (w) {
+      var evidence = (w.evidence || []).slice();
+      if (i.bounce && i.bounce.state && i.bounce.state !== "NONE")
+        evidence.push("countertrend bounce layer: " + i.bounce.state +
+          (i.bounce.source === "exact-cme" ? " (exact CME)" : " (proxy)"));
+      var pr = i.pressureChips;
+      if (pr && pr.source === "exact-cme-tape" && pr.events && pr.events.length)
+        evidence.push("exact pressure: " + pr.events.map(function (e) {
+          return e.label; }).join(", "));
+      return Object.assign({}, w, { evidence: evidence,
+        exactAgeMs: nowMs - ex.receivedAtMs });
+    });
+    return { warnings: warnings, exactAgeMs: nowMs - ex.receivedAtMs,
+      source: "exact-cme-area-warnings", uncalibrated: true };
+  }
+  function exactKeyLevels(i, nowMs) {
+    nowMs = nowOr(nowMs);
+    if (!i || (i.symbol !== "ES" && i.symbol !== "NQ")) return null;
+    var ex = i.exactCme;
+    if (!ex || !ex.receivedAtMs || nowMs - ex.receivedAtMs > 7 * 60000)
+      return null;
+    if (!ex.keyLevels) return null;
+    return Object.assign({}, ex.keyLevels, {
+      overnight: ex.overnight || null,
+      exactAgeMs: nowMs - ex.receivedAtMs });
+  }
+
   var api = {
     computePressure: computePressure,
     computeExactPressure: computeExactPressure,
@@ -4549,6 +4591,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     applyExactOrbEnv: applyExactOrbEnv,
     exactOrbScan: exactOrbScan,
     exactShadowRead: exactShadowRead,
+    exactAreaWarnings: exactAreaWarnings,
+    exactKeyLevels: exactKeyLevels,
     buildMag7: buildMag7,
     buildSessionClock: buildSessionClock,
     recomputeDerived: recomputeDerived,
@@ -4924,6 +4968,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
          * vs live proxy signal; never feeds signal/grade/sizing. */
         try { i.exactShadow = X.exactShadowRead(i, now); }
         catch (e) { i.exactShadow = null; }
+        /* Approaching-area warnings + Key Level Watch (display-only). */
+        try { i.areaWarnings = X.exactAreaWarnings(i, now); }
+        catch (e) { i.areaWarnings = null; }
+        try { i.keyLevels = X.exactKeyLevels(i, now); }
+        catch (e) { i.keyLevels = null; }
       });
       try { X.recomputeDerived(live, now, anchors); } catch (e) { /* sizing from core stands */ }
       try { X.buildSessionClock(live, now); } catch (e) { live.payload.sessionClock = p.sessionClock; }
@@ -5491,7 +5540,7 @@ function chipHtml(){const st=readState(),a=alerts(),y=st.sync||{};
  const cls=y.protect?'protect':/HUNT/.test(y.status||'')?'hunt':'';
  return `<span id="mvPlanChip" class="${cls}" title="Trading Plan status synced from the plan tab in this browser">${label}<button type="button" onclick="MVPlanSync.enable()">${a.enabled&&audioUnlocked?'🔔 Plan sound on':'Enable Plan Alerts'}</button>${a.enabled?`<button type="button" onclick="MVPlanSync.toggleMute()">${a.muted?'Unmute plan':'Mute plan'}</button>`:''}</span>`}
 function refreshChip(){const old=document.getElementById('mvPlanChip');if(old)old.outerHTML=chipHtml()}
-window.MVPlanSync={chipHtml,refreshChip,showAlert,
+window.MVPlanSync={chipHtml,refreshChip,showAlert,emit,
  enable(){const st=readState();st.alerts={enabled:true,muted:false,volume:.7,seen:{},...(st.alerts||{}),enabled:true};writeState(st);ensureAudio();
   emit({id:'main-enable:'+Date.now()+':'+TAB_ID,key:'test',title:'🔔 Plan alerts enabled on main dashboard',msg:'Trading Plan banners and sound are synced here while you watch signals. Sound plays once across tabs.',kind:'hunt',at:Date.now(),meta:new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York'})+' ET',source:TAB_ID})},
  toggleMute(){const st=readState();st.alerts={enabled:false,muted:false,volume:.7,...(st.alerts||{})};st.alerts.muted=!st.alerts.muted;writeState(st)}};
@@ -5585,7 +5634,7 @@ p.sessionClock=LIVE.sessionClock;if(LIVE.mag7)p.mag7=LIVE.mag7;p.btc=LIVE.btc||n
 p.liveEngine={asOf:LIVE.asOf,ok:true};
 if(p.dayBrief&&p.dayBrief.plans)for(const pl of p.dayBrief.plans){const i=LIVE.instruments.find(x=>x.symbol===pl.symbol);
 if(i){pl.signal=i.signal;pl.grade=i.grade;pl.regime=i.regime;pl.regimeScore=i.regimeScore;pl.price=i.price;pl.vwap=i.vwap;pl.target=i.target;pl.invalidation=i.invalidation;pl.bounce=i.bounce?{state:i.bounce.state,label:i.bounce.label,detail:i.bounce.detail}:pl.bounce;}}}
-render();tick();}
+render();tick();try{checkAreaWarningAlerts()}catch(e){}}
 async function liveTick(){if(!SEED||!window.MVLive||MVLive.state.running)return;MVLive.state.running=true;
 try{LIVE=await MVLive.computeLive(SEED);applyLive();}
 catch(e){MVLive.state.liveOk=false;MVLive.state.lastError=String(e&&e.message||e);if(D)render();}
@@ -5649,6 +5698,41 @@ shHtml=`<div class="kv small"><span class="mut">Shadow exact signal (ungraded)</
 return `<div class="inset" style="margin-top:10px"><div class="lbl">Exact CME volume profile · sampled cumulative delta · shadow signal · display-only, no vote/grade/size</div>
 ${vpHtml}${cdHtml}${shHtml}
 <div class="mut small">Profile is an OHLCV approximation (candle volume spread across its range — not trade-at-price, not dark pool; HVN/POC are futures volume nodes). Cumulative delta counts sampled collector windows only, gaps excluded. Shadow mirrors core thresholds on exact candles, pre-environment, archived for grading.</div></div>`}
+
+function areaWarningsBlock(i){if(i.symbol!=='ES'&&i.symbol!=='NQ')return'';const xs=exactState(i);if(!xs||!xs.ex)return'';
+if(!xs.fresh)return `<div class="inset small" style="margin-top:10px"><span class="lbl">Approaching-area warnings</span> <span class="mut">exact CME STALE (${xs.ageLabel}) — warnings stand down, not estimated from proxy.</span></div>`;
+const aw=i.areaWarnings;const ws=aw?aw.warnings:((xs.ex.areaWarnings)||[]);
+if(!ws.length)return `<div class="inset small" style="margin-top:10px"><span class="lbl">Approaching-area warnings</span> <span class="mut">none — price not within approach band of a key exact area.</span></div>`;
+const tone=c=>c==='TRAP RISK'||c==='SWEPT'?'#f87171':c==='REJECTION'?'#fb923c':c==='ACCEPTANCE'?'#4ade80':c==='SWEEP WATCH'?'#fbbf24':'#22d3ee';
+return `<div class="inset" style="margin-top:10px;border:1px solid #fbbf24"><div class="lbl">⚠ Approaching-area warnings · exact CME · display-only, uncalibrated, no vote/grade/size</div>
+${ws.map(w=>`<div style="margin:6px 0;padding:6px;border-left:3px solid ${tone(w.class)}">
+<div class="row spread"><b style="color:${tone(w.class)}">${esc(w.label)}</b><span class="mono small">${w.distancePts>0?'+':''}${fmt(w.distancePts,decOf(i))} pts · ${esc(w.direction)} · ${esc(w.state)}</span></div>
+<div class="small mut">${(w.evidence||[]).map(esc).join(' · ')}</div>
+<div class="small">Confirm/invalidate: ${esc(w.confirmation||'')} · expires ${etTime(w.expiresAtMs)} ET · cooldown ${w.cooldownMins}m</div></div>`).join('')}
+<div class="mut small">Context, not prediction: trap/accumulation/sweep labels are uncalibrated priors from exact candles/profile/tape (quote-rule inferred aggressor, sampled cum. delta). Episodes archived for grading.</div></div>`}
+function keyLevelsBlock(i){if(i.symbol!=='ES'&&i.symbol!=='NQ')return'';const xs=exactState(i);if(!xs||!xs.ex)return'';
+if(!xs.fresh)return `<div class="inset small" style="margin-top:10px"><span class="lbl">Key Level Watch</span> <span class="mut">exact CME STALE (${xs.ageLabel}) — hidden, not estimated from proxy.</span></div>`;
+const kl=i.keyLevels||xs.ex.keyLevels;if(!kl)return'';
+const dec=decOf(i),on=(kl.overnight&&kl.overnight.overnight)||(xs.ex.overnight&&xs.ex.overnight.overnight)||{};
+const row=g=>`<div style="margin:5px 0"><div class="kv small"><span><b>${esc(g.label)}</b> <span class="mut">${esc((g.sources||[g.source]).join(' + '))}${g.confluenceCount>1?' · confluence ×'+g.confluenceCount:''}</span></span>
+<span class="v mono">${fmt(g.level,dec)} · ${g.distancePts>0?'+':''}${fmt(g.distancePts,dec)} pts · <b>${esc(g.state)}</b>${g.tappedAtMs?' · tapped '+etTime(g.tappedAtMs)+' ET':''}</span></div>
+<div class="small mut">${esc(g.scenario||'')}</div></div>`;
+return `<div class="inset" style="margin-top:10px"><div class="lbl">🗝 Key Level Watch · overnight Globex + prior day + session · exact CME, display-only</div>
+<div class="small mut">Overnight ${on.available?`coverage ${fmt(on.coveragePct,0)}% · H ${fmt(on.high,dec)} / L ${fmt(on.low,dec)} · VWAP ${fmt(on.vwap,dec)}${on.profile?' · POC '+fmt(on.profile.poc,dec)+' · VA '+fmt(on.profile.valueAreaLow,dec)+'–'+fmt(on.profile.valueAreaHigh,dec):''}`:'history unavailable — overnight levels not faked'} · approach band ${fmt(kl.approachBandPts,dec)} pts</div>
+<div class="lbl" style="margin-top:6px">Above (resistance)</div>${(kl.above||[]).map(row).join('')||'<div class="small mut">none marked</div>'}
+<div class="lbl" style="margin-top:6px">Below (support)</div>${(kl.below||[]).map(row).join('')||'<div class="small mut">none marked</div>'}
+<div class="mut small">${esc(kl.note||'')}</div></div>`}
+const areaWarnSeen=new Set(JSON.parse(localStorage.getItem('mvAreaWarnSeenV1')||'[]'));
+function checkAreaWarningAlerts(){if(!D||!D.payload||!window.MVPlanSync||!MVPlanSync.emit)return;
+for(const i of D.payload.instruments){const ws=(i.areaWarnings&&i.areaWarnings.warnings)||[];
+for(const w of ws){if(!w.isNewEpisode||!w.episodeId||areaWarnSeen.has(w.episodeId))continue;
+if(!['TRAP RISK','SWEPT','REJECTION','ACCEPTANCE','SWEEP WATCH'].includes(w.class))continue;
+areaWarnSeen.add(w.episodeId);
+MVPlanSync.emit({id:'area:'+w.episodeId,key:'area-warning',title:'⚠ '+i.symbol+' '+w.label,
+msg:w.state+' · '+w.distancePts+' pts away. Confirm/invalidate: '+(w.confirmation||''),
+kind:(w.class==='TRAP RISK'||w.class==='SWEPT')?'danger':'warn',at:Date.now(),
+meta:'exact CME area warning · display-only, uncalibrated',source:'market-vision'});}}
+try{localStorage.setItem('mvAreaWarnSeenV1',JSON.stringify([...areaWarnSeen].slice(-200)))}catch(e){}}
 function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=decOf(i),sz=i.sizing||{};
 const changed=prevState[i.symbol]&&prevState[i.symbol]!==i.signal;
 const xs=exactState(i),ex=xs?xs.ex:null,exactFresh=!!(xs&&xs.fresh);
@@ -5668,6 +5752,8 @@ ${tagBlock(i,D.payload.environment)}
 ${bounceBlock(i)}
 ${zonesBlock(i)}
 ${exactProfileBlock(i)}
+${areaWarningsBlock(i)}
+${keyLevelsBlock(i)}
 <div class="grid2md" style="gap:10px;margin-top:10px">
 <div class="inset"><div class="lbl">Invalidation · ${i.invalidationSource==='exact-cme'?'exact CME level':'proxy level'}</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">${fmt(i.invalidation,dec)}${i.invalidationSource==='exact-cme'?'':fut(i,i.invalidation,dec)}</div><div class="mut small">${i.invalidation!=null?fmt(Math.abs(i.invalidation-(i.invalidationSource==='exact-cme'&&i.exactCme?i.exactCme.last:(livePx[i.symbol]||i.price))),dec)+' pts away':''}</div></div>
 <div class="inset"><div class="lbl">Target · ${i.targetSource==='exact-cme'?'exact CME level':'proxy level'}</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">${fmt(i.target,dec)}${i.targetSource==='exact-cme'?'':fut(i,i.target,dec)}</div><div class="mut small">${i.target!=null?fmt(Math.abs(i.target-(i.targetSource==='exact-cme'&&i.exactCme?i.exactCme.last:(livePx[i.symbol]||i.price))),dec)+' pts away':''}</div>

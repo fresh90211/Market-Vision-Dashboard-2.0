@@ -148,15 +148,11 @@ def quote_token(access_token):
 
 
 def session_from_ms(now=None):
-    """Candle history start: 9:25 AM ET of the current/most-recent RTH day."""
-    now_et = (now or datetime.now(timezone.utc)).astimezone(ET)
-    day = now_et.date()
-    start = datetime(day.year, day.month, day.day, 9, 25, tzinfo=ET)
-    if now_et < start:  # premarket: yesterday's RTH session is the reference
-        start -= timedelta(days=1)
-    while start.weekday() >= 5:
-        start -= timedelta(days=1)
-    return int(start.timestamp() * 1000)
+    """Candle history start: prior trading day 9:25 AM ET, so one backfill
+    covers prior RTH + overnight Globex + today. Coverage is measured in
+    overnight_block; missing history is labeled, never faked."""
+    now_ms = int((now or datetime.now(timezone.utc)).timestamp() * 1000)
+    return session_windows(now_ms)["historyFromMs"]
 
 
 class TapeAggregator:
@@ -807,6 +803,748 @@ def update_shadow_log(snapshot, log):
     return log
 
 
+# ---------------------------------------------------------------------------
+# Approaching-area warnings (trap / accumulation / sweep), display-only.
+#
+# Context classification, NOT prediction: price near a key exact-CME area
+# is labeled with what the tape/candles are doing there. Uncalibrated
+# priors; no vote/grade/gate/sizing/alert-signal change. Episodes are
+# archived (exact_area_warning_log.json) for forward grading; re-warning
+# the same area+class inside the cooldown does not create a new episode.
+# ---------------------------------------------------------------------------
+AREA_WARN_LOG = os.environ.get("MV_EXACT_AREA_WARN_LOG") or os.path.join(
+    _HERE, "exact_area_warning_log.json")
+AREA_WARN_COOLDOWN_MS = 20 * 60000
+AREA_WARN_EXPIRY_MS = 15 * 60000
+# Approach distance: ATR-aware, ES/NQ scaled, env-tunable multiplier.
+AREA_WARN_CFG = {
+    "ES": {"floor": 4.0, "cap": 15.0, "round": 25.0, "sweepMin": 1.0},
+    "NQ": {"floor": 12.0, "cap": 45.0, "round": 100.0, "sweepMin": 3.0},
+}
+
+
+def _atr(bars, n=14):
+    """Mean true range of last n closed 1m bars (pts)."""
+    closed = bars[-n - 1:]
+    trs = []
+    for i in range(1, len(closed)):
+        c, p = closed[i], closed[i - 1]
+        trs.append(max(c[2] - c[3], abs(c[2] - p[4]), abs(c[3] - p[4])))
+    return sum(trs) / len(trs) if trs else None
+
+
+def _exact_zones(bars, px, atr):
+    """Python mirror of engine_extras recomputeZones (base+departure,
+    5m + 1m scans, same thresholds) so zone edges can feed warnings and
+    the episode archive. Returns live (unbroken) zones nearest-first."""
+    if not bars or not atr:
+        return []
+    buckets = {}
+    for c in bars:
+        k = c[0] - c[0] % 300000
+        b = buckets.setdefault(k, [k, c[1], c[2], c[3], c[4]])
+        b[2] = max(b[2], c[2]); b[3] = min(b[3], c[3]); b[4] = c[4]
+    c5 = [buckets[k] for k in sorted(buckets)]
+    found = []
+
+    def scan(lst, base_len, dep_len, max_base_atr, step_ms, tf, range_sub):
+        for ix in range(0, len(lst) - range_sub):
+            base = lst[ix:ix + base_len]
+            hi = max(c[2] for c in base); lo = min(c[3] for c in base)
+            if hi - lo > max_base_atr * atr or hi - lo <= 0:
+                continue
+            dep = lst[ix + base_len:ix + base_len + dep_len]
+            if not dep:
+                continue
+            up = max(c[4] for c in dep) - hi
+            dn = lo - min(c[4] for c in dep)
+            if up >= 0.6 * atr and up > dn:
+                kind, strength = "demand", up / atr
+            elif dn >= 0.6 * atr:
+                kind, strength = "supply", dn / atr
+            else:
+                continue
+            created = dep[-1][0] + step_ms
+            after = [c for c in bars if c[0] >= created]
+            broken = any(c[4] < lo if kind == "demand" else c[4] > hi
+                         for c in after)
+            episodes, inside = 0, False
+            for c in after:
+                now_in = c[3] <= hi and c[2] >= lo
+                if now_in and not inside:
+                    episodes += 1
+                inside = now_in
+            found.append({"kind": kind, "low": lo, "high": hi,
+                          "mid": (lo + hi) / 2, "createdAt": created,
+                          "strengthAtr": round(strength, 2),
+                          "tests": episodes, "broken": broken,
+                          "timeframe": tf})
+
+    scan(c5, 3, 2, 1.3, 300000, "5m", 4)
+    scan(bars, 5, 3, 0.7, 60000, "1m", 8)
+    found.sort(key=lambda z: (-z["strengthAtr"], -z["createdAt"]))
+    kept = []
+    for z in found:
+        if not any(z["kind"] == k["kind"] and z["low"] <= k["high"]
+                   and z["high"] >= k["low"] for k in kept):
+            kept.append(z)
+    live = [z for z in kept if not z["broken"]]
+    for z in live:
+        z["distPts"] = (z["low"] - px if px < z["low"]
+                        else z["high"] - px if px > z["high"] else 0.0)
+        z["inZone"] = z["low"] <= px <= z["high"]
+    return sorted(live, key=lambda z: abs(z["distPts"]))[:6]
+
+
+def area_warnings(symbol, bars, px, vwap, orb, profile, tape, cum_delta,
+                  day_high, day_low, prev_close, now_ms, extra_areas=None):
+    """Classify exact-CME areas price is approaching/testing.
+
+    bars: exact 1m [t,o,h,l,c,v,...] RTH bars. Returns warning dicts
+    (display-only, uncalibrated). Empty when inputs are insufficient —
+    never estimated from proxy."""
+    cfg = AREA_WARN_CFG[symbol]
+    dec = 1 if symbol == "ES" else 0
+    closed = [b for b in bars if b[0] + 60000 <= now_ms + 5000]
+    if px is None or len(closed) < 20:
+        return []
+    atr1 = _atr(closed) or (2.0 if symbol == "ES" else 6.0)
+    atr5 = atr1 * 2.2  # rough 5m scale for approach distance
+    try:
+        mult = float(os.environ.get("MV_AREA_WARN_ATR_MULT", "1.0"))
+    except ValueError:
+        mult = 1.0
+    approach = max(cfg["floor"], min(cfg["cap"], 0.9 * atr5 * mult))
+    # VWAP sigma bands from exact bars (volume-weighted, typical price).
+    sigma = None
+    if vwap is not None:
+        tv = sum(b[5] or 0 for b in closed)
+        if tv > 0:
+            var = sum((b[5] or 0) * (((b[2] + b[3] + b[4]) / 3) - vwap) ** 2
+                      for b in closed) / tv
+            sigma = math.sqrt(var) if var > 0 else None
+    areas = []
+
+    def add(kind, label, level, low=None, high=None, sweepable=False,
+            trap_prone=False):
+        if level is None or not math.isfinite(level):
+            return
+        areas.append({"kind": kind, "label": label, "level": float(level),
+                      "low": float(low if low is not None else level),
+                      "high": float(high if high is not None else level),
+                      "sweepable": sweepable, "trapProne": trap_prone})
+
+    if profile:
+        add("poc", "POC", profile.get("poc"), trap_prone=True)
+        add("vah", "Value-area high", profile.get("valueAreaHigh"),
+            trap_prone=True)
+        add("val", "Value-area low", profile.get("valueAreaLow"),
+            trap_prone=True)
+        for n in profile.get("highVolumeNodes") or []:
+            add("hvn", "HVN", n.get("price"), n.get("low"), n.get("high"),
+                trap_prone=True)
+        for n in profile.get("lowVolumeNodes") or []:
+            add("lvn", "LVN (thin)", n.get("price"), n.get("low"),
+                n.get("high"))
+    for z in _exact_zones(closed, px, atr5):
+        edge = z["high"] if z["kind"] == "demand" else z["low"]
+        add(z["kind"] + "-zone",
+            "%s zone %s–%s (%s, %s×ATR, tested ×%d)" % (
+                z["kind"], round(z["low"], dec), round(z["high"], dec),
+                z["timeframe"], z["strengthAtr"], z["tests"]),
+            edge, z["low"], z["high"], trap_prone=True)
+    if orb:
+        add("orb-high", "ORB high", orb.get("high"), sweepable=True,
+            trap_prone=True)
+        add("orb-low", "ORB low", orb.get("low"), sweepable=True,
+            trap_prone=True)
+        if orb.get("high") is not None and orb.get("low") is not None:
+            add("orb-mid", "ORB mid", (orb["high"] + orb["low"]) / 2)
+    if vwap is not None:
+        add("vwap", "VWAP", vwap, trap_prone=True)
+        if sigma:
+            add("vwap+1s", "VWAP +1σ", vwap + sigma)
+            add("vwap-1s", "VWAP −1σ", vwap - sigma)
+            add("vwap+2s", "VWAP +2σ", vwap + 2 * sigma, trap_prone=True)
+            add("vwap-2s", "VWAP −2σ", vwap - 2 * sigma, trap_prone=True)
+    sess_hi = max(b[2] for b in closed); sess_lo = min(b[3] for b in closed)
+    add("session-high", "Session high", sess_hi, sweepable=True)
+    add("session-low", "Session low", sess_lo, sweepable=True)
+    # Summary day high/low span the Globex day (overnight included);
+    # candle history starts 9:25 ET, so this is the overnight-extreme
+    # reference available — labeled as day, not pure overnight.
+    if day_high is not None and abs(day_high - sess_hi) > 0.25:
+        add("day-high", "Day high (Globex)", day_high, sweepable=True)
+    if day_low is not None and abs(day_low - sess_lo) > 0.25:
+        add("day-low", "Day low (Globex)", day_low, sweepable=True)
+    add("prev-close", "Prior close", prev_close)
+    # Prior 5m swing extremes (fractal, excluding the forming tail).
+    buckets = {}
+    for c in closed:
+        k = c[0] - c[0] % 300000
+        b = buckets.setdefault(k, [k, c[1], c[2], c[3], c[4]])
+        b[2] = max(b[2], c[2]); b[3] = min(b[3], c[3]); b[4] = c[4]
+    c5 = [buckets[k] for k in sorted(buckets)]
+    swings_h, swings_l = [], []
+    for i in range(2, len(c5) - 2):
+        c = c5[i]
+        if c[2] > c5[i-1][2] and c[2] > c5[i-2][2] and \
+                c[2] >= c5[i+1][2] and c[2] >= c5[i+2][2]:
+            swings_h.append(c[2])
+        if c[3] < c5[i-1][3] and c[3] < c5[i-2][3] and \
+                c[3] <= c5[i+1][3] and c[3] <= c5[i+2][3]:
+            swings_l.append(c[3])
+    for v in swings_h[-2:]:
+        if abs(v - sess_hi) > 0.25:
+            add("swing-high", "Prior swing high", v, sweepable=True)
+    for v in swings_l[-2:]:
+        if abs(v - sess_lo) > 0.25:
+            add("swing-low", "Prior swing low", v, sweepable=True)
+    # Round numbers only as confluence with another area.
+    rnd = cfg["round"]
+    for v in (math.floor(px / rnd) * rnd, math.ceil(px / rnd) * rnd):
+        if v and any(abs(a["level"] - v) <= 0.35 * approach for a in areas):
+            add("round", "Round %s" % round(v, dec), v)
+
+    for ea in extra_areas or []:
+        add(ea["kind"], ea["label"], ea.get("level"), ea.get("low"),
+            ea.get("high"), sweepable=ea.get("sweepable", False),
+            trap_prone=ea.get("trapProne", False))
+    # Merge confluence: areas within merge tolerance become one warning
+    # carrying every label (strongest context, one chip — no spam).
+    merge_tol = max(0.5, 0.15 * approach)
+    areas.sort(key=lambda a: abs(a["level"] - px))
+    groups = []
+    for a in areas:
+        g = next((g for g in groups
+                  if abs(g["level"] - a["level"]) <= merge_tol), None)
+        if g:
+            g["confluence"].append(a["label"])
+            g["kinds"].append(a["kind"])
+            g["sweepable"] = g["sweepable"] or a["sweepable"]
+            g["trapProne"] = g["trapProne"] or a["trapProne"]
+            g["low"] = min(g["low"], a["low"]); g["high"] = max(g["high"], a["high"])
+        else:
+            groups.append(dict(a, confluence=[a["label"]],
+                               kinds=[a["kind"]]))
+
+    tape = tape or {}
+    tape_dp = tape.get("deltaPct")
+    tape_fresh = bool(tape.get("windowEndMs")
+                      and now_ms - tape["windowEndMs"] <= 4 * 60000
+                      and (tape.get("tradeCount") or 0) >= 10)
+    absorption = bool((tape.get("absorption") or {}).get("candidate")) \
+        and tape_fresh
+    delta_flip = bool((tape.get("deltaFlip") or {}).get("candidate")) \
+        and tape_fresh
+    rel_vol = tape.get("relVolumeRate") if tape_fresh else None
+    cum_dp = (cum_delta or {}).get("deltaPct")
+    recent = closed[-15:]
+    range15 = max(b[2] for b in recent) - min(b[3] for b in recent)
+    compressed = range15 <= 6.5 * atr1
+    last = closed[-1]
+    warnings = []
+    for g in groups:
+        level = g["level"]
+        dist = level - px
+        adist = abs(dist)
+        # Tested areas stay relevant slightly beyond approach distance
+        # (acceptance/rejection/swept are post-test states).
+        if adist > approach * 1.6:
+            continue
+        direction = 1 if dist > 0 else -1 if dist < 0 else 0
+        # Approach side: which side price is coming from. For a level
+        # above, breakout dir is +1; below, -1. Inside a zone band the
+        # nearer edge decides.
+        break_dir = direction if direction else (
+            1 if px <= (g["low"] + g["high"]) / 2 else -1)
+        # Already beyond the area: breakout direction is the side price
+        # accepted on, opposite the sign of (level - px).
+        closes_above = sum(1 for b in closed[-60:]
+                           if b[4] - level > 0.1 * atr1)
+        closes_below = sum(1 for b in closed[-60:]
+                           if level - b[4] > 0.1 * atr1)
+        if px > level and closes_above >= 2 and closes_below >= 2:
+            break_dir = 1
+        elif px < level and closes_below >= 2 and closes_above >= 2:
+            break_dir = -1
+        wick_beyond = 0.0
+        closes_beyond = 0
+        tests = 0
+        inside = False
+        for b in closed[-20:]:
+            beyond_wick = (b[2] - level) if break_dir > 0 else (level - b[3])
+            wick_beyond = max(wick_beyond, beyond_wick)
+            if (b[4] - level) * break_dir > 0.1 * atr1:
+                closes_beyond += 1
+            touch = b[3] <= g["high"] and b[2] >= g["low"]
+            if touch and not inside:
+                tests += 1
+            inside = touch
+        last_beyond = (last[4] - level) * break_dir
+        back_inside = -last_beyond
+        swept_wick = wick_beyond >= max(cfg["sweepMin"], 0.35 * atr1)
+        # Delta divergence vs the breakout/approach direction.
+        divergence = tape_fresh and tape_dp is not None and \
+            tape_dp * break_dir <= -15
+        cum_divergence = cum_dp is not None and cum_dp * break_dir <= -20
+        climax = rel_vol is not None and rel_vol >= 1.8
+        progress_beyond = max(0.0, last_beyond)
+        evidence = [
+            "%s pts away (approach band %s pts, ATR1m %s)" % (
+                round(adist, dec), round(approach, dec), round(atr1, dec))]
+        if len(g["confluence"]) > 1:
+            evidence.append("confluence: " + " + ".join(g["confluence"]))
+        if tests:
+            evidence.append("tested ×%d in last 20m" % tests)
+        if tape_fresh:
+            evidence.append(
+                "exact tape delta %s%% (%ss window, %s%% quote-rule)" % (
+                    tape_dp, tape.get("windowSeconds"),
+                    tape.get("quoteRulePct")))
+            if absorption:
+                evidence.append("absorption candidate: heavy flow, "
+                                "little progress (uncalibrated)")
+            if delta_flip:
+                evidence.append("delta flip in tape window")
+            if climax:
+                evidence.append("volume rate %s× baseline (climax zone)"
+                                % rel_vol)
+            big = (tape.get("largestPrints") or [None])[0]
+            if big and tape.get("baselineMinuteVolume") and \
+                    big.get("size", 0) >= 0.25 * tape["baselineMinuteVolume"]:
+                evidence.append("largest print %s @ %s (%s side, inferred)"
+                                % (big["size"], big["price"], big["side"]))
+        if cum_delta and cum_dp is not None:
+            evidence.append(
+                "sampled cum. delta %s%% (coverage %s%% of RTH, gaps "
+                "excluded)" % (cum_dp, cum_delta.get("coveragePctOfRth")))
+        if compressed:
+            evidence.append("range compression: 15m range %s pts"
+                            % round(range15, dec))
+
+        cls = state = None
+        crossed = closes_above >= 2 and closes_below >= 2
+        if crossed and closes_beyond >= 2 and last_beyond > 0.1 * atr1:
+            cls, state = "ACCEPTANCE", "accepted beyond area"
+        elif swept_wick and back_inside >= 0.15 * atr1 and g["sweepable"]:
+            cls, state = "SWEPT", "wick beyond + reclaim (stops likely run)"
+        elif swept_wick and back_inside >= 0.15 * atr1 and \
+                (absorption or delta_flip or divergence):
+            cls, state = "REJECTION", "tested and rejected"
+        elif adist <= approach and g["trapProne"] and \
+                (divergence or cum_divergence or absorption or climax) and \
+                progress_beyond <= 0.5 * atr1:
+            cls, state = "TRAP RISK", "break/approach into defended area"
+        elif adist <= approach and compressed and tests >= 2 and \
+                (absorption or (cum_dp is not None and abs(cum_dp) >= 20)):
+            cls = "ACCUMULATION WATCH" if break_dir < 0 or direction < 0 \
+                else "DISTRIBUTION WATCH"
+            state = "compression + repeated tests at area"
+        elif adist <= approach and g["sweepable"]:
+            cls, state = "SWEEP WATCH", "obvious extreme — stops likely beyond"
+        elif adist <= approach:
+            cls, state = "APPROACHING", "price entering key area"
+        else:
+            continue
+        confirm = {
+            "ACCEPTANCE": "holds beyond %s on retest with delta aligned"
+                          % round(level, dec),
+            "SWEPT": "follow-through away from %s; failure = acceptance "
+                     "back beyond" % round(level, dec),
+            "REJECTION": "continued closes away from %s" % round(level, dec),
+            "TRAP RISK": "trap confirmed if break fails back through %s; "
+                         "void if acceptance (2 closes beyond + delta "
+                         "aligned)" % round(level, dec),
+            "ACCUMULATION WATCH": "break of compression range with delta "
+                                  "aligned; void on acceptance through %s"
+                                  % round(level, dec),
+            "DISTRIBUTION WATCH": "break of compression range with delta "
+                                  "aligned; void on acceptance through %s"
+                                  % round(level, dec),
+            "SWEEP WATCH": "sweep = wick beyond %s + reclaim; acceptance "
+                           "beyond voids the fade read" % round(level, dec),
+            "APPROACHING": "watch acceptance vs rejection at %s"
+                           % round(level, dec),
+        }[cls]
+        weight = {"SWEPT": 90, "TRAP RISK": 85, "REJECTION": 80,
+                  "ACCEPTANCE": 70, "SWEEP WATCH": 60,
+                  "ACCUMULATION WATCH": 55, "DISTRIBUTION WATCH": 55,
+                  "APPROACHING": 40}[cls]
+        score = weight + 8 * (len(g["confluence"]) - 1) \
+            - 20 * min(1.0, adist / approach)
+        warnings.append({
+            "key": "%s|%s|%s|%s" % (symbol, cls, g["kinds"][0],
+                                    round(level / max(1.0, approach / 2))),
+            "symbol": symbol, "class": cls, "state": state,
+            "label": "%s — %s %s" % (cls, " + ".join(g["confluence"][:3]), round(level, dec)),
+            "area": {"kind": g["kinds"][0], "kinds": g["kinds"],
+                     "label": g["label"], "level": round(level, dec),
+                     "low": round(g["low"], dec),
+                     "high": round(g["high"], dec),
+                     "confluence": g["confluence"]},
+            "price": px, "distancePts": round(dist, dec),
+            "absDistancePts": round(adist, dec),
+            "direction": "above" if direction > 0 else
+                         "below" if direction < 0 else "at",
+            "approachBandPts": round(approach, dec),
+            "atr1mPts": round(atr1, dec), "tests20m": tests,
+            "evidence": evidence, "confirmation": confirm,
+            "invalidation": confirm,
+            "score": round(score, 1),
+            "asOfMs": now_ms, "expiresAtMs": now_ms + AREA_WARN_EXPIRY_MS,
+            "cooldownMins": AREA_WARN_COOLDOWN_MS // 60000,
+            "source": "exact-cme-area-warnings", "uncalibrated": True,
+            "note": ("display-only context, not a prediction; no vote/"
+                     "grade/sizing effect until graded"),
+        })
+    warnings.sort(key=lambda w: -w["score"])
+    return warnings[:4]
+
+
+def attach_area_warnings(snapshot):
+    """Compute warnings per instrument after cumDelta is attached."""
+    now_ms = snapshot["asOfMs"]
+    for sym in PRODUCTS:
+        inst = snapshot["instruments"][sym]
+        bars = [b for b in (inst.get("candles1m") or [])
+                if datetime.fromtimestamp(b[0] / 1000, tz=ET).hour * 60
+                + datetime.fromtimestamp(b[0] / 1000, tz=ET).minute >= 570]
+        px = inst.get("last") if inst.get("last") is not None \
+            else inst.get("bid")
+        try:
+            inst["keyLevels"] = key_levels(sym, inst, px, now_ms)
+            extra = []
+            for side in ("above", "below", "at"):
+                for g in ((inst.get("keyLevels") or {}).get(side) or []):
+                    if g["kind"].startswith(("overnight", "prior",
+                                             "large-print")):
+                        extra.append({"kind": g["kind"],
+                                      "label": g["label"],
+                                      "level": g["level"],
+                                      "sweepable": g["sweepable"],
+                                      "trapProne": g["trapProne"]})
+            inst["areaWarnings"] = area_warnings(
+                sym, bars, px, inst.get("sessionVwap"), inst.get("orb"),
+                inst.get("volumeProfile"), inst.get("tape"),
+                inst.get("cumDelta"), inst.get("dayHigh"),
+                inst.get("dayLow"), inst.get("prevClose"), now_ms,
+                extra_areas=extra)
+        except Exception as exc:
+            inst["areaWarnings"] = []
+            print("area warnings degraded %s: %s" % (sym, _sanitize(exc)))
+    return snapshot
+
+
+def update_area_warning_log(snapshot, log):
+    """Archive warning episodes; dedupe/cooldown per key (20m).
+
+    Sets warning['episodeId'] + ['isNewEpisode'] so the dashboard can
+    alert once per episode. State-class change = new key = new episode."""
+    if not isinstance(log, dict) or not isinstance(log.get("episodes"), list):
+        log = {"version": 1, "episodes": []}
+    date = session_date_et(snapshot["asOfMs"])
+    for sym in PRODUCTS:
+        inst = snapshot["instruments"][sym]
+        for w in inst.get("areaWarnings") or []:
+            prev = [e for e in reversed(log["episodes"])
+                    if e.get("key") == w["key"] and e.get("dateET") == date]
+            if prev and snapshot["asOfMs"] - prev[0]["atMs"] \
+                    < AREA_WARN_COOLDOWN_MS:
+                w["episodeId"] = prev[0]["episodeId"]
+                w["isNewEpisode"] = False
+                continue
+            episode_id = "%s:%s" % (w["key"], snapshot["asOfMs"])
+            w["episodeId"] = episode_id
+            w["isNewEpisode"] = True
+            log["episodes"].append({
+                "episodeId": episode_id, "dateET": date, "symbol": sym,
+                "contract": inst.get("contract"),
+                "atMs": snapshot["asOfMs"], "key": w["key"],
+                "class": w["class"], "state": w["state"],
+                "area": w["area"], "price": w["price"],
+                "distancePts": w["distancePts"],
+                "direction": w["direction"], "evidence": w["evidence"],
+                "confirmation": w["confirmation"],
+                "expiresAtMs": w["expiresAtMs"],
+                "source": "exact-cme-area-warnings",
+                "uncalibrated": True, "outcome": None})
+    log["episodes"] = log["episodes"][-5000:]
+    log["updatedAtMs"] = snapshot["asOfMs"]
+    return log
+
+
+# ---------------------------------------------------------------------------
+# Overnight Globex + prior-day levels -> Key Level Watch (display-only).
+# Candle history backfills from prior trading day 9:25 ET on each run, so
+# the 8:30 AM workflow gate does not lose the overnight session IF DXLink
+# serves the history. Coverage is measured and labeled; missing history
+# yields null fields, never estimates.
+# ---------------------------------------------------------------------------
+
+def _prev_trading_day(d):
+    d = d - timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d
+
+
+def session_windows(now_ms):
+    """Reference RTH day + prior RTH + overnight Globex windows (ET).
+
+    Overnight = prior calendar evening 18:00 ET (Sunday 18:00 for a
+    Monday session) through reference-day 9:30 ET. Holidays are not
+    modeled; coverage labels expose any shortfall."""
+    now_et = datetime.fromtimestamp(now_ms / 1000, tz=ET)
+    ref = now_et.date()
+    if now_et.hour * 60 + now_et.minute < 565:  # before 9:25: prior session
+        ref = _prev_trading_day(ref)
+    while ref.weekday() >= 5:
+        ref = _prev_trading_day(ref)
+    prior = _prev_trading_day(ref)
+    def ts(d, h, m):
+        return int(datetime(d.year, d.month, d.day, h, m,
+                            tzinfo=ET).timestamp() * 1000)
+    on_start_day = ref - timedelta(days=1)
+    return {
+        "refDate": ref.isoformat(), "priorDate": prior.isoformat(),
+        "priorRthStartMs": ts(prior, 9, 30), "priorRthEndMs": ts(prior, 16, 0),
+        "overnightStartMs": ts(on_start_day, 18, 0),
+        "overnightEndMs": ts(ref, 9, 30),
+        "premarketStartMs": ts(ref, 9, 25), "rthStartMs": ts(ref, 9, 30),
+        "historyFromMs": ts(prior, 9, 25),
+    }
+
+
+def _vwap_of(bars):
+    den = sum(b[5] or 0 for b in bars)
+    if not den:
+        return None
+    return round(sum((b[6] if len(b) > 6 and b[6] else b[4]) * (b[5] or 0)
+                     for b in bars) / den, 2)
+
+
+def overnight_block(symbol, bars, px, now_ms):
+    """Overnight Globex + prior-day distribution from exact candles."""
+    w = session_windows(now_ms)
+    dec = 1 if symbol == "ES" else 0
+    on = [b for b in bars if w["overnightStartMs"] <= b[0] < w["overnightEndMs"]]
+    prior = [b for b in bars
+             if w["priorRthStartMs"] <= b[0] < w["priorRthEndMs"]]
+    expected_on = max(1, (min(now_ms, w["overnightEndMs"])
+                          - w["overnightStartMs"]) // 60000)
+    atr_on = _atr(on, 30) if len(on) > 30 else None
+    zones = _exact_zones(on, px, atr_on * 2.2) if (on and px and atr_on) else []
+    prof = volume_profile(on, symbol, px) if len(on) >= 30 else None
+    prior_prof = volume_profile(prior, symbol, px) if len(prior) >= 30 else None
+    return {
+        "windows": w,
+        "overnight": {
+            "available": len(on) >= 30,
+            "barCount": len(on), "expectedBars": int(expected_on),
+            "coveragePct": round(min(100.0, 100.0 * len(on) / expected_on), 1),
+            "windowLabel": "Globex %s 18:00 ET → %s 09:30 ET" % (
+                (datetime.fromtimestamp(w["overnightStartMs"] / 1000, tz=ET)
+                 .strftime("%a %m/%d")), w["refDate"]),
+            "high": round(max(b[2] for b in on), dec) if on else None,
+            "low": round(min(b[3] for b in on), dec) if on else None,
+            "vwap": _vwap_of(on),
+            "volume": round(sum(b[5] or 0 for b in on)) if on else None,
+            "profile": prof,
+            "zones": [{"kind": z["kind"], "low": round(z["low"], dec),
+                       "high": round(z["high"], dec),
+                       "strengthAtr": z["strengthAtr"],
+                       "tests": z["tests"], "timeframe": z["timeframe"]}
+                      for z in zones[:4]],
+            "note": ("exact CME Globex candles backfilled from DXLink "
+                     "history; profile is OHLCV approximation, not "
+                     "trade-at-price; coverage labeled, gaps not filled"),
+        },
+        "priorDay": {
+            "available": len(prior) >= 30, "dateET": w["priorDate"],
+            "barCount": len(prior),
+            "high": round(max(b[2] for b in prior), dec) if prior else None,
+            "low": round(min(b[3] for b in prior), dec) if prior else None,
+            "close": round(prior[-1][4], dec) if prior else None,
+            "vwap": _vwap_of(prior),
+            "poc": (prior_prof or {}).get("poc"),
+            "valueAreaHigh": (prior_prof or {}).get("valueAreaHigh"),
+            "valueAreaLow": (prior_prof or {}).get("valueAreaLow"),
+            "note": "prior RTH exact candles; POC/value area OHLCV approx",
+        },
+    }
+
+
+def key_levels(symbol, inst, px, now_ms):
+    """Ranked Key Level Watch: overnight/prior/intraday/large-print
+    levels above/below with state + scenario text. Possible scenarios
+    only — confirmation/invalidation named, nothing guaranteed."""
+    dec = 1 if symbol == "ES" else 0
+    if px is None:
+        return None
+    on = (inst.get("overnight") or {}).get("overnight") or {}
+    pd_ = (inst.get("overnight") or {}).get("priorDay") or {}
+    prof = inst.get("volumeProfile") or {}
+    on_prof = on.get("profile") or {}
+    orb = inst.get("orb") or {}
+    cand = []
+
+    def add(kind, label, level, source, sweepable=False, trap=False,
+            tapped=None):
+        if level is None or not math.isfinite(level):
+            return
+        cand.append({"kind": kind, "label": label, "level": float(level),
+                     "source": source, "sweepable": sweepable,
+                     "trapProne": trap, "tappedAtMs": tapped})
+
+    add("overnight-high", "Overnight high", on.get("high"),
+        "overnight Globex", sweepable=True)
+    add("overnight-low", "Overnight low", on.get("low"),
+        "overnight Globex", sweepable=True)
+    add("overnight-vwap", "Overnight VWAP", on.get("vwap"),
+        "overnight Globex", trap=True)
+    add("overnight-poc", "Overnight POC", on_prof.get("poc"),
+        "overnight profile (OHLCV approx)", trap=True)
+    add("overnight-vah", "Overnight VAH", on_prof.get("valueAreaHigh"),
+        "overnight profile (OHLCV approx)", trap=True)
+    add("overnight-val", "Overnight VAL", on_prof.get("valueAreaLow"),
+        "overnight profile (OHLCV approx)", trap=True)
+    for n in on_prof.get("highVolumeNodes") or []:
+        add("overnight-hvn", "Overnight HVN", n.get("price"),
+            "overnight profile (OHLCV approx)", trap=True)
+    for n in on_prof.get("lowVolumeNodes") or []:
+        add("overnight-lvn", "Overnight LVN (thin)", n.get("price"),
+            "overnight profile (OHLCV approx)")
+    for z in on.get("zones") or []:
+        add("overnight-" + z["kind"] + "-zone",
+            "Overnight %s zone %s–%s" % (z["kind"], z["low"], z["high"]),
+            z["high"] if z["kind"] == "demand" else z["low"],
+            "overnight distribution (base+departure)", trap=True)
+    add("prior-high", "Prior day high", pd_.get("high"), "prior RTH",
+        sweepable=True)
+    add("prior-low", "Prior day low", pd_.get("low"), "prior RTH",
+        sweepable=True)
+    add("prior-close", "Prior close", pd_.get("close"), "prior RTH")
+    add("prior-vwap", "Prior VWAP", pd_.get("vwap"), "prior RTH", trap=True)
+    add("prior-poc", "Prior POC", pd_.get("poc"),
+        "prior profile (OHLCV approx)", trap=True)
+    add("poc", "Session POC", prof.get("poc"), "session profile", trap=True)
+    add("vah", "Session VAH", prof.get("valueAreaHigh"),
+        "session profile", trap=True)
+    add("val", "Session VAL", prof.get("valueAreaLow"),
+        "session profile", trap=True)
+    add("orb-high", "ORB high", orb.get("high"), "session ORB",
+        sweepable=True, trap=True)
+    add("orb-low", "ORB low", orb.get("low"), "session ORB",
+        sweepable=True, trap=True)
+    add("vwap", "Session VWAP", inst.get("sessionVwap"), "session",
+        trap=True)
+    tape = inst.get("tape") or {}
+    baseline = tape.get("baselineMinuteVolume")
+    for p in tape.get("largestPrints") or []:
+        if baseline and (p.get("size") or 0) >= 0.25 * baseline:
+            add("large-print",
+                "Large print %s (%s, inferred)" % (p["size"], p["side"]),
+                p.get("price"), "exact tape sampled window",
+                tapped=p.get("timeMs"))
+    if not cand:
+        return None
+    atr1 = _atr([b for b in (inst.get("candles1m") or [])]) or \
+        (2.0 if symbol == "ES" else 6.0)
+    cfg = AREA_WARN_CFG[symbol]
+    approach = max(cfg["floor"], min(cfg["cap"], 0.9 * atr1 * 2.2))
+    merge_tol = max(0.5, 0.15 * approach)
+    # Confluence count + merge near-duplicates (keep nearest label set).
+    cand.sort(key=lambda c: abs(c["level"] - px))
+    merged = []
+    for c in cand:
+        g = next((g for g in merged
+                  if abs(g["level"] - c["level"]) <= merge_tol), None)
+        if g:
+            g["confluence"].append(c["label"])
+            g["sources"].append(c["source"])
+            g["sweepable"] = g["sweepable"] or c["sweepable"]
+            g["trapProne"] = g["trapProne"] or c["trapProne"]
+        else:
+            merged.append(dict(c, confluence=[c["label"]],
+                               sources=[c["source"]]))
+    bars = [b for b in (inst.get("candles1m") or [])
+            if b[0] + 60000 <= now_ms + 5000]
+    for g in merged:
+        level, dist = g["level"], g["level"] - px
+        g["distancePts"] = round(dist, dec)
+        g["confluenceCount"] = len(g["confluence"])
+        break_dir = 1 if dist > 0 else -1
+        closes_above = sum(1 for b in bars[-60:]
+                           if b[4] - level > 0.1 * atr1)
+        closes_below = sum(1 for b in bars[-60:]
+                           if level - b[4] > 0.1 * atr1)
+        if px > level and closes_above >= 2 and closes_below >= 2:
+            break_dir = 1
+        elif px < level and closes_below >= 2 and closes_above >= 2:
+            break_dir = -1
+        closes_beyond = sum(1 for b in bars[-20:]
+                            if (b[4] - level) * break_dir > 0.1 * atr1)
+        wick_beyond = max([((b[2] - level) if break_dir > 0
+                            else (level - b[3])) for b in bars[-20:]]
+                          or [0])
+        tapped = [b[0] for b in bars if b[3] <= level <= b[2]]
+        if g["tappedAtMs"] is None and tapped:
+            g["tappedAtMs"] = tapped[-1]
+        last_beyond = (bars[-1][4] - level) * break_dir if bars else 0
+        if closes_above >= 2 and closes_below >= 2 and \
+                closes_beyond >= 2 and last_beyond > 0.1 * atr1:
+            state = "accepted"
+        elif wick_beyond >= max(cfg["sweepMin"], 0.35 * atr1) \
+                and last_beyond < -0.15 * atr1:
+            state = "swept/rejected"
+        elif tapped and now_ms - tapped[-1] <= 20 * 60000:
+            state = "tested"
+        elif abs(dist) <= approach:
+            state = "approaching"
+        else:
+            state = "watching"
+        g["state"] = state
+        # Next level beyond (flush/squeeze reference), LVN preferred.
+        beyond = [x for x in merged
+                  if (x["level"] - level) * break_dir > merge_tol]
+        beyond.sort(key=lambda x: abs(x["level"] - level))
+        nxt = beyond[0] if beyond else None
+        nxt_txt = ("%s %s" % (nxt["label"], round(nxt["level"], dec))
+                   if nxt else "next unmarked area")
+        if dist < 0:
+            g["scenario"] = (
+                "Support break: possible flush toward %s IF acceptance "
+                "(2 closes below %s) + delta confirms; rejection/sweep "
+                "back above = trap/reversal watch. Not guaranteed."
+                % (nxt_txt, round(level, dec)))
+        else:
+            g["scenario"] = (
+                "Resistance break: possible squeeze/continuation toward "
+                "%s IF acceptance (2 closes above %s) + delta confirms; "
+                "rejection/sweep back below = trap/reversal watch. "
+                "Not guaranteed." % (nxt_txt, round(level, dec)))
+        g["confirmation"] = ("acceptance: 2 closes beyond %s with exact "
+                             "tape delta aligned" % round(level, dec))
+        g["invalidation"] = ("rejection: wick beyond + reclaim of %s "
+                             "with absorption/delta flip" % round(level, dec))
+        g["level"] = round(level, dec)
+    above = sorted([g for g in merged if g["distancePts"] > 0],
+                   key=lambda g: g["distancePts"])[:4]
+    below = sorted([g for g in merged if g["distancePts"] < 0],
+                   key=lambda g: -g["distancePts"])[:4]
+    at = [g for g in merged if g["distancePts"] == 0]
+    return {"above": above, "below": below, "at": at,
+            "approachBandPts": round(approach, dec),
+            "overnightCoveragePct": on.get("coveragePct"),
+            "overnightAvailable": bool(on.get("available")),
+            "priorAvailable": bool(pd_.get("available")),
+            "note": ("ranked exact-CME key levels; scenarios are possible "
+                     "paths with confirmation/invalidation, never "
+                     "guaranteed; display-only, uncalibrated"),
+            "source": "exact-cme-key-levels", "uncalibrated": True}
+
+
 def build_snapshot(contracts, counts, latest, candles, snapshot_done,
                    candle_symbols, level, from_ms, tapes=None, window=None):
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
@@ -830,9 +1568,9 @@ def build_snapshot(contracts, counts, latest, candles, snapshot_done,
                          _num(e.get("vwap"))])
         # RTH session VWAP + ORB from exact 1m candles (display/reference;
         # signal engine still runs on proxy candles until rewired+graded).
-        rth = [b for b in bars
-               if datetime.fromtimestamp(b[0] / 1000, tz=ET).hour * 60
-               + datetime.fromtimestamp(b[0] / 1000, tz=ET).minute >= 570]
+        win = session_windows(now_ms)
+        rth = [b for b in bars if b[0] >= win["rthStartMs"]]
+        today_bars = [b for b in bars if b[0] >= win["premarketStartMs"]]
         vwap_num = sum((b[6] if b[6] else b[4]) * b[5] for b in rth)
         vwap_den = sum(b[5] for b in rth)
         orb_bars = [b for b in rth
@@ -862,7 +1600,7 @@ def build_snapshot(contracts, counts, latest, candles, snapshot_done,
             "dayLow": _num(s.get("dayLowPrice")),
             "prevClose": _num(s.get("prevDayClosePrice")),
             "openInterest": _num(s.get("openInterest")),
-            "candles1m": bars[-420:],
+            "candles1m": today_bars[-420:],
             "candleCount": len(bars),
             "candleSnapshotComplete": candle_symbols[p] in snapshot_done,
             "sessionVwap": round(vwap_num / vwap_den, 2) if vwap_den else None,
@@ -873,8 +1611,11 @@ def build_snapshot(contracts, counts, latest, candles, snapshot_done,
                             for et in ("Quote", "Trade", "Summary")},
             "tape": tape_block,
             "volumeProfile": volume_profile(rth, p, _num(t.get("price"))),
-            "shadow": shadow_signal(
+            "overnight": overnight_block(
                 p, bars, _num(t.get("price")) or _num(q.get("bidPrice")),
+                now_ms),
+            "shadow": shadow_signal(
+                p, today_bars, _num(t.get("price")) or _num(q.get("bidPrice")),
                 round(vwap_num / vwap_den, 2) if vwap_den else None,
                 ({"high": max(b[2] for b in orb_bars),
                   "low": min(b[3] for b in orb_bars)} if orb_bars else None),
@@ -924,6 +1665,13 @@ def main():
         _write_json_atomic(DELTA_STATE, delta_state)
     except Exception as exc:
         print("cumDelta state degraded: %s" % _sanitize(exc))
+    try:
+        attach_area_warnings(snapshot)
+        warn_log = update_area_warning_log(
+            snapshot, _load_json(AREA_WARN_LOG, {}))
+        _write_json_atomic(AREA_WARN_LOG, warn_log)
+    except Exception as exc:
+        print("area warnings degraded: %s" % _sanitize(exc))
     try:
         shadow_log = update_shadow_log(snapshot, _load_json(SHADOW_LOG, {}))
         _write_json_atomic(SHADOW_LOG, shadow_log)

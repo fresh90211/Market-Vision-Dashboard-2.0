@@ -170,3 +170,57 @@ Fresh-approved, display-only. No vote/grade/gate/sizing/alert change.
   signal/grade/sizing/alerts untouched.
 - Stale exact (>7m): profile/delta/shadow block renders STALE-hidden,
   never estimated from proxy.
+
+## Approaching-area warnings + overnight Key Level Watch (2026-12-22)
+
+Fresh-approved, display-only, uncalibrated priors. No vote/grade/gate/
+sizing change; labels are context, not predictions.
+
+- **Overnight Globex**: candle history backfills from prior trading day
+  9:25 ET each collector run (prior RTH + overnight 18:00→09:30 ET +
+  today), so the 8:30 AM workflow gate does not lose the overnight
+  session *if DXLink serves the history*. Coverage % (bars received /
+  expected minutes) is reported; unavailable history → overnight fields
+  null and labeled, never faked. Holidays are not modeled — coverage
+  exposes shortfalls. Overnight high/low/VWAP/volume, POC/VAH/VAL/
+  HVN/LVN (OHLCV approximation, same method/limits as session profile),
+  distribution zones (base+departure mirror on overnight candles).
+  Prior day high/low/close/VWAP/POC/VA from prior RTH candles.
+  Large-print levels come only from sampled tape windows (≥25% of
+  baseline minute volume, inferred side, timestamped).
+- **Key Level Watch**: ranked merged levels above/below (overnight,
+  prior, session profile/ORB/VWAP, large prints) with source(s),
+  confluence count, distance, last tapped time, and state
+  approaching/tested/swept-rejected/accepted/watching. Scenario text
+  is conditional: support break → possible flush to next level IF
+  acceptance (2 closes beyond) + delta confirms; resistance break →
+  possible squeeze/continuation on the same terms; rejection/sweep →
+  trap/reversal watch. Never guaranteed.
+- **Area warnings** (`areaWarnings`): APPROACHING within an ATR-aware
+  approach band (ES floor 4/cap 15 pts, NQ 12/45, ~0.9×ATR5m,
+  `MV_AREA_WARN_ATR_MULT` tunable) of POC/VAH/VAL/HVN/LVN, supply/
+  demand zone edges (exact zones mirrored in collector), ORB high/
+  low/mid, VWAP/±1σ/±2σ, session/day extremes, prior swings, round-
+  number confluence, overnight/prior key levels. Classification:
+  TRAP RISK (approach/break into defended area + delta divergence/
+  absorption/climax, little progress), ACCUMULATION/DISTRIBUTION
+  WATCH (compression + repeated tests + absorption or cum-delta
+  building), SWEEP WATCH (obvious extreme, stops likely beyond),
+  SWEPT (wick beyond + reclaim), REJECTION (test + absorption/flip/
+  divergence + back inside), ACCEPTANCE (crossing + 2 closes beyond).
+  Confluent areas merge into one warning. Each carries evidence
+  (distance/ATR, tape delta + quote-rule %, absorption/flip/climax,
+  sampled cum-delta + coverage, bounce/pressure context in-page),
+  confirmation/invalidation, 15m expiry, 20m episode cooldown.
+- **Archive/alerts**: episodes append to `exact_area_warning_log.json`
+  (workflow-committed; seed embeds tail 200 as
+  `payload.areaWarningArchive`, report-card-ready, outcome ungraded).
+  New TRAP/SWEPT/REJECTION/ACCEPTANCE/SWEEP episodes emit one deduped
+  Trading Plan sound/visual alert (existing alert hook, only when plan
+  alerts enabled; localStorage dedupe by episodeId).
+- **Limits**: profile levels are OHLCV approximations; tape delta is
+  quote-rule inferred and sampled (gaps excluded); cum-delta coverage
+  labeled; overnight history depends on DXLink backfill depth (first
+  live run must confirm bar counts/coverage); thresholds uncalibrated
+  until episodes are graded. Stale exact (>7m): warnings/Key Level
+  Watch stand down labeled STALE, never proxy-estimated.
