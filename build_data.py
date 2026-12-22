@@ -2367,7 +2367,7 @@ def latest_dos_brief(today):
     latest dated brief file; stale-labeled when it is not today's. Public
     link re-shared daily under Fresh's Nov 5 standing approval."""
     import glob, re
-    roots = [os.path.expanduser("~/workspace/goals/d-o-s-morning-brief/briefs"),
+    roots = [".", os.path.expanduser("~/workspace/goals/d-o-s-morning-brief/briefs"),
              os.path.expanduser("~/workspace/goals/d-o-s-morning-brief/hidden_files")]
     best = None
     for root in roots:
