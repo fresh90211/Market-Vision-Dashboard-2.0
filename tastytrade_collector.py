@@ -935,14 +935,14 @@ def area_warnings(symbol, bars, px, vwap, orb, profile, tape, cum_delta,
                       "sweepable": sweepable, "trapProne": trap_prone})
 
     if profile:
-        add("poc", "POC", profile.get("poc"), trap_prone=True)
-        add("vah", "Value-area high", profile.get("valueAreaHigh"),
-            trap_prone=True)
-        add("val", "Value-area low", profile.get("valueAreaLow"),
-            trap_prone=True)
+        add("poc", "POC (volume shelf)", profile.get("poc"), sweepable=True, trap_prone=True)
+        add("vah", "Value-area high (volume shelf)",
+            profile.get("valueAreaHigh"), sweepable=True, trap_prone=True)
+        add("val", "Value-area low (volume shelf)",
+            profile.get("valueAreaLow"), sweepable=True, trap_prone=True)
         for n in profile.get("highVolumeNodes") or []:
-            add("hvn", "HVN", n.get("price"), n.get("low"), n.get("high"),
-                trap_prone=True)
+            add("hvn", "HVN (volume shelf)", n.get("price"), n.get("low"),
+                n.get("high"), sweepable=True, trap_prone=True)
         for n in profile.get("lowVolumeNodes") or []:
             add("lvn", "LVN (thin)", n.get("price"), n.get("low"),
                 n.get("high"))
@@ -1000,11 +1000,19 @@ def area_warnings(symbol, bars, px, vwap, orb, profile, tape, cum_delta,
     for v in swings_l[-2:]:
         if abs(v - sess_lo) > 0.25:
             add("swing-low", "Prior swing low", v, sweepable=True)
+    # Equal lows/highs: repeated 5m extremes = obvious stop shelf.
+    for vals, kind, label in ((swings_l, "equal-low", "Equal lows"),
+                              (swings_h, "equal-high", "Equal highs")):
+        for v in vals:
+            if sum(1 for x in vals if abs(x - v) <= 0.25 * atr1) >= 2:
+                add(kind, label + " (stop shelf)", v, sweepable=True,
+                    trap_prone=True)
+                break
     # Round numbers only as confluence with another area.
     rnd = cfg["round"]
     for v in (math.floor(px / rnd) * rnd, math.ceil(px / rnd) * rnd):
         if v and any(abs(a["level"] - v) <= 0.35 * approach for a in areas):
-            add("round", "Round %s" % round(v, dec), v)
+            add("round", "Round %s" % round(v, dec), v, sweepable=True)
 
     for ea in extra_areas or []:
         add(ea["kind"], ea["label"], ea.get("level"), ea.get("low"),
@@ -1012,7 +1020,7 @@ def area_warnings(symbol, bars, px, vwap, orb, profile, tape, cum_delta,
             trap_prone=ea.get("trapProne", False))
     # Merge confluence: areas within merge tolerance become one warning
     # carrying every label (strongest context, one chip — no spam).
-    merge_tol = max(0.5, 0.15 * approach)
+    merge_tol = max(0.5, 0.35 * approach)
     areas.sort(key=lambda a: abs(a["level"] - px))
     groups = []
     for a in areas:
@@ -1123,9 +1131,52 @@ def area_warnings(symbol, bars, px, vwap, orb, profile, tape, cum_delta,
             evidence.append("range compression: 15m range %s pts"
                             % round(range15, dec))
 
+        # Liquidity shelf: volume node / value edge / round / equal
+        # extremes / overnight-session extreme confluence (Fresh Dec 22
+        # 11 AM NQ: HVN+VAL+round shelf swept & reclaimed, warning had
+        # read ACCEPTANCE). Shelf states outrank generic acceptance.
+        shelf_kinds = {"poc", "vah", "val", "hvn", "round", "equal-low",
+                       "equal-high", "session-high", "session-low",
+                       "day-high", "day-low", "swing-high", "swing-low",
+                       "overnight-high", "overnight-low", "orb-high",
+                       "orb-low"}
+        is_shelf = bool(shelf_kinds.intersection(g["kinds"]))
+        move15 = closed[-1][4] - closed[-16][4] if len(closed) >= 16 else 0
+        extended = abs(move15) >= 2.5 * atr1 and \
+            (move15 * break_dir) > 0
+        vols = sorted(b[5] or 0 for b in closed[-21:-1])
+        med_vol = vols[len(vols) // 2] if vols else 0
+        reclaim_bar = None
+        for b in closed[-3:]:
+            # Either side: wick through shelf, close back across it.
+            swept_dn = level - b[3] >= max(cfg["sweepMin"], 0.2 * atr1) \
+                and b[4] > level
+            swept_up = b[2] - level >= max(cfg["sweepMin"], 0.2 * atr1) \
+                and b[4] < level
+            if (swept_dn or swept_up) and med_vol and \
+                    (b[5] or 0) >= 1.8 * med_vol:
+                reclaim_bar = b
+        if is_shelf:
+            evidence.append("liquidity shelf: " + " + ".join(
+                sorted(shelf_kinds.intersection(g["kinds"]))) +
+                " (stops likely beyond, inferred — not seen)")
+        if extended:
+            evidence.append("extended move into shelf: %s pts/15m"
+                            % round(move15, dec))
+        if reclaim_bar is not None:
+            evidence.append("reclaim bar volume %s = %s× recent median"
+                            % (round(reclaim_bar[5] or 0),
+                               round((reclaim_bar[5] or 0) / med_vol, 1)))
         cls = state = None
         crossed = closes_above >= 2 and closes_below >= 2
-        if crossed and closes_beyond >= 2 and last_beyond > 0.1 * atr1:
+        if is_shelf and reclaim_bar is not None:
+            cls, state = ("SWEPT/RECLAIM",
+                          "wick beyond shelf + reclaim on volume climax")
+        elif is_shelf and adist <= approach and extended:
+            cls, state = ("SWEEP WATCH",
+                          "extended into liquidity shelf — sweep/reclaim "
+                          "risk before acceptance")
+        elif crossed and closes_beyond >= 2 and last_beyond > 0.1 * atr1:
             cls, state = "ACCEPTANCE", "accepted beyond area"
         elif swept_wick and back_inside >= 0.15 * atr1 and g["sweepable"]:
             cls, state = "SWEPT", "wick beyond + reclaim (stops likely run)"
@@ -1152,6 +1203,10 @@ def area_warnings(symbol, bars, px, vwap, orb, profile, tape, cum_delta,
                           % round(level, dec),
             "SWEPT": "follow-through away from %s; failure = acceptance "
                      "back beyond" % round(level, dec),
+            "SWEPT/RECLAIM": "confirm: follow-through away from shelf %s "
+                             "+ absorption/delta flip; invalidate: "
+                             "acceptance (2 closes beyond %s)"
+                             % (round(level, dec), round(level, dec)),
             "REJECTION": "continued closes away from %s" % round(level, dec),
             "TRAP RISK": "trap confirmed if break fails back through %s; "
                          "void if acceptance (2 closes beyond + delta "
@@ -1162,13 +1217,15 @@ def area_warnings(symbol, bars, px, vwap, orb, profile, tape, cum_delta,
             "DISTRIBUTION WATCH": "break of compression range with delta "
                                   "aligned; void on acceptance through %s"
                                   % round(level, dec),
-            "SWEEP WATCH": "sweep = wick beyond %s + reclaim; acceptance "
-                           "beyond voids the fade read" % round(level, dec),
+            "SWEEP WATCH": "confirm: wick beyond shelf %s + reclaim close "
+                           "back + volume climax/absorption; invalidate: "
+                           "acceptance (2 closes beyond %s)"
+                           % (round(level, dec), round(level, dec)),
             "APPROACHING": "watch acceptance vs rejection at %s"
                            % round(level, dec),
         }[cls]
-        weight = {"SWEPT": 90, "TRAP RISK": 85, "REJECTION": 80,
-                  "ACCEPTANCE": 70, "SWEEP WATCH": 60,
+        weight = {"SWEPT/RECLAIM": 95, "SWEPT": 90, "TRAP RISK": 85, "REJECTION": 80,
+                  "ACCEPTANCE": 70, "SWEEP WATCH": 82,
                   "ACCUMULATION WATCH": 55, "DISTRIBUTION WATCH": 55,
                   "APPROACHING": 40}[cls]
         score = weight + 8 * (len(g["confluence"]) - 1) \
@@ -1182,7 +1239,7 @@ def area_warnings(symbol, bars, px, vwap, orb, profile, tape, cum_delta,
                      "label": g["label"], "level": round(level, dec),
                      "low": round(g["low"], dec),
                      "high": round(g["high"], dec),
-                     "confluence": g["confluence"]},
+                     "confluence": g["confluence"], "shelf": is_shelf},
             "price": px, "distancePts": round(dist, dec),
             "absDistancePts": round(adist, dec),
             "direction": "above" if direction > 0 else

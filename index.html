@@ -5703,11 +5703,12 @@ return `<div class="inset" style="margin-top:10px"><div class="lbl">Exact CME vo
 ${vpHtml}${cdHtml}${shHtml}
 <div class="mut small">Profile is an OHLCV approximation (candle volume spread across its range — not trade-at-price, not dark pool; HVN/POC are futures volume nodes). Cumulative delta counts sampled collector windows only, gaps excluded. Shadow mirrors core thresholds on exact candles, pre-environment, archived for grading.</div></div>`}
 
+function shelfChip(i){const ws=(i.areaWarnings&&i.areaWarnings.warnings)||[];const w=ws.find(x=>x.class==='SWEPT/RECLAIM')||ws.find(x=>x.class==='SWEEP WATCH'&&x.area&&x.area.shelf);if(!w)return'';const dec=decOf(i);const reclaim=w.class==='SWEPT/RECLAIM';const col=reclaim?'#f87171':'#fbbf24';return `<div style="margin:4px 0"><span class="chip" style="border:1px solid ${col};color:${col};font-weight:900">⚠ ${esc(w.class)} · shelf ${fmt(w.area.level,dec)} · ${w.distancePts>0?'+':''}${fmt(w.distancePts,dec)} pts ${esc(w.direction)}${reclaim?' · reclaimed on volume climax':''}</span></div>`}
 function areaWarningsBlock(i){if(i.symbol!=='ES'&&i.symbol!=='NQ')return'';const xs=exactState(i);if(!xs||!xs.ex)return'';
 if(!xs.fresh)return `<div class="inset small" style="margin-top:10px"><span class="lbl">Approaching-area warnings</span> <span class="mut">exact CME STALE (${xs.ageLabel}) — warnings stand down, not estimated from proxy.</span></div>`;
 const aw=i.areaWarnings;const ws=aw?aw.warnings:((xs.ex.areaWarnings)||[]);
 if(!ws.length)return `<div class="inset small" style="margin-top:10px"><span class="lbl">Approaching-area warnings</span> <span class="mut">none — price not within approach band of a key exact area.</span></div>`;
-const tone=c=>c==='TRAP RISK'||c==='SWEPT'?'#f87171':c==='REJECTION'?'#fb923c':c==='ACCEPTANCE'?'#4ade80':c==='SWEEP WATCH'?'#fbbf24':'#22d3ee';
+const tone=c=>c==='TRAP RISK'||c==='SWEPT'||c==='SWEPT/RECLAIM'?'#f87171':c==='REJECTION'?'#fb923c':c==='ACCEPTANCE'?'#4ade80':c==='SWEEP WATCH'?'#fbbf24':'#22d3ee';
 return `<div class="inset" style="margin-top:10px;border:1px solid #fbbf24"><div class="lbl">⚠ Approaching-area warnings · exact CME · display-only, uncalibrated, no vote/grade/size</div>
 ${ws.map(w=>`<div style="margin:6px 0;padding:6px;border-left:3px solid ${tone(w.class)}">
 <div class="row spread"><b style="color:${tone(w.class)}">${esc(w.label)}</b><span class="mono small">${w.distancePts>0?'+':''}${fmt(w.distancePts,decOf(i))} pts · ${esc(w.direction)} · ${esc(w.state)}</span></div>
@@ -5730,11 +5731,11 @@ const areaWarnSeen=new Set(JSON.parse(localStorage.getItem('mvAreaWarnSeenV1')||
 function checkAreaWarningAlerts(){if(!D||!D.payload||!window.MVPlanSync||!MVPlanSync.emit)return;
 for(const i of D.payload.instruments){const ws=(i.areaWarnings&&i.areaWarnings.warnings)||[];
 for(const w of ws){if(!w.isNewEpisode||!w.episodeId||areaWarnSeen.has(w.episodeId))continue;
-if(!['TRAP RISK','SWEPT','REJECTION','ACCEPTANCE','SWEEP WATCH'].includes(w.class))continue;
+if(!['TRAP RISK','SWEPT','SWEPT/RECLAIM','REJECTION','ACCEPTANCE','SWEEP WATCH'].includes(w.class))continue;
 areaWarnSeen.add(w.episodeId);
 MVPlanSync.emit({id:'area:'+w.episodeId,key:'area-warning',title:'⚠ '+i.symbol+' '+w.label,
 msg:w.state+' · '+w.distancePts+' pts away. Confirm/invalidate: '+(w.confirmation||''),
-kind:(w.class==='TRAP RISK'||w.class==='SWEPT')?'danger':'warn',at:Date.now(),
+kind:(w.class==='TRAP RISK'||w.class==='SWEPT'||w.class==='SWEPT/RECLAIM')?'danger':'warn',at:Date.now(),
 meta:'exact CME area warning · display-only, uncalibrated',source:'market-vision'});}}
 try{localStorage.setItem('mvAreaWarnSeenV1',JSON.stringify([...areaWarnSeen].slice(-200)))}catch(e){}}
 function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=decOf(i),sz=i.sizing||{};
@@ -5750,6 +5751,7 @@ ${exactLine}
 ${volumeBurstChip(i)}
 ${gradeChip(i,D.payload.environment,ring,fg)}
 ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGED</span>':''}</div>
+${shelfChip(i)}
 <div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
 ${tagBlock(i,D.payload.environment)}
 <ul>${(i.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
