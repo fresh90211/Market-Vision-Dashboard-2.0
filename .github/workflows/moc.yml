@@ -38,7 +38,7 @@ jobs:
         run: |
           git config user.name "market-vision-bot"
           git config user.email "actions@github.com"
-          git add moc/moc_state.json moc/moc_log.json data.json
+          git add moc/moc_state.json moc/moc_log.json moc/moc_history.json data.json
           if git diff --cached --quiet; then echo "unchanged"; exit 0; fi
           git commit -m "MOC imbalance print (Actions)"
           for i in 1 2 3; do
