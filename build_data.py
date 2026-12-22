@@ -1193,6 +1193,57 @@ def build_catalysts(data):
 
 
 
+
+def _moc_live_poll(prev):
+    """Dec 22 fix: moc.yml scheduled start never fired (same GitHub
+    schedule failure as refresh hourly), so the seed builder itself polls
+    FinancialJuice during the print window. The hourly loop rebuilds the
+    seed every 2 passes, so capture rides a job that is actually running.
+    Window 3:49-4:10 PM ET weekdays; only when today's print is missing;
+    rejects values identical to the prior print (stale page guard)."""
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        now = datetime.now(ZoneInfo("America/New_York"))
+    except Exception:
+        return None
+    if now.weekday() >= 5 or not (949 <= now.hour * 60 + now.minute <= 970):
+        return None
+    if str(prev.get("date") or "") == now.date().isoformat():
+        return None
+    import html as _html, urllib.request as _rq
+    try:
+        req = _rq.Request("https://t.me/s/financialjuice",
+                          headers={"User-Agent": "Mozilla/5.0"})
+        raw = _rq.urlopen(req, timeout=12).read().decode("utf-8", "ignore")
+    except Exception as e:
+        print("moc live poll fetch failed:", e)
+        return None
+    t = _html.unescape(re.sub(r"\s+", " ", re.sub("<[^>]+>", " ", raw)))
+    pat = (r"MOC\s*IMBALANCE.*?S&P 500:?\s*([+-]?[\d,]+\.?\d*)\s*(MLN|BLN|M|B)"
+           r".*?NASDAQ 100:?\s*([+-]?[\d,]+\.?\d*)\s*(MLN|BLN|M|B)"
+           r".*?DOW 30:?\s*([+-]?[\d,]+\.?\d*)\s*(MLN|BLN|M|B)"
+           r".*?MAG 7:?\s*([+-]?[\d,]+\.?\d*)\s*(MLN|BLN|M|B)")
+    ms = list(re.finditer(pat, t, re.I | re.S))
+    if not ms:
+        print("moc live poll: no print on page yet")
+        return None
+    m = ms[-1]  # latest post on the preview page
+    vals = []
+    for i in (1, 3, 5, 7):
+        v = float(m.group(i).replace(",", ""))
+        if m.group(i + 1).upper() in ("BLN", "B"):
+            v *= 1000
+        vals.append(v)
+    if prev.get("spx") is not None and vals == [prev.get("spx"), prev.get("ndx"),
+                                               prev.get("dow"), prev.get("mag7")]:
+        print("moc live poll: values match prior print, treating as stale")
+        return None
+    print("moc live poll captured:", vals)
+    return {"date": now.date().isoformat(), "captured_et": now.isoformat(),
+            "source": "financialjuice-telegram-livepoll",
+            "spx": vals[0], "ndx": vals[1], "dow": vals[2], "mag7": vals[3]}
+
 def build_moc(data):
     """MOC imbalance box (Fresh Dec 21): 3:50 PM ET FinancialJuice print
     (SPX/NDX/Dow30/Mag7 $M) parsed by moc/moc_monitor.py into
@@ -1216,6 +1267,18 @@ def build_moc(data):
             break
         except Exception:
             state = None
+    live = _moc_live_poll(prev)
+    if live and (not state or str(live["date"]) > str(state.get("date", ""))):
+        state = live
+        for cand in (os.path.join(BASE, "moc", "moc_state.json"),
+                     os.path.join(BASE, "..", "moc", "moc_state.json")):
+            try:
+                if os.path.isdir(os.path.dirname(cand)):
+                    with open(cand, "w") as f:
+                        json.dump(state, f, indent=1)
+                    break
+            except Exception:
+                pass
     if state and all(isinstance(state.get(k), (int, float))
                      for k in ("spx", "ndx", "dow", "mag7")):
         if not prev.get("date") or str(state.get("date", "")) >= str(prev["date"]):
