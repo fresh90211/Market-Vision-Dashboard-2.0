@@ -99,7 +99,7 @@ def hl_candles_cached(coin, start_ms, end_ms, interval="1m"):
 def hl_candles(coin, interval, hours):
     now = int(time.time() * 1000)
     d = hl_candles_cached(coin, now - hours * 3600 * 1000, now, interval)
-    return [[n["t"], n["o"], n["h"], n["l"], n["c"]] for n in (_norm_candle(c) for c in (d or [])) if n]
+    return [[n["t"], n["o"], n["h"], n["l"], n["c"], n["v"]] for n in (_norm_candle(c) for c in (d or [])) if n]
 
 
 def hl_mids():
@@ -885,8 +885,8 @@ def build_mag7(data, quotes):
             n["candleError"] = str(e)[:160]
         if sess:
             c5 = _agg5(sess)
-            n["candles1m"] = [[c["t"], round(c["o"], 2), round(c["h"], 2), round(c["l"], 2), round(c["c"], 2)] for c in sess[-90:]]
-            n["candles5m"] = [[c["t"], round(c["o"], 2), round(c["h"], 2), round(c["l"], 2), round(c["c"], 2)] for c in c5[-72:]]
+            n["candles1m"] = [[c["t"], round(c["o"], 2), round(c["h"], 2), round(c["l"], 2), round(c["c"], 2), c.get("v") or 0] for c in sess[-90:]]
+            n["candles5m"] = [[c["t"], round(c["o"], 2), round(c["h"], 2), round(c["l"], 2), round(c["c"], 2), c.get("v") or 0] for c in c5[-72:]]
             closes = [c["c"] for c in sess]; closes5 = [c["c"] for c in c5]
             def ema_series(vals, k):
                 kk, out, e = 2 / (k + 1), [], None

@@ -2569,7 +2569,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 
   function candleObjs(arr) {
     return (arr || []).map(function (c) {
-      if (Array.isArray(c)) return { t: c[0], o: c[1], h: c[2], l: c[3], c: c[4], v: 0 };
+      if (Array.isArray(c)) return { t: c[0], o: c[1], h: c[2], l: c[3], c: c[4], v: +(c[5] || 0) };
       return { t: c.t, o: +c.o, h: +c.h, l: +c.l, c: +c.c, v: +(c.v || 0) };
     });
   }
@@ -3419,6 +3419,243 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     return data;
   }
 
+  /* ---- Order-flow pressure chips (Fresh Dec 21 2026, Whale Pivot-inspired) ----
+   * Display-only 2.0 test layer. It never votes and never changes signal,
+   * grade, gate, or sizing. ES/NQ inputs are Hyperliquid xyz proxy candles
+   * (with volume) plus, when the live tape is available, recent proxy trades
+   * carrying aggressor side (B = buyer-initiated, A = seller-initiated).
+   * That is a pressure proxy, not CME footprint/order flow. When trade-side
+   * coverage is thin, minute buy/sell volume is estimated from candle volume
+   * and body location and the method is labeled candle-delta proxy.
+   * Events expire after 15 minutes. Thresholds are normalized to the
+   * instrument's own rolling minute-volume baseline, never fixed contracts. */
+  function pressureMedian(vals) {
+    var a = (vals || []).filter(function (v) { return isFinite(v) && v > 0; })
+      .sort(function (x, y) { return x - y; });
+    if (!a.length) return null;
+    var m = Math.floor(a.length / 2);
+    return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+  }
+  function computePressure(inst, nowMs) {
+    nowMs = nowOr(nowMs);
+    inst = inst || {};
+    var symbol = inst.symbol || "";
+    var dec = symbol === "ES" ? 1 : 0;
+    var rawCandles = inst._pressureCandles || inst.candles1m || [];
+    var candles = candleObjs(rawCandles).filter(function (c) {
+      return isFinite(c.t) && isFinite(c.c) && c.t <= nowMs;
+    }).sort(function (a, b) { return a.t - b.t; });
+    // De-dupe by minute, keeping the last copy.
+    var byT = {};
+    candles.forEach(function (c) { byT[c.t] = c; });
+    candles = Object.keys(byT).map(function (k) { return byT[k]; })
+      .sort(function (a, b) { return a.t - b.t; });
+    var closed = candles.filter(function (c) { return c.t + 60000 <= nowMs + 5000; });
+    if (!closed.length && candles.length) closed = candles.slice(-1);
+    var trades = (inst.pressureTrades || inst._pressureTrades || []).map(function (t) {
+      return { side: t.side, px: +(t.px != null ? t.px : t.price),
+               sz: +(t.sz != null ? t.sz : t.size), time: +(t.time != null ? t.time : t.t) };
+    }).filter(function (t) {
+      return (t.side === "B" || t.side === "A") && isFinite(t.px) &&
+        isFinite(t.sz) && t.sz > 0 && isFinite(t.time) && t.time <= nowMs + 5000;
+    }).sort(function (a, b) { return a.time - b.time; });
+    var latestCandleAt = candles.length ? candles[candles.length - 1].t + 60000 : null;
+    var latestTradeAt = trades.length ? trades[trades.length - 1].time : null;
+    var latestAt = Math.max(latestCandleAt || 0, latestTradeAt || 0) || null;
+    var volCandles = closed.filter(function (c) { return c.v > 0; });
+    var baseline = pressureMedian(closed.slice(-75, -15).map(function (c) { return c.v; })) ||
+      pressureMedian(closed.slice(0, -15).map(function (c) { return c.v; })) ||
+      pressureMedian(volCandles.map(function (c) { return c.v; }));
+    var rangeBaseline = pressureMedian(closed.slice(-60).map(function (c) { return c.h - c.l; }));
+    var tradeSpanMins = trades.length >= 2
+      ? (trades[trades.length - 1].time - trades[0].time) / 60000 : 0;
+    var freshTrades = trades.filter(function (t) { return t.time >= nowMs - 15 * 60000; });
+    var useTrades = freshTrades.length >= 20 && tradeSpanMins >= 2;
+    var method = useTrades ? "proxy trades · aggressor side" : "candle-volume/delta proxy";
+    var base = { status: "unavailable", method: method, asOf: latestAt,
+      coverageMins: Math.round(tradeSpanMins * 10) / 10,
+      baselineMinuteVolume: baseline == null ? null : Math.round(baseline * 1000) / 1000,
+      events: [], note: "Display-only proxy pressure; not CME footprint. No vote/grade/size effect." };
+    if (!closed.length || !baseline) {
+      base.reason = "pressure unavailable — no usable proxy candle volume";
+      return base;
+    }
+    if (!latestAt || nowMs - latestAt > 3 * 60000) {
+      base.status = "stale";
+      base.reason = "pressure stale — latest proxy pressure data is over 3 min old";
+      return base;
+    }
+    base.status = "ok";
+
+    // Minute buy/sell buckets. Trade buckets use aggressor side directly.
+    // Candle fallback allocates volume by close location inside the range.
+    var buckets = {};
+    function bucket(t) {
+      var k = Math.floor(t / 60000) * 60000;
+      if (!buckets[k]) buckets[k] = { t: k, buy: 0, sell: 0, total: 0,
+        pxVol: 0, level: null, candle: null };
+      return buckets[k];
+    }
+    closed.forEach(function (c) { bucket(c.t).candle = c; });
+    if (useTrades) {
+      trades.forEach(function (t) {
+        var b = bucket(t.time);
+        if (t.side === "B") b.buy += t.sz; else b.sell += t.sz;
+        b.total += t.sz; b.pxVol += t.px * t.sz;
+      });
+    } else {
+      closed.forEach(function (c) {
+        if (!(c.v > 0)) return;
+        var b = bucket(c.t), range = Math.max(1e-9, c.h - c.l);
+        var buyFrac = clamp(0.5 + 0.5 * ((c.c - c.o) / range), 0.05, 0.95);
+        b.buy = c.v * buyFrac; b.sell = c.v * (1 - buyFrac); b.total = c.v;
+        b.pxVol = c.c * c.v;
+      });
+    }
+    var mins = Object.keys(buckets).map(function (k) { return buckets[k]; })
+      .filter(function (b) { return b.total > 0 && b.t + 60000 <= nowMs + 5000; })
+      .sort(function (a, b) { return a.t - b.t; });
+    mins.forEach(function (b) {
+      b.delta = b.buy - b.sell;
+      b.share = b.total ? b.delta / b.total : 0;
+      b.level = b.total ? b.pxVol / b.total : (b.candle ? b.candle.c : null);
+      b.relVol = baseline ? b.total / baseline : null;
+    });
+    var recent = mins.filter(function (b) { return b.t >= nowMs - 15 * 60000; });
+    var events = [];
+    function addEvent(type, label, direction, at, level, detail, strength) {
+      if (!at || at < nowMs - 15 * 60000 || at > nowMs + 5000) return;
+      events.push({ type: type, label: label, direction: direction, at: at,
+        level: level == null || !isFinite(level) ? null : pyRound(level, dec),
+        detail: detail, strength: strength == null ? null : Math.round(strength * 100) / 100,
+        ageMins: Math.max(0, Math.round((nowMs - at) / 6000) / 10),
+        expiresAt: at + 15 * 60000, method: method });
+    }
+
+    // WHALE BUYER/SELLER: strongest directional minute in the window at
+    // >=3x the rolling baseline with at least 65% one-sided share.
+    var whale = null;
+    recent.forEach(function (b) {
+      if (b.relVol >= 3 && Math.abs(b.share) >= 0.3 &&
+          (!whale || b.relVol > whale.relVol)) whale = b;
+    });
+    if (whale) {
+      var wd = whale.delta >= 0 ? 1 : -1;
+      addEvent(wd > 0 ? "whale_buyer" : "whale_seller",
+        wd > 0 ? "🐋 WHALE BUYER" : "🐋 WHALE SELLER", wd, whale.t + 60000,
+        whale.level,
+        Math.round(whale.relVol * 10) / 10 + "× baseline minute volume · " +
+          Math.round(Math.abs(whale.share) * 100) + "% delta share",
+        whale.relVol);
+    }
+
+    // STACKED IMBALANCE x3. With trades: three adjacent price buckets in the
+    // last 5 minutes, each >=3:1 one-sided. Candle fallback: three straight
+    // minutes each >=3:1 estimated one-sided.
+    var stacked = null;
+    if (useTrades) {
+      var width = symbol === "NQ" ? 5 : 1;
+      var levels = {};
+      freshTrades.filter(function (t) { return t.time >= nowMs - 5 * 60000; })
+        .forEach(function (t) {
+          var k = Math.floor(t.px / width);
+          if (!levels[k]) levels[k] = { k: k, buy: 0, sell: 0, total: 0, last: 0 };
+          if (t.side === "B") levels[k].buy += t.sz; else levels[k].sell += t.sz;
+          levels[k].total += t.sz; levels[k].last = Math.max(levels[k].last, t.time);
+        });
+      Object.keys(levels).map(function (k) { return levels[k]; })
+        .sort(function (a, b) { return a.k - b.k; }).forEach(function (l) {
+          [1, -1].forEach(function (dir) {
+            var trio = [levels[l.k], levels[l.k + 1], levels[l.k + 2]];
+            if (trio.some(function (x) { return !x; })) return;
+            var ok = trio.every(function (x) {
+              var dom = dir > 0 ? x.buy : x.sell, other = dir > 0 ? x.sell : x.buy;
+              return x.total >= 0.15 * baseline && dom >= 3 * Math.max(other, 1e-9);
+            });
+            if (!ok) return;
+            var total = trio.reduce(function (s, x) { return s + x.total; }, 0);
+            var cand = { dir: dir, at: Math.max.apply(null, trio.map(function (x) { return x.last; })),
+              level: (l.k + 1.5) * width, total: total };
+            if (!stacked || cand.total > stacked.total) stacked = cand;
+          });
+        });
+      if (stacked) addEvent("stacked_imbalance", "STACKED IMBALANCE ×3",
+        stacked.dir, stacked.at, stacked.level,
+        "3 adjacent proxy price levels ≥3:1 " + (stacked.dir > 0 ? "buy" : "sell") +
+          " dominance", stacked.total / baseline);
+    } else {
+      for (var si = 2; si < recent.length; si++) {
+        var trioM = recent.slice(si - 2, si + 1);
+        [1, -1].forEach(function (dir) {
+          var ok = trioM.every(function (b) {
+            return b.total >= 0.75 * baseline && dir * b.share >= 0.5;
+          });
+          if (ok) stacked = { dir: dir, at: trioM[2].t + 60000,
+            level: trioM[2].level,
+            total: trioM.reduce(function (s, b) { return s + b.total; }, 0) };
+        });
+      }
+      if (stacked) addEvent("stacked_imbalance", "STACKED IMBALANCE ×3",
+        stacked.dir, stacked.at, stacked.level,
+        "3 straight proxy minutes ≥3:1 estimated " +
+          (stacked.dir > 0 ? "buy" : "sell") + " dominance",
+        stacked.total / (3 * baseline));
+    }
+
+    // DELTA FLIP: latest 3-minute delta reverses the prior 3 minutes, both
+    // sides meaningful, and the flip minute closes in the new direction.
+    for (var fi = 5; fi < mins.length; fi++) {
+      var prior = mins.slice(fi - 5, fi - 2), latest3 = mins.slice(fi - 2, fi + 1);
+      var sum = function (arr, key) {
+        return arr.reduce(function (s, b) { return s + b[key]; }, 0);
+      };
+      var pDelta = sum(prior, "delta"), pTotal = sum(prior, "total");
+      var lDelta = sum(latest3, "delta"), lTotal = sum(latest3, "total");
+      var flipCandle = latest3[2].candle;
+      if (!pTotal || !lTotal || !flipCandle) continue;
+      var dirF = lDelta > 0 ? 1 : -1;
+      if (pDelta * lDelta < 0 && Math.abs(pDelta / pTotal) >= 0.2 &&
+          Math.abs(lDelta / lTotal) >= 0.2 && lTotal >= 1.5 * baseline &&
+          dirF * (flipCandle.c - flipCandle.o) > 0) {
+        // Keep only the newest flip in the 15-minute window.
+        events = events.filter(function (e) { return e.type !== "delta_flip"; });
+        addEvent("delta_flip", dirF > 0 ? "DELTA FLIP +" : "DELTA FLIP −",
+          dirF, latest3[2].t + 60000, latest3[2].level,
+          "3m proxy delta reversed prior 3m and candle closed confirming",
+          Math.abs(lDelta / lTotal));
+      }
+    }
+
+    // ABSORPTION: heavy 5-minute flow, strong delta share, little net price
+    // progress. Direction is the side doing the absorbing (opposite the
+    // aggressors being absorbed).
+    for (var ai = 4; ai < mins.length; ai++) {
+      var win = mins.slice(ai - 4, ai + 1);
+      if (win[4].t - win[0].t > 6 * 60000) continue;
+      var wTotal = win.reduce(function (s, b) { return s + b.total; }, 0);
+      var wDelta = win.reduce(function (s, b) { return s + b.delta; }, 0);
+      var firstC = win[0].candle, lastC = win[4].candle;
+      if (!firstC || !lastC || !rangeBaseline) continue;
+      var progress = Math.abs(lastC.c - firstC.o);
+      if (wTotal >= 10 * baseline && Math.abs(wDelta / wTotal) >= 0.35 &&
+          progress <= 0.35 * rangeBaseline) {
+        var aggDir = wDelta > 0 ? 1 : -1;
+        events = events.filter(function (e) { return e.type !== "absorption"; });
+        addEvent("absorption",
+          aggDir > 0 ? "ABSORPTION · buyers absorbed" : "ABSORPTION · sellers absorbed",
+          -aggDir, win[4].t + 60000, lastC.c,
+          "heavy 5m proxy flow, only " + pyRound(progress, dec) +
+            " pts net progress", wTotal / (5 * baseline));
+      }
+    }
+
+    events.sort(function (a, b) { return b.at - a.at; });
+    base.events = events.slice(0, 4);
+    base.coverageMins = useTrades ? Math.round(tradeSpanMins * 10) / 10
+      : Math.min(15, recent.length);
+    return base;
+  }
+
   /* ---- Market Vision 2.0 tags (Fresh Dec 20 2026) ----
    * Display/sizing guidance only, from the Dec 17-18 replay journal:
    * SPONSORED = votesAgree>=3 + env-aligned>=15 + relVol>=1.2
@@ -3470,6 +3707,13 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       if (againstVwap) pumpReasons.push("against VWAP (z " + vwapZAligned + ")");
     }
     var pumpFake = pumpReasons.length > 0;
+    var pressure = inst && inst.pressureChips ? inst.pressureChips
+      : computePressure(inst, nowMs);
+    if (pressure && pressure.events) pressure = Object.assign({}, pressure, {
+      events: pressure.events.map(function (e) {
+        return Object.assign({}, e, { aligned: dir === 0 ? null
+          : e.direction === dir ? true : e.direction === -dir ? false : null });
+      })});
     return {
       dir: dir, votesAgree: agree, votesAgainst: against,
       envScore: envScore, envAligned: envAligned, relVol: relVol,
@@ -3480,12 +3724,14 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       targetPts: targetPts === null ? null : Math.round(targetPts * 100) / 100,
       riskLtTarget: riskLtTarget,
       sponsored: sponsored, pumpFake: pumpFake, pumpReasons: pumpReasons,
+      pressure: pressure,
       cappedGrade: pumpFake && inst && inst.grade ? "C" : (inst ? inst.grade : null),
       sizeFactor: pumpFake ? 0.5 : 1
     };
   }
 
   var api = {
+    computePressure: computePressure,
     computeTags: computeTags,
     recomputeZones: recomputeZones,
     recomputeBounce: recomputeBounce,
@@ -3528,6 +3774,32 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
    * into the cache; the next tick backfills the gap, and scanOrb's full
    * session rescan then catches the ORB confirmation up retroactively. */
   var candleCache = {};
+  /* Pressure-chip trade tape: recentTrades is already pulled every live tick
+   * for ES/NQ. Merge it into a rolling 75-minute cache (seeded from
+   * data.json pressureTrades when present) so the 15-minute detectors have
+   * coverage without any extra Hyperliquid pulls. A failed fetch keeps the
+   * cached tape; computePressure labels it stale once it ages out. */
+  var tradeCache = {};
+  function mergeTrades(coin, raw, seedTrades, now) {
+    var byKey = {};
+    (tradeCache[coin] || []).concat(seedTrades || [], raw || []).forEach(function (t) {
+      if (!t) return;
+      var tr = { side: t.side, px: +(t.px != null ? t.px : t.price),
+        sz: +(t.sz != null ? t.sz : t.size),
+        time: +(t.time != null ? t.time : t.t),
+        tid: t.tid != null ? t.tid : (t.hash || null) };
+      if ((tr.side !== "B" && tr.side !== "A") || !isFinite(tr.px) ||
+          !isFinite(tr.sz) || !(tr.sz > 0) || !isFinite(tr.time)) return;
+      var key = tr.tid != null ? "tid:" + tr.tid
+        : [tr.time, tr.side, tr.px, tr.sz].join("|");
+      byKey[key] = tr;
+    });
+    var out = Object.keys(byKey).map(function (k) { return byKey[k]; })
+      .filter(function (t) { return t.time >= now - 75 * 60000 && t.time <= now + 5000; })
+      .sort(function (a, b) { return a.time - b.time; }).slice(-4000);
+    tradeCache[coin] = out;
+    return out;
+  }
   /* Throttle (Fresh Dec 16): balance pull volume vs signal validity. ES/NQ
    * keep the 1-minute cadence and full session rescan, but once history is
    * cached each tick fetches only the last ~2 minutes and merges — the
@@ -3663,11 +3935,18 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     ]).then(function (res) {
       var esC = res[0], nqC = res[1], mids = res[2], daily = res[5], magCandles = res[6];
       if (!esC.length || !nqC.length) throw new Error("proxy candles empty");
-      var trades = [res[3], res[4]].map(function (raw) {
+      /* Core pressure vote keeps its original fresh-print window; only the
+       * display-only chip detectors read the merged rolling tape. */
+      var freshTrades = [res[3], res[4]].map(function (raw) {
         return raw ? raw.map(function (t) {
           return { side: t.side, px: +t.px, sz: +t.sz, time: t.time };
         }).filter(function (t) { return isFinite(t.px) && isFinite(t.sz); }) : null;
       });
+      var trades = [
+        mergeTrades("xyz:SP500", res[3],
+          (seedInst.ES || {}).pressureTrades, now),
+        mergeTrades("xyz:XYZ100", res[4],
+          (seedInst.NQ || {}).pressureTrades, now)];
       var risk = Object.assign({}, seed.pnl.risk || {}, {
         settings: seed.pnl.settings, realized: seed.pnl.realized,
         remaining: seed.pnl.remaining });
@@ -3678,8 +3957,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           prevRegime: prev.regime || null,
           prevRegimeChangedAt: prev.regimeChangedAt || null, trades: tr });
       };
-      var instruments = [mk("ES", "xyz:SP500", esC, trades[0]),
-                         mk("NQ", "xyz:XYZ100", nqC, trades[1])];
+      var instruments = [mk("ES", "xyz:SP500", esC, freshTrades[0]),
+                         mk("NQ", "xyz:XYZ100", nqC, freshTrades[1])];
       var es = instruments[0], nq = instruments[1];
       var agreement = es.regime === nq.regime
         ? "ES and NQ agree — both " + es.regime
@@ -3709,9 +3988,16 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         i.priceSource = "Hyperliquid xyz proxy (live, in-page engine)";
         /* chart arrays in the page's [t,o,h,l,c] shape */
         var c1 = sessCandles[i.symbol].slice(-90);
-        i.candles1m = c1.map(function (c) { return [c.t, c.o, c.h, c.l, c.c]; });
+        i.candles1m = c1.map(function (c) { return [c.t, c.o, c.h, c.l, c.c, c.v || 0]; });
         i.candles5m = X.agg5(sessCandles[i.symbol]).slice(-72)
-          .map(function (c) { return [c.t, round2(c.o), round2(c.h), round2(c.l), round2(c.c)]; });
+          .map(function (c) { return [c.t, round2(c.o), round2(c.h), round2(c.l), round2(c.c), c.v || 0]; });
+        /* Display-only pressure chips: structured events for the card row
+         * and journal/report-card grading. No vote/grade/size effect. */
+        i.pressureTrades = trades[i.symbol === "ES" ? 0 : 1];
+        i._pressureCandles = (i.symbol === "ES" ? esC : nqC).slice(-180);
+        try { i.pressureChips = X.computePressure(i, now); }
+        catch (e) { i.pressureChips = { status: "unavailable", events: [],
+          reason: "pressure unavailable — detector error", method: "proxy" }; }
         var closes = c1.map(function (c) { return c.c; });
         i.emaSeries9 = emaSeries(closes, 9); i.emaSeries21 = emaSeries(closes, 21);
         i.bounce = (state.prevInst[i.symbol] || seedInst[i.symbol] || {}).bounce;
@@ -4279,7 +4565,7 @@ let D=null,prevState={},prevBounce={},briefOpen=false,mode=localStorage.getItem(
 let mvVersion=localStorage.getItem('mv-version')||'2.0';
 window.setMvVersion=v=>{mvVersion=v;localStorage.setItem('mv-version',v);render();};
 const tagsFor=(i,env)=>mvVersion==='2.0'&&window.MVExtras&&MVExtras.computeTags?MVExtras.computeTags(i,env):null;
-function tagBlock(i,env){const t=tagsFor(i,env);if(!t||!t.dir)return'';
+function tagBlock(i,env){const t=tagsFor(i,env);if(!t)return'';
 const chip=(txt,tone)=>`<span class="chip mono" style="border:1px solid ${tone};color:${tone}">${esc(txt)}</span>`;
 const chips=[chip(t.votesAgree+' votes agree'+(t.votesAgainst?' · '+t.votesAgainst+' against':''),t.votesAgree>=3?'#4ade80':t.votesAgree<=1?'#f87171':'#a8a29e'),
 chip('env aligned '+(t.envAligned==null?'n/a':(t.envAligned>0?'+':'')+t.envAligned),t.envAligned>=15?'#4ade80':t.envAligned<0?'#f87171':'#a8a29e'),
@@ -4292,7 +4578,19 @@ chip('macro '+(t.macro||'n/a'),t.macro==='aligned'?'#4ade80':t.macro==='against'
 chip(t.riskLtTarget==null?'invalidation vs noise n/a':t.riskLtTarget?'⚠ invalidation inside noise (risk '+fmt(t.riskPts,1)+' < target '+fmt(t.targetPts,1)+')':'invalidation ≥ target dist ('+fmt(t.riskPts,1)+' vs '+fmt(t.targetPts,1)+')',t.riskLtTarget?'#fbbf24':'#a8a29e')].join(' ');
 const head=t.sponsored?`<div style="border:2px solid #22c55e;background:rgba(5,46,22,.55);border-radius:8px;padding:8px 10px;margin:8px 0"><span class="disp" style="font-size:18px;font-weight:900;color:#4ade80">✓ SPONSORED</span> <span class="mono small">${t.votesAgree} votes agree · env aligned +${t.envAligned} · relVol ${fmt(t.relVol,2)}×</span><div class="mut small">2.0 confirmation stack (Dec 17–18 replay: 11/15 hits) — display guidance, analysis only.</div></div>`
 :t.pumpFake?`<div style="border:2px solid #ef4444;background:rgba(46,10,10,.55);border-radius:8px;padding:8px 10px;margin:8px 0"><span class="disp" style="font-size:18px;font-weight:900;color:#f87171">⚠ PUMP-FAKE RISK</span> <span class="mono small">${t.votesAgree} vote${t.votesAgree===1?'':'s'} agree · ${esc(t.pumpReasons.join(' · '))}</span><div class="mut small">2.0 warning: grade capped at C, size halved below (originals shown). Replay: flagged lane 13/40 hits, captured 15/20 pump fakes.</div></div>`:'';
-return `${head}<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">2.0 specificity</span>${chips}</div>`}
+const pr=t.pressure||{status:'unavailable',events:[]};
+let pressureChips='';
+if(i.symbol==='ES'||i.symbol==='NQ'){
+ if(pr.status!=='ok')pressureChips=chip(pr.reason||'pressure unavailable','#a8a29e');
+ else if(!pr.events||!pr.events.length)pressureChips=chip('No pressure event in last 15 min','#a8a29e');
+ else pressureChips=pr.events.map(e=>{const tone=e.aligned===true?'#4ade80':e.aligned===false?'#f87171':'#a8a29e';
+ const align=e.aligned===true?' · aligned':e.aligned===false?' · against signal':'';
+ const lvl=e.level==null?'':' @ '+fmt(e.level,decOf(i));
+ return `<span class="chip mono" title="${esc(e.detail||'')} · ${esc(e.method||pr.method||'proxy')} · display-only, no vote/grade/size effect" style="border:1px solid ${tone};color:${tone}">${esc(e.label)} ${etTime(e.at)} ET${lvl}${align}</span>`}).join(' ');
+}
+const pressureRow=pressureChips?`<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">ORDER-FLOW PRESSURE · proxy</span>${pressureChips}<span class="mut small">${esc(pr.method||'proxy')} · display-only</span></div>`:'';
+if(!t.dir)return pressureRow;
+return `${head}${pressureRow}<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">2.0 specificity</span>${chips}</div>`}
 function gradeChip(i,env,ring,fg){if(!i.grade)return'';const t=tagsFor(i,env);
 if(t&&t.pumpFake&&i.grade!=='C')return `<span class="chip" style="border:1px solid #ef4444;color:#f87171">Grade C <s style="opacity:.65">was ${esc(i.grade)}</s> · 2.0 pump-fake cap</span>`;
 return `<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(i.grade)}</span>`}
