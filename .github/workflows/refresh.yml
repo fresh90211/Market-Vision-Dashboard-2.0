@@ -1,14 +1,19 @@
 name: Market Vision data refresh
-# Fresh Dec 22, 2026: hourly-loop design. GitHub starts ONE job per hour;
-# inside it the collector loops every ~65-75s and commits exact_cme.json
-# each pass, seed rebuild every 2 passes. No dependence on GitHub firing
-# a 5-min cron on time. Live signals recompute in-page.
+# Fresh Dec 22, 2026: hourly-loop design + SELF-PERPETUATING chain.
+# GitHub schedule starts proved unreliable (Dec 22: hourly :02 crons mostly
+# never fired; the one scheduled run appeared 15:43 ET and failed; MOC
+# schedule never fired at all). Fix: cron every 15 min as backup (concurrency
+# queue holds one pending run, extras drop harmlessly) AND each loop, before
+# ending, dispatches its own successor via workflow_dispatch (the one event
+# GITHUB_TOKEN may trigger) while still inside the market window. One manual
+# start in the morning chains the whole session; crons are just insurance.
 on:
   schedule:
-    - cron: "2 13-21 * * 1-5"   # hourly ~8 AM-4 PM ET weekdays (UTC; gate in job)
+    - cron: "2,17,32,47 13-21 * * 1-5"   # backup starts; gate + concurrency dedupe
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: mv-refresh
   cancel-in-progress: false
@@ -82,3 +87,25 @@ jobs:
             sleep 10
           done
           echo "hourly loop done after $PASS passes"
+      - name: Chain next loop (self-dispatch inside market window)
+        if: steps.gate.outputs.run == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          now = datetime.now(ZoneInfo("America/New_York"))
+          mins = now.hour * 60 + now.minute
+          # Chain only if a successor loop still has useful window:
+          # start before 3:20 PM ET so it ends by ~4:15 PM ET gate.
+          if now.weekday() < 5 and 510 <= mins < 920:
+              r = subprocess.run(["gh", "workflow", "run", "refresh.yml",
+                                  "--repo", os.environ["GITHUB_REPOSITORY"],
+                                  "--ref", "main"],
+                                 capture_output=True, text=True)
+              print("successor dispatch rc", r.returncode, r.stdout, r.stderr)
+          else:
+              print("no successor needed at", now.isoformat())
+          PY
