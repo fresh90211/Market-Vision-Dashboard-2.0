@@ -1,0 +1,17 @@
+[
+ {
+  "date": "2026-12-21",
+  "capturedEt": "2026-12-21T15:50:00-05:00",
+  "source": "financialjuice-public",
+  "spx": 2190,
+  "ndx": 820,
+  "dow": 439,
+  "mag7": -19,
+  "combined": 3010,
+  "aligned": true,
+  "solo": true,
+  "combinedGate": true,
+  "verdict": "EXECUTE CALL",
+  "reason": "both thresholds"
+ }
+]

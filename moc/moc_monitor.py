@@ -9,6 +9,7 @@ ET=ZoneInfo('America/New_York')
 _DIR=os.path.dirname(os.path.abspath(__file__))
 LOG=os.path.join(_DIR,'moc_log.json')
 STATE=os.path.join(_DIR,'moc_state.json')
+HISTORY=os.path.join(_DIR,'moc_history.json')  # durable per-session archive for Report Card (Dec 22)
 
 def fetch(url):
     req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'})
@@ -51,6 +52,9 @@ def record(source,d,when):
     log=json.load(open(LOG)) if os.path.exists(LOG) else []
     log=[r for r in log if r['date']!=rec['date']]+[rec]
     json.dump(log,open(LOG,'w'),indent=1); json.dump(rec,open(STATE,'w'),indent=1)
+    hist=json.load(open(HISTORY)) if os.path.exists(HISTORY) else []
+    hist=sorted([r for r in hist if r['date']!=rec['date']]+[rec],key=lambda r:r['date'])
+    json.dump(hist,open(HISTORY,'w'),indent=1)
     return rec
 
 if __name__=='__main__':

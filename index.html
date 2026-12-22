@@ -54,6 +54,15 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 .mvTrafficLabel{font-size:15px;font-weight:900;letter-spacing:.06em}
 @keyframes mvLightPulse{50%{filter:brightness(1.45);transform:scale(1.14)}}
 @media (prefers-reduced-motion:reduce){.mvLight.on{animation:none!important;transform:none}}
+.mvVolBurst{--burst:#22c55e;animation:mvVolBurstPulse 1.1s ease-in-out infinite}
+.mvVolBurst.short{--burst:#ef4444}.mvVolBurst.strong{animation-duration:.65s}
+.mvVolBurstLabel{text-shadow:0 0 8px var(--burst),0 0 22px var(--burst),0 0 42px var(--burst);animation:mvVolBurstText 1.1s ease-in-out infinite}
+.mvVolBurst.strong .mvVolBurstLabel{animation-duration:.65s}
+.mvVolBurstChip{border:2px solid var(--burst);color:#fff;background:rgba(0,0,0,.55);box-shadow:0 0 14px var(--burst),inset 0 0 10px rgba(255,255,255,.18)}
+.mvClimaxChip{border:1px solid var(--amb);color:var(--amb);background:rgba(69,26,3,.55)}
+@keyframes mvVolBurstPulse{0%,100%{box-shadow:0 0 0 2px var(--burst),0 0 18px 2px var(--burst),0 6px 24px rgba(0,0,0,.35)}50%{box-shadow:0 0 0 4px var(--burst),0 0 42px 10px var(--burst),0 6px 24px rgba(0,0,0,.35)}}
+@keyframes mvVolBurstText{50%{filter:brightness(1.5);text-shadow:0 0 12px var(--burst),0 0 34px var(--burst),0 0 64px var(--burst)}}
+@media (prefers-reduced-motion:reduce){.mvVolBurst,.mvVolBurstLabel{animation:none!important}.mvVolBurst{box-shadow:0 0 0 3px var(--burst),0 0 34px 6px var(--burst)}}
 #mvPlanChip b{color:var(--tx)}#mvPlanChip.protect{border-color:var(--red);color:#fecaca}#mvPlanChip.hunt{border-color:var(--grn)}
 </style></head><body><div class="wrap" id="app">
 <div class="card"><b>Market Vision Dashboard</b><div class="mut small">Loading live snapshot…</div></div>
@@ -2590,13 +2599,42 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     });
   }
 
+
+  /* Exact-CME bounce inputs: fresh tastytrade snapshot (<=7m, same window
+   * as exact headline) with >=30 exact 1m candles whose latest bar is
+   * <=10m old. Returns null -> proxy bounce path, labeled proxy. Exact
+   * path never mutates i.vwap/i.ema/i.zones (main-signal fields stay
+   * proxy-engine); bounce-local VWAP/EMA/zones ride on i.bounce. */
+  function exactBounceInputs(i, nowMs) {
+    if (!i || (i.symbol !== "ES" && i.symbol !== "NQ")) return null;
+    var ex = i.exactCme;
+    if (!ex || ex.last == null || !ex.receivedAtMs) return null;
+    if (nowMs - ex.receivedAtMs > 7 * 60000) return null;
+    var bars = candleObjs(ex.candles1m || []).filter(function (c) {
+      return isFinite(c.t) && isFinite(c.o) && isFinite(c.h) &&
+        isFinite(c.l) && isFinite(c.c) && c.c > 0 && c.t <= nowMs + 60000;
+    }).sort(function (a, b) { return a.t - b.t; });
+    var byT = {};
+    bars.forEach(function (c) { byT[c.t] = c; });
+    bars = Object.keys(byT).map(function (k) { return byT[k]; })
+      .sort(function (a, b) { return a.t - b.t; });
+    if (bars.length < 30) return null;
+    if (nowMs - bars[bars.length - 1].t > 10 * 60000) return null;
+    return { ex: ex, px: ex.last, bars: bars,
+             tape: (ex.tape && ex.tape.windowEndMs &&
+                    nowMs - ex.tape.windowEndMs <= 4 * 60000 &&
+                    ex.tape.deltaPct != null) ? ex.tape : null };
+  }
+
   function recomputeBounce(i, sess, nowMs) {
     nowMs = nowOr(nowMs);
     var dec = i.symbol === "ES" ? 1 : 0;
-    var px = i.price;
-    sess = candleObjs(sess && sess.length ? sess : (i._sessionCandles || []));
-    var c1 = candleObjs(i.candles1m || []);
-    var c5 = candleObjs(i.candles5m || []);
+    var exact = exactBounceInputs(i, nowMs);
+    var px = exact ? exact.px : i.price;
+    sess = exact ? exact.bars
+      : candleObjs(sess && sess.length ? sess : (i._sessionCandles || []));
+    var c1 = exact ? exact.bars : candleObjs(i.candles1m || []);
+    var c5 = exact ? agg5(exact.bars) : candleObjs(i.candles5m || []);
     if (!sess.length) sess = c1;
     if (!c1.length && sess.length) c1 = sess;          // derived (see header)
     if (!c5.length && sess.length) c5 = agg5(sess);    // derived (see header)
@@ -2605,7 +2643,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     // --- live VWAP + EMAs (seed values freeze; recompute every build) ---
     var tv = 0, vv = 0;
     sess.forEach(function (c) { tv += ((c.h + c.l + c.c) / 3) * c.v; vv += c.v; });
-    if (vv > 0) {
+    var bounceVwap = null;
+    if (exact) {
+      bounceVwap = exact.ex.sessionVwap != null ? exact.ex.sessionVwap
+        : (vv > 0 ? pyRound(tv / vv, dec) : null);
+    } else if (vv > 0) {
       i.vwap = pyRound(tv / vv, dec);
       i.vwapSide = px >= i.vwap ? "above VWAP" : "below VWAP";
       var vb = i.vwapBands || {};
@@ -2621,7 +2663,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         i.vwapBands = vb;
       }
     }
-    var ema = i.ema || (i.ema = {});
+    var ema = exact ? {} : (i.ema || (i.ema = {}));
     [["m1", c1], ["m5", c5]].forEach(function (pair) {
       var closes = pair[1].map(function (c) { return c.c; });
       if (closes.length >= 50) {
@@ -2647,7 +2689,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     if (!downTrend && !upTrend) {
       i.bounce = {
         state: "NONE", label: "No trend — no countertrend bounce layer",
-        detail: "Regime is not trending; bounce layer stands down.", asOf: nowMs
+        detail: "Regime is not trending; bounce layer stands down.",
+        source: exact ? "exact-cme" : "proxy", asOf: nowMs,
+        note: exact
+          ? "Countertrend layer only — main signal/regime unchanged. Exact CME candles/prices via tastytrade DXLink; uncalibrated priors, analysis only."
+          : "Countertrend layer only — main signal/regime unchanged until engine flips it. Uncalibrated priors, proxy prices, analysis only."
       };
       return;
     }
@@ -2731,7 +2777,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     }
 
     // VWAP reclaim progress
-    var vwap = i.vwap;
+    var vwap = exact ? bounceVwap : i.vwap;
     var vwapDist = vwap ? pyRound((px - vwap) * d, dec) : null; // >0 = reclaimed
     var crossed = !!(vwap && closed1.slice(-15).some(function (c) {
       return (c.c - vwap) * d > 0;
@@ -2742,7 +2788,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     else if (vwapDist !== null && vwapDist >= -0.5 * atr) vwapState = "VWAP reclaim attempt in range";
     else vwapState = "no VWAP reclaim attempt yet";
 
-    var zones = recomputeZones(i, sess, atr, dec, nowMs);
+    var zones = exact
+      ? recomputeZones({ price: px }, sess, atr, dec, nowMs)
+      : recomputeZones(i, sess, atr, dec, nowMs);
+    if (exact) zones.note = "Exact CME supply/demand (base + departure, exact 1m/5m candles) — uncalibrated proposal, grade forward. Levels are exact CME prices.";
     var nd = zones.nearestDemand, ns = zones.nearestSupply;
     // bounce quality: recent extreme tested demand / supply overhead caps target
     var demandTest = !!(nd && recExtreme <= nd.high + 0.3 * atr && d > 0);
@@ -2807,8 +2856,30 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       ", first target " + pyStrDec(target, dec) +
       " (" + (tgtCapped ? pyStrDec(tgtPts, dec) : String(tgtPts)) + " pts). " +
       "Never fade size into the trend.";
+    var tapeNote = null;
+    if (exact && exact.tape) {
+      var td = exact.tape.deltaPct, aligned = td * d;
+      var absCand = !!(exact.tape.absorption && exact.tape.absorption.candidate);
+      var aggDir = exact.tape.delta > 0 ? 1 : -1;
+      if (absCand && aggDir === d)
+        tapeNote = "Exact tape caution: bounce-side flow being absorbed (delta " + td + "%, heavy volume, little progress) — countertrend scalp fighting a wall.";
+      else if (absCand && aggDir === -d)
+        tapeNote = "Exact tape confirmation: trend-side flow being absorbed (delta " + td + "%) — absorption supports the bounce.";
+      else if (aligned >= 20)
+        tapeNote = "Exact tape confirmation: delta " + td + "% aligned with bounce direction.";
+      else if (aligned <= -20)
+        tapeNote = "Exact tape caution: delta " + td + "% still against bounce direction.";
+      else
+        tapeNote = "Exact tape neutral: delta " + td + "%.";
+      detail += " " + tapeNote;
+    }
+    if (exact) detail += " [exact CME candles/price/VWAP/zones via tastytrade DXLink, " +
+      exact.bars.length + " exact 1m bars; main signal still proxy engine]";
     i.bounce = {
       state: state, label: label, direction: d, detail: detail,
+      source: exact ? "exact-cme" : "proxy", price: px,
+      ema: exact ? ema : undefined, tapeNote: tapeNote,
+      tapeDeltaPct: exact && exact.tape ? exact.tape.deltaPct : null,
       offExtremePts: off, offRecentExtremePts: offRecent,
       sessionExtreme: pyRound(extreme, dec), sessionExtremeAt: extremeC.t,
       recentExtreme: pyRound(recExtreme, dec), recentExtremeAt: recC.t,
@@ -2825,7 +2896,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       prevState: prev.state !== undefined ? prev.state : null, asOf: nowMs,
       demandTest: demandTest, supplyOverhead: supplyOverhead,
       nearestDemand: nd, nearestSupply: ns,
-      note: "Countertrend layer only — main signal/regime unchanged until engine flips it. Uncalibrated priors, proxy prices, analysis only."
+      note: exact
+        ? "Countertrend layer only — main signal/regime unchanged until engine flips it. Exact CME candles/prices/VWAP/EMA/zones via tastytrade DXLink; uncalibrated priors, analysis only."
+        : "Countertrend layer only — main signal/regime unchanged until engine flips it. Uncalibrated priors, proxy prices, analysis only."
     };
   }
 
@@ -3324,6 +3397,528 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     return payload.sessionClock;
   }
 
+
+
+  /* Exact-CME ORB + environment components (ES/NQ, fresh exact only).
+   * ORB range/confirmation/failure/extensions recomputed from exact 1m
+   * candles with core's two-healthy-full-body rule (body >=60% range,
+   * color match, body >=0.25x trailing ATR, full body beyond line;
+   * failure = full-body through mid or 2 full bodies back inside;
+   * complete = 1x extension). Regime score (EMA stacks/structure/
+   * VWAP side/efficiency, core weights), VWAP bands, range/ATR, relVol
+   * and tape pressure likewise from exact candles/tape. Signal/grade/
+   * regime label untouched. Runs on the 1m live tick; exact inputs only
+   * change at collector cadence, so score cannot flip faster than that.
+   * External env inputs (macro/breadth/calendar/headlines) unchanged. */
+  function exactOrbScan(bars, nowMs) {
+    var orbBars = bars.filter(function (c) {
+      var hm = hmEt(c.t); return hm >= "09:30" && hm < "09:45";
+    });
+    if (orbBars.length < 10) return null;
+    var high = Math.max.apply(null, orbBars.map(function (c) { return c.h; }));
+    var low = Math.min.apply(null, orbBars.map(function (c) { return c.l; }));
+    var range = high - low, mid = (high + low) / 2;
+    var markedAt = orbBars[0].t + 15 * 60000;
+    var out = { high: high, low: low, mid: mid, range: range,
+      markedAt: markedAt, phase: nowMs < markedAt ? "forming" : "armed",
+      direction: 0, confirmCount: 0, confirmDirection: 0, confirmedAt: null,
+      confirmationPrice: null, brokenLevel: null, completedAt: null,
+      outcome: null, extremePrice: null, maxExtensionPts: null,
+      retestCount: 0, confirmCandles: [], brokenDirection: 0,
+      beyondStreak: 0, beyondSince: null, testNote: null, attempt: 0 };
+    if (out.phase === "forming") return out;
+    var phase = "armed", direction = 0, up = 0, down = 0, fail = 0, opp = 0;
+    var pending = [], pendingDir = 0, beyondDir = 0, beyondStreak = 0;
+    var beyondSince = null, extreme = null, maxExt = null;
+    function healthy(c, dir, atr) {
+      var body = Math.abs(c.c - c.o), rng = c.h - c.l;
+      var pct = rng > 0 ? body / rng : 0;
+      if (dir > 0 && c.c <= c.o) return null;
+      if (dir < 0 && c.c >= c.o) return null;
+      if (pct < 0.60) return null;
+      if (atr && body < 0.25 * atr) return null;
+      return { t: c.t, o: c.o, h: c.h, l: c.l, c: c.c,
+               bodyPct: Math.round(pct * 100), bodyPts: body };
+    }
+    function confirm(c, dir) {
+      out.attempt++; direction = dir; phase = "confirmed";
+      out.confirmedAt = c.t + 60000; out.confirmationPrice = c.c;
+      out.brokenLevel = dir > 0 ? high : low;
+      out.completedAt = null; out.outcome = null;
+      extreme = dir > 0 ? c.h : c.l;
+      maxExt = dir > 0 ? c.h - high : low - c.l;
+      fail = 0; opp = 0; out.retestCount = 0;
+      out.confirmCandles = pending.slice(-2);
+      pending = []; pendingDir = 0; out.testNote = null;
+      if (maxExt >= range) {
+        phase = "complete"; out.completedAt = out.confirmedAt;
+        out.outcome = "completed " + (dir > 0 ? "up" : "down") +
+          " — 1× range extension reached on the confirmation candle";
+      }
+    }
+    bars.forEach(function (c, ci) {
+      if (c.t < markedAt || c.t + 60000 > nowMs + 5000) return;
+      var bodyLo = Math.min(c.o, c.c), bodyHi = Math.max(c.o, c.c);
+      var above = bodyLo > high, below = bodyHi < low;
+      var prior = bars.slice(Math.max(0, ci - 14), ci);
+      var atr = prior.length >= 5
+        ? prior.reduce(function (a, x) { return a + (x.h - x.l); }, 0) / prior.length
+        : null;
+      if (phase === "armed" || phase === "testing" || phase === "failed") {
+        var testDir = above ? 1 : below ? -1 : 0;
+        var closeDir = c.c > high ? 1 : c.c < low ? -1 : 0;
+        if (closeDir !== 0 && closeDir === beyondDir) beyondStreak++;
+        else if (closeDir !== 0) { beyondDir = closeDir; beyondStreak = 1; beyondSince = c.t; }
+        else { beyondDir = 0; beyondStreak = 0; beyondSince = null; }
+        if (testDir !== 0) {
+          if (pendingDir !== 0 && pendingDir !== testDir) {
+            up = 0; down = 0; pending = []; pendingDir = 0;
+          }
+          var chk = healthy(c, testDir, atr);
+          if (chk) {
+            var prevP = pending[pending.length - 1];
+            if (prevP && c.t - prevP.t > 5 * 60000) { up = 0; down = 0; pending = []; }
+            pendingDir = testDir;
+            if (testDir > 0) { up++; down = 0; } else { down++; up = 0; }
+            pending = pending.filter(function (x) { return x.t !== c.t; })
+              .concat([chk]).slice(-2);
+            out.testNote = null;
+          } else {
+            out.testNote = "weak/struggling candle beyond the line — not counted; two back-to-back healthy candles required";
+            pending = []; pendingDir = testDir; up = 0; down = 0;
+          }
+        } else { up = 0; down = 0; pending = []; pendingDir = 0; out.testNote = null; }
+        if (up >= 2) { confirm(c, 1); up = 0; down = 0; }
+        else if (down >= 2) { confirm(c, -1); up = 0; down = 0; }
+        else if (phase !== "failed") phase = testDir !== 0 ? "testing" : "armed";
+        return;
+      }
+      if (phase === "confirmed") {
+        var dir = direction;
+        extreme = extreme === null ? (dir > 0 ? c.h : c.l)
+          : dir > 0 ? Math.max(extreme, c.h) : Math.min(extreme, c.l);
+        maxExt = dir > 0 ? extreme - high : low - extreme;
+        if (maxExt >= range) {
+          phase = "complete"; out.completedAt = c.t + 60000;
+          out.outcome = "completed " + (dir > 0 ? "up" : "down") +
+            " — 1× range extension reached";
+          return;
+        }
+        if (dir > 0 && c.l <= high && c.c > high) out.retestCount++;
+        if (dir < 0 && c.h >= low && c.c < low) out.retestCount++;
+        var backInside = dir > 0 ? bodyHi < high : bodyLo > low;
+        var throughMid = dir > 0 ? bodyHi < mid : bodyLo > mid;
+        var oppBeyond = dir > 0 ? below : above;
+        fail = backInside ? fail + 1 : 0;
+        if (oppBeyond) {
+          var chk2 = healthy(c, -dir, atr);
+          if (chk2) {
+            var prevP2 = pending[pending.length - 1];
+            if (prevP2 && c.t - prevP2.t > 5 * 60000) { opp = 0; pending = []; }
+            opp++; pendingDir = -dir;
+            pending = pending.filter(function (x) { return x.t !== c.t; })
+              .concat([chk2]).slice(-2);
+            out.testNote = null;
+          } else { opp = 0; pending = []; pendingDir = -dir; }
+        } else {
+          opp = 0;
+          if (!backInside) { pending = []; pendingDir = 0; }
+        }
+        if (opp >= 2) { confirm(c, -dir); up = 0; down = 0; }
+        else if (throughMid || fail >= 2) {
+          phase = "failed"; out.completedAt = c.t + 60000;
+          out.outcome = "failed " + (dir > 0 ? "up" : "down") + " — " +
+            (throughMid ? "full-body close through the ORB mid"
+                        : "two full-body candles back inside the range");
+          up = 0; down = 0; pending = []; pendingDir = 0; fail = 0; opp = 0;
+        }
+        return;
+      }
+      if (phase === "complete") {
+        var dir2 = direction;
+        extreme = extreme === null ? (dir2 > 0 ? c.h : c.l)
+          : dir2 > 0 ? Math.max(extreme, c.h) : Math.min(extreme, c.l);
+        maxExt = dir2 > 0 ? extreme - high : low - extreme;
+      }
+    });
+    out.phase = phase; out.direction = direction;
+    out.extremePrice = extreme;
+    out.maxExtensionPts = maxExt === null ? null : Math.round(maxExt * 100) / 100;
+    out.confirmCount = (phase === "confirmed" || phase === "complete") ? 2
+      : Math.min(1, Math.max(up, down, 0));
+    out.confirmDirection = direction !== 0 && phase !== "failed" ? direction
+      : up !== 0 ? 1 : down !== 0 ? -1 : pendingDir;
+    out.brokenDirection = (phase === "testing" || phase === "armed" ||
+      phase === "failed") && beyondStreak >= 2 ? beyondDir : 0;
+    out.beyondStreak = beyondStreak; out.beyondSince = beyondSince;
+    if (phase === "testing" || phase === "armed" || phase === "failed")
+      out.confirmCandles = pending;
+    return out;
+  }
+
+  function applyExactOrbEnv(i, nowMs) {
+    nowMs = nowOr(nowMs);
+    var exact = exactBounceInputs(i, nowMs);
+    if (!exact) { if (i) i.envSource = "proxy"; return false; }
+    var ex = exact.ex, px = exact.px, bars = exact.bars;
+    var dec = i.symbol === "ES" ? 1 : 0;
+    var closed = bars.filter(function (c) { return c.t + 60000 <= nowMs + 5000; });
+    // --- ORB ---
+    var scan = exactOrbScan(bars, nowMs);
+    if (scan && i.orb) {
+      var dir = scan.direction;
+      var range = scan.range;
+      var mkT = function (side) {
+        return [0.5, 1, 1.5, 2].map(function (m) {
+          return { multiple: m,
+            price: pyRound(side > 0 ? scan.high + range * m
+                                    : scan.low - range * m, dec),
+            reached: dir === side && scan.maxExtensionPts !== null &&
+              scan.maxExtensionPts >= range * m };
+        });
+      };
+      var extMult = scan.maxExtensionPts !== null && range > 0
+        ? pyRound(scan.maxExtensionPts / range, 2) : null;
+      var status = scan.phase === "forming" ? "ORB FORMING — range building (exact CME)"
+        : scan.phase === "armed" ? "ORB IN PLAY — levels marked, awaiting confirmation (exact CME)"
+        : scan.phase === "testing" ? (scan.brokenDirection
+            ? "ORB BROKEN " + (scan.brokenDirection > 0 ? "UP" : "DOWN") +
+              " — healthy-pair confirmation pending (" + scan.confirmCount + "/2, exact CME)"
+            : "ORB TESTING " + (scan.confirmDirection > 0 ? "UP" : "DOWN") +
+              " — " + scan.confirmCount + " of 2 healthy candles, NOT confirmed (exact CME)")
+        : scan.phase === "confirmed" ? "ORB CONFIRMED " + (dir > 0 ? "UP" : "DOWN") + " · IN PLAY (exact CME)"
+        : scan.phase === "complete" ? "ORB COMPLETE " + (dir > 0 ? "UP" : "DOWN") + " — PLAYED OUT (exact CME)"
+        : scan.phase === "failed" ? "ORB FAILED " + (dir > 0 ? "UP" : "DOWN") + " — DONE (exact CME)"
+        : "ORB " + scan.phase.toUpperCase() + " (exact CME)";
+      var liveWindow = i.orb.isCurrentSession && nowMs >= scan.markedAt;
+      var voteWeight = liveWindow && (scan.phase === "confirmed" ||
+        scan.phase === "testing" || scan.phase === "failed") ? 8 : 0;
+      var voteScore = voteWeight === 0 ? 0
+        : scan.phase === "confirmed" ? dir * 8
+        : scan.phase === "testing" ? scan.confirmDirection * 3 : -dir * 4;
+      Object.assign(i.orb, {
+        high: pyRound(scan.high, dec), low: pyRound(scan.low, dec),
+        mid: pyRound(scan.mid, dec), range: pyRound(range, dec),
+        phase: scan.phase, statusLabel: status, state: status,
+        detail: "Exact CME opening range via tastytrade DXLink. " +
+          (scan.outcome || "Two healthy full-body 1m candles beyond a line confirm; weak/wick candles do not count."),
+        direction: dir, confirmCount: scan.confirmCount,
+        confirmDirection: scan.confirmDirection,
+        confirmedAt: scan.confirmedAt,
+        confirmationPrice: scan.confirmationPrice,
+        brokenLevel: scan.brokenLevel, attempt: scan.attempt,
+        completedAt: scan.completedAt, outcome: scan.outcome,
+        extremePrice: scan.extremePrice,
+        maxExtensionPts: scan.maxExtensionPts,
+        currentExtensionPts: dir !== 0
+          ? pyRound(dir > 0 ? px - scan.high : scan.low - px, dec) : null,
+        extensionMultiple: extMult,
+        targetMultipleReached: extMult === null ? 0
+          : extMult >= 2 ? 2 : extMult >= 1.5 ? 1.5 : extMult >= 1 ? 1
+          : extMult >= 0.5 ? 0.5 : 0,
+        targetUpHalf: pyRound(scan.high + range * 0.5, dec),
+        targetUp1: pyRound(scan.high + range, dec),
+        targetDownHalf: pyRound(scan.low - range * 0.5, dec),
+        targetDown1: pyRound(scan.low - range, dec),
+        upTargets: mkT(1), downTargets: mkT(-1),
+        distToHigh: pyRound(px - scan.high, dec),
+        distToLow: pyRound(px - scan.low, dec),
+        confirmCandles: scan.confirmCandles, testNote: scan.testNote,
+        brokenDirection: scan.brokenDirection,
+        beyondStreak: scan.beyondStreak, beyondSince: scan.beyondSince,
+        inPlay: ["armed", "testing", "confirmed"].indexOf(scan.phase) >= 0,
+        official: nowMs >= scan.markedAt, markedAt: scan.markedAt,
+        voteWeight: voteWeight, voteScore: voteScore,
+        vote: scan.phase === "complete" && liveWindow ? "sit"
+          : voteScore > 0 ? "bullish" : voteScore < 0 ? "bearish" : "neutral",
+        source: "exact-cme"
+      });
+    }
+    // --- Regime score components (core weights, exact inputs) ---
+    var closes = closed.map(function (c) { return c.c; });
+    var c5 = agg5(closed), closes5 = c5.map(function (c) { return c.c; });
+    function stackStr(vals) {
+      if (!vals || vals.some(function (v) { return v == null; }))
+        return "insufficient data";
+      if (px > vals[0] && vals[0] > vals[1] && vals[1] > vals[2])
+        return "bullish stack (price>9>21>50)";
+      if (px < vals[0] && vals[0] < vals[1] && vals[1] < vals[2])
+        return "bearish stack (price<9<21<50)";
+      if (vals[0] > vals[1] && vals[1] > vals[2]) return "EMAs bullish, price pulled back";
+      if (vals[0] < vals[1] && vals[1] < vals[2]) return "EMAs bearish, price bouncing";
+      return "EMAs tangled";
+    }
+    var ema1 = closes.length >= 50
+      ? [9, 21, 50].map(function (n) { return emaLast(closes, n); }) : null;
+    var ema5 = closes5.length >= 20
+      ? [9, 21, 50].map(function (n) { return emaLast(closes5, n); }) : null;
+    var stack1m = stackStr(ema1), stack5m = stackStr(ema5);
+    var swingsH = [], swingsL = [];
+    for (var si = 2; si < c5.length - 2; si++) {
+      var sc = c5[si];
+      if (sc.h > c5[si-1].h && sc.h > c5[si-2].h &&
+          sc.h >= c5[si+1].h && sc.h >= c5[si+2].h) swingsH.push(sc.h);
+      if (sc.l < c5[si-1].l && sc.l < c5[si-2].l &&
+          sc.l <= c5[si+1].l && sc.l <= c5[si+2].l) swingsL.push(sc.l);
+    }
+    var structScore = 0;
+    if (swingsH.length >= 2 && swingsL.length >= 2) {
+      var h1 = swingsH[swingsH.length-1], h0 = swingsH[swingsH.length-2];
+      var l1 = swingsL[swingsL.length-1], l0 = swingsL[swingsL.length-2];
+      if (h1 > h0 && l1 > l0) structScore = 1;
+      else if (h1 < h0 && l1 < l0) structScore = -1;
+    }
+    var win = closed.slice(-60), efficiency = null;
+    if (win.length >= 20) {
+      var path = 0;
+      for (var wi = 1; wi < win.length; wi++)
+        path += Math.abs(win[wi].c - win[wi-1].c);
+      var net = Math.abs(win[win.length-1].c - win[0].c);
+      efficiency = path > 0 ? net / path : null;
+    }
+    var vwap = ex.sessionVwap;
+    var dirOf = function (str) {
+      return str.indexOf("bullish") === 0 ? 1
+        : str.indexOf("bearish") === 0 ? -1
+        : str.indexOf("EMAs bullish") >= 0 ? 0.5
+        : str.indexOf("EMAs bearish") >= 0 ? -0.5 : 0;
+    };
+    var score = dirOf(stack5m) * 30 + dirOf(stack1m) * 20 + structScore * 25;
+    if (vwap != null) score += (px > vwap ? 1 : -1) * 15;
+    if (efficiency !== null && efficiency < 0.12) score *= 0.45;
+    i.regimeScoreProxy = i.regimeScore;
+    i.regimeScore = Math.max(-100, Math.min(100, Math.round(score)));
+    i.regimeScoreSource = "exact-cme";
+    // --- VWAP bands (exact) ---
+    if (vwap != null && closed.length >= 10) {
+      var pv = 0, vol = 0;
+      closed.forEach(function (c) {
+        var tp = (c.h + c.l + c.c) / 3;
+        pv += c.v * (tp - vwap) * (tp - vwap); vol += c.v;
+      });
+      var sigma = vol > 0 ? Math.sqrt(pv / vol) : null;
+      var dist = px - vwap;
+      var z = sigma && sigma > 0 ? pyRound(dist / sigma, 2) : null;
+      i.vwap = pyRound(vwap, dec);
+      i.vwapSide = px >= vwap ? "above VWAP" : "below VWAP";
+      i.vwapBands = Object.assign({}, i.vwapBands, {
+        vwap: pyRound(vwap, dec), distPts: pyRound(dist, dec), z: z,
+        upper1: sigma ? pyRound(vwap + sigma, dec) : null,
+        lower1: sigma ? pyRound(vwap - sigma, dec) : null,
+        upper2: sigma ? pyRound(vwap + 2 * sigma, dec) : null,
+        lower2: sigma ? pyRound(vwap - 2 * sigma, dec) : null,
+        stretch: z === null ? "VWAP bands unavailable (exact)"
+          : Math.abs(z) >= 2 ? "stretched " + (z > 0 ? "above" : "below") + " exact VWAP (" + z + "σ)"
+          : Math.abs(z) >= 1 ? "extended " + (z > 0 ? "above" : "below") + " exact VWAP (" + z + "σ)"
+          : "near fair value vs exact VWAP (" + z + "σ)",
+        translation: z === null ? "No exact band read."
+          : Math.abs(z) >= 2 ? "Sit-on-hands for chasing here — price is 2σ from exact VWAP, mean-reversion risk is high."
+          : Math.abs(z) >= 1 ? "Extended vs exact VWAP — scalp only on a pullback toward VWAP/1σ, smaller size."
+          : "Fair-value zone vs exact VWAP — direction comes from regime + trigger.",
+        source: "exact-cme"
+      });
+    }
+    // --- Range/ATR (exact) ---
+    if (c5.length >= 8 && i.rangeAtr) {
+      var trs = [];
+      for (var ti = Math.max(1, c5.length - 14); ti < c5.length; ti++) {
+        var tc = c5[ti], tp2 = c5[ti-1];
+        trs.push(Math.max(tc.h - tc.l, Math.abs(tc.h - tp2.c),
+                          Math.abs(tc.l - tp2.c)));
+      }
+      var atr5m = pyRound(trs.reduce(function (a, b) { return a + b; }, 0) / trs.length, 2);
+      var sessRange = pyRound(
+        Math.max.apply(null, bars.map(function (c) { return c.h; })) -
+        Math.min.apply(null, bars.map(function (c) { return c.l; })), dec);
+      var et = etParts(nowMs);
+      var minsToClose = Math.max(0, 960 - (et.hour * 60 + et.minute));
+      var rth = et.hour * 60 + et.minute >= 570 && et.hour * 60 + et.minute < 960;
+      var expRem = pyRound(atr5m * Math.sqrt(rth
+        ? Math.max(1, minsToClose / 5) : 12), 2);
+      i.rangeAtr = Object.assign({}, i.rangeAtr, {
+        atr5m: atr5m, sessionRange: sessRange, expectedRemaining: expRem,
+        source: "exact-cme",
+        translation: (i.rangeAtr.translation || "") +
+          " [exact CME ATR/range]"
+      });
+    }
+    // --- Relative volume / climax (exact candles) ---
+    if (i.flow && closed.length >= 30) {
+      var recent = closed.slice(-15);
+      var baseVols = closed.slice(-180, -15).map(function (c) { return c.v; })
+        .filter(function (v) { return v > 0; }).sort(function (a, b) { return a - b; });
+      var baseVol = baseVols.length ? baseVols[Math.floor(baseVols.length / 2)] : null;
+      var recentVol = recent.reduce(function (a, c) { return a + c.v; }, 0) / recent.length;
+      var relVol = baseVol ? pyRound(recentVol / baseVol, 2) : null;
+      var lc = closed[closed.length - 1];
+      var volMed = pressureMedian(closed.slice(-60).map(function (c) { return c.v; }));
+      var climax = null;
+      if (lc && volMed && lc.v > 3 * volMed && lc.h - lc.l > 0 &&
+          Math.abs(lc.c - lc.o) / (lc.h - lc.l) < 0.4)
+        climax = "volume climax with small body — possible exhaustion (exact CME)";
+      i.flow = Object.assign({}, i.flow, {
+        relVol: relVol, climax: climax, source: "exact-cme",
+        relVolNote: relVol === null ? "relative volume unavailable (exact)"
+          : relVol >= 1.8 ? "volume surge — participation is real (exact CME)"
+          : relVol >= 1.2 ? "volume above baseline (exact CME)"
+          : relVol <= 0.6 ? "thin volume — moves less trustworthy (exact CME)"
+          : "volume near baseline (exact CME)"
+      });
+    }
+    // --- Tape pressure gate (exact tape, core thresholds) ---
+    if (exact.tape && i.pressure) {
+      var tp3 = exact.tape;
+      var priceChgPct = tp3.priceStart
+        ? pyRound((tp3.priceEnd - tp3.priceStart) / tp3.priceStart * 100, 2)
+        : null;
+      var divergence = null;
+      if (priceChgPct !== null && Math.abs(priceChgPct) >= 0.03) {
+        if (priceChgPct > 0 && tp3.deltaPct < -15)
+          divergence = "price rising but sellers are the aggressors — distribution into strength, don't chase longs (exact tape)";
+        else if (priceChgPct < 0 && tp3.deltaPct > 15)
+          divergence = "price falling but buyers are the aggressors — absorption, don't chase shorts (exact tape)";
+      }
+      i.pressure = {
+        deltaPct: tp3.deltaPct, buyVol: tp3.buyVolume,
+        sellVol: tp3.sellVolume, trades: tp3.tradeCount,
+        windowMins: pyRound((tp3.windowSeconds || 0) / 60, 2),
+        priceChangePct: priceChgPct, divergence: divergence,
+        vote: divergence ? "sit" : tp3.deltaPct >= 20 ? "bullish"
+          : tp3.deltaPct <= -20 ? "bearish" : "neutral",
+        translation: divergence
+          ? "Sit-on-hands / don't chase: " + divergence
+          : tp3.deltaPct >= 20 ? "Bullish pressure: buyers lifting offers on exact CME tape — longs with regime/trigger confirmation supported."
+          : tp3.deltaPct <= -20 ? "Bearish pressure: sellers hitting bids on exact CME tape — shorts with regime/trigger confirmation supported."
+          : "Balanced exact-tape pressure — no flow edge; regime + location + trigger decide.",
+        source: "exact-cme-tape"
+      };
+    }
+    i.envSource = "exact-cme";
+    i.envExactAgeMs = nowMs - ex.receivedAtMs;
+    return true;
+  }
+
+  /* Exact-CME levels overlay (ES/NQ): when exact snapshot is fresh,
+   * zones/levels/nearest/entry-zones/invalidation/target are recomputed
+   * from exact CME candles/price/VWAP/ORB/extremes with the SAME
+   * formulas/thresholds as core (stopPad ES3/NQ8, target ES10/NQ25,
+   * ORB 0.5x/1x extension, entry-zone alignment/favored rules).
+   * Signal/grade/regime are NOT touched (proxy engine until rewired+
+   * graded). Stale/absent exact: no-op, proxy levels stay labeled proxy.
+   * Proxy price ticks never move exact levels: inputs are exact only. */
+  function applyExactLevels(i, nowMs) {
+    nowMs = nowOr(nowMs);
+    var exact = exactBounceInputs(i, nowMs);
+    if (!exact) { if (i) i.levelsSource = i.levelsSource === "exact-cme" ? "proxy" : (i.levelsSource || "proxy"); return false; }
+    var ex = exact.ex, px = exact.px, bars = exact.bars;
+    var dec = i.symbol === "ES" ? 1 : 0;
+    var P = i.symbol === "ES" ? { loc: 15, stopPad: 3, target: 10, roundStep: 25 }
+                              : { loc: 40, stopPad: 8, target: 25, roundStep: 100 };
+    var atr = ((i.rangeAtr || {}).atr5m) || (dec ? 10 : 50);
+    // Zones from exact candles (same base+departure detector).
+    var zones = recomputeZones({ price: px }, bars, atr, dec, nowMs);
+    zones.source = "exact-cme";
+    zones.note = "Exact CME supply/demand (base + departure, exact 1m/5m candles) — uncalibrated proposal, grade forward. Levels are exact CME prices.";
+    i.zones = zones;
+    // Levels from exact VWAP/ORB/extremes/prevClose/round.
+    var levels = [];
+    function addLevel(name, price) {
+      if (price != null && isFinite(price))
+        levels.push({ name: name, price: pyRound(price, dec),
+          dist: pyRound(price - px, dec), source: "exact CME (tastytrade DXLink)" });
+    }
+    addLevel("VWAP", ex.sessionVwap);
+    if (ex.orb) {
+      addLevel("ORB high", ex.orb.high);
+      addLevel("ORB mid", (ex.orb.high + ex.orb.low) / 2);
+      addLevel("ORB low", ex.orb.low);
+    }
+    addLevel("Session high", Math.max.apply(null, bars.map(function (c) { return c.h; })));
+    addLevel("Session low", Math.min.apply(null, bars.map(function (c) { return c.l; })));
+    addLevel("Prior day close", ex.prevClose);
+    var up = Math.ceil(px / P.roundStep) * P.roundStep;
+    var dn = Math.floor(px / P.roundStep) * P.roundStep;
+    addLevel("Round " + (up === px ? up + P.roundStep : up), up === px ? up + P.roundStep : up);
+    addLevel("Round " + dn, dn);
+    levels.sort(function (a, b) { return Math.abs(a.dist) - Math.abs(b.dist); });
+    i.levels = levels;
+    i.levelsSource = "exact-cme";
+    var above = levels.filter(function (l) { return l.dist > 0; })
+      .sort(function (a, b) { return a.dist - b.dist; });
+    var below = levels.filter(function (l) { return l.dist < 0; })
+      .sort(function (a, b) { return b.dist - a.dist; });
+    i.nearestAbove = above[0] || null;
+    i.nearestBelow = below[0] || null;
+    var signal = i.signal || "";
+    var dir = signal.indexOf("LONG") >= 0 ? 1 : signal.indexOf("SHORT") >= 0 ? -1 : 0;
+    // Invalidation/target: same formulas, exact anchor/price/ORB.
+    if (dir !== 0 && i.invalidation != null) {
+      var anchor = dir > 0 ? i.nearestBelow : i.nearestAbove;
+      if (anchor) i.invalidation = pyRound(anchor.price - dir * P.stopPad, dec);
+      i.invalidationSource = "exact-cme";
+      i.killConditions = (i.killConditions || []).map(function (k) {
+        return k.replace(/invalidation [\d,]+(\.\d+)?/, "invalidation " + i.invalidation);
+      });
+    }
+    if (dir !== 0 && i.target != null) {
+      var tgt = px + dir * P.target, note = null;
+      if (/ORB .*extension/.test(i.targetNote || "") && ex.orb) {
+        var range = ex.orb.high - ex.orb.low;
+        var exts = dir > 0 ? [ex.orb.high + 0.5 * range, ex.orb.high + range]
+                           : [ex.orb.low - 0.5 * range, ex.orb.low - range];
+        var nxt = exts.filter(function (t) { return dir > 0 ? t > px : t < px; })[0];
+        if (nxt != null) { tgt = nxt; note = "ORB extension target from exact CME ORB (range " + pyRound(range, dec) + " pts)"; }
+      }
+      i.target = pyRound(tgt, dec);
+      i.targetSource = "exact-cme";
+      i.targetNote = (note || ("standard " + P.target + "pt scalp target from exact CME price")) +
+        " · exact CME levels";
+    }
+    // Entry zones from exact levels (core alignment/favored rules).
+    var sz = i.sizing || (i.sizing = {});
+    var pointsToGoal = sz.pointsToGoal || 0;
+    var scalpOk = signal === "LONG SCALP OK" || signal === "SHORT SCALP OK";
+    var trendState = signal === "TREND LONG" || signal === "TREND SHORT";
+    sz.entryZones = levels.map(function (l) {
+      var dist = pyRound(l.price - px, dec);
+      var side = Math.abs(dist) < 0.25 ? "at" : dist > 0 ? "above" : "below";
+      var aligned = dir === 0 || (dir > 0 && side !== "above") || (dir < 0 && side !== "below");
+      var goalPx = l.price + (dir >= 0 ? pointsToGoal : -pointsToGoal);
+      var beyond = levels.filter(function (x) {
+        return dir >= 0 ? x.price >= goalPx : x.price <= goalPx;
+      }).sort(function (a, b) {
+        return Math.abs(a.price - goalPx) - Math.abs(b.price - goalPx);
+      })[0];
+      return { name: l.name, price: l.price, distPts: dist, side: side,
+        favored: false, source: "exact-cme",
+        note: aligned ? (Math.abs(dist) <= P.loc ? "inside trigger zone"
+          : Math.abs(dist) + " pts away — wait for price to come to it")
+          : "against current direction — breakout level, not a pullback entry",
+        longGoalPrice: pyRound(l.price + pointsToGoal, dec),
+        shortGoalPrice: pyRound(l.price - pointsToGoal, dec),
+        reachesLevel: beyond ? beyond.name + " " + beyond.price : null,
+        _aligned: aligned };
+    }).sort(function (a, b) {
+      return Number(b._aligned) - Number(a._aligned) ||
+        Math.abs(a.distPts) - Math.abs(b.distPts);
+    }).slice(0, 6).map(function (z, ix) {
+      var aligned = z._aligned; delete z._aligned;
+      z.favored = ix === 0 && aligned && (scalpOk || trendState);
+      return z;
+    });
+    // Sizing dollars from exact entry/invalidation/target (derived
+    // recomputes again in-page; seed render needs it correct too).
+    var fav = sz.entryZones.filter(function (z) { return z.favored; })[0];
+    var entry = fav ? fav.price : px;
+    var pv = sz.pointValuePerMicro || (i.symbol === "ES" ? 5 : 2);
+    var plan = sz.planMicros || 1;
+    if (i.invalidation != null)
+      sz.riskDollars = pyRound(Math.abs(i.invalidation - entry) * plan * pv, 0);
+    if (i.target != null)
+      sz.rewardDollars = pyRound(Math.abs(i.target - entry) * plan * pv, 0);
+    return true;
+  }
+
   /* ---------- recompute_derived (sizing / entry-zone math) ---------- */
 
   function recomputeDerived(data, nowMs, anchors) {
@@ -3339,7 +3934,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       ? settings.perTradeCap : 100;
 
     (payload.instruments || []).forEach(function (i) {
-      var px = i.price, dec = i.symbol === "ES" ? 1 : 0;
+      var px = (i.levelsSource === "exact-cme" && i.exactCme &&
+                i.exactCme.last != null) ? i.exactCme.last : i.price;
+      var dec = i.symbol === "ES" ? 1 : 0;
       var signal = i.signal || "";
       var short = signal.indexOf("SHORT") >= 0;
       (i.levels || []).forEach(function (lv) { lv.dist = pyRound(lv.price - px, dec); });
@@ -3402,7 +3999,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         ((short && px <= i.target) ||
          (!short && px >= i.target && signal.indexOf("LONG") >= 0)));
       if (i.targetPassed) {
-        sz.waitGuidance = "Target already reached/passed on the proxy — this plan is played out. " +
+        sz.waitGuidance = "Target already reached/passed on " +
+          (i.levelsSource === "exact-cme" ? "exact CME price" : "the proxy") +
+          " — this plan is played out. " +
           "Wait for a fresh engine setup; don't chase the move already made.";
         sz.recommendedNow = 0;
       } else if (fav && signal !== "NO TRADE" && signal !== "WAIT") {
@@ -3424,7 +4023,15 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           i.futuresAnchor = anchPx;
           i.futuresAnchorAt = anchAt;
           i.basis = pyRound(px - anchPx, dec);
-          if (!Array.isArray(anch) && anch.estimate != null &&
+          if (!Array.isArray(anch) && anch.method === "tastytrade-exact" &&
+              anch.estimate != null) {
+            /* Exact CME print: fixed anchor, never carried by proxy drift. */
+            i.futuresEstimate = anch.estimate;
+            i.futuresShift = pyRound(anch.estimate - anch.proxyPrice, dec);
+            i.basisEstimate = i.futuresShift;
+            if (anch.uncertainty) i.futuresUncertainty = anch.uncertainty;
+            if (anch.note) i.futuresEstimateNote = anch.note;
+          } else if (!Array.isArray(anch) && anch.estimate != null &&
               anch.proxyPrice != null) {
             i.futuresEstimate = pyRound(anch.estimate + (px - anch.proxyPrice), dec);
             i.futuresShift = pyRound(i.futuresEstimate - px, dec);
@@ -3477,9 +4084,123 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var m = Math.floor(a.length / 2);
     return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
   }
+
+  /* Exact CME tape pressure (display-only): collector aggregates every
+   * tastytrade DXLink Trade in its ~45s window, side inferred by quote
+   * rule vs prevailing bid/ask (tick-rule fallback). Top-of-book+trades
+   * only — NOT depth/footprint, no exchange aggressor flag. Used only
+   * when the tape window is fresh (<=4 min old at render, covering
+   * collector cadence + Pages lag + 15s poll); otherwise the proxy
+   * detectors below run and stay labeled proxy. No vote/grade/size. */
+  var EXACT_TAPE_FRESH_MS = 4 * 60000;
+  function computeExactPressure(inst, nowMs) {
+    nowMs = nowOr(nowMs);
+    var ex = inst && inst.exactCme, tape = ex && ex.tape;
+    if (!tape || !tape.windowEndMs) return null;
+    var ageMs = nowMs - tape.windowEndMs;
+    if (ageMs < -30000 || ageMs > EXACT_TAPE_FRESH_MS) return null;
+    if (!(tape.tradeCount >= 10) || tape.deltaPct == null) return null;
+    var dec = typeof inst.dec === "number" ? inst.dec
+      : (inst.symbol === "ES" ? 1 : 0);
+    var ageLabel = ageMs < 90000 ? Math.max(0, Math.round(ageMs / 1000)) + "s old"
+      : Math.round(ageMs / 60000) + "m old";
+    var method = "exact CME tape · " + Math.round(tape.windowSeconds || 0) +
+      "s window · " + (tape.quoteRulePct == null ? "?" : tape.quoteRulePct) +
+      "% quote-rule · " + ageLabel + " · inferred aggressor, not footprint";
+    var events = [];
+    function add(type, label, direction, level, detail, strength) {
+      events.push({ type: type, label: label, direction: direction,
+        at: tape.windowEndMs,
+        level: level == null || !isFinite(level) ? null : pyRound(level, dec),
+        detail: detail, strength: strength == null ? null
+          : Math.round(strength * 100) / 100,
+        ageMins: Math.max(0, Math.round(ageMs / 6000) / 10),
+        expiresAt: tape.windowEndMs + 15 * 60000, method: method });
+    }
+    var flip = tape.deltaFlip || {};
+    if (flip.candidate) {
+      var fd = flip.toDeltaPct > 0 ? 1 : -1;
+      add("delta_flip", fd > 0 ? "DELTA FLIP +" : "DELTA FLIP −", fd,
+        tape.priceEnd,
+        "exact tape halves: delta " + flip.fromDeltaPct + "% → " +
+          flip.toDeltaPct + "% (classified vol, uncalibrated)",
+        Math.abs(flip.toDeltaPct) / 100);
+    }
+    var abs = tape.absorption || {};
+    if (abs.candidate) {
+      var aggDir = tape.delta > 0 ? 1 : -1;
+      add("absorption",
+        aggDir > 0 ? "ABSORPTION · buyers absorbed"
+                   : "ABSORPTION · sellers absorbed",
+        -aggDir, tape.priceEnd,
+        "exact tape " + (tape.relVolumeRate == null ? "?" : tape.relVolumeRate) +
+          "× baseline vol rate, delta " + tape.deltaPct + "%, only " +
+          abs.favorableProgressPts + " pts favorable progress (uncalibrated)",
+        tape.relVolumeRate);
+    }
+    // Stacked imbalance approximation from trade-at-price levels: three
+    // adjacent traded tick levels each >=3:1 one-sided. Trades only —
+    // no resting depth, so this is not a footprint imbalance.
+    var tick = 0.25, byPrice = {};
+    (tape.volumeByPrice || []).forEach(function (l) {
+      byPrice[Math.round(l.price / tick)] = l;
+    });
+    var stacked = null;
+    Object.keys(byPrice).forEach(function (k) {
+      k = +k;
+      [1, -1].forEach(function (dir) {
+        var trio = [byPrice[k], byPrice[k + 1], byPrice[k + 2]];
+        if (trio.some(function (x) { return !x; })) return;
+        var ok = trio.every(function (x) {
+          var dom = dir > 0 ? x.buy : x.sell;
+          var other = dir > 0 ? x.sell : x.buy;
+          return x.total >= 0.02 * tape.totalVolume &&
+            dom >= 3 * Math.max(other, 1e-9);
+        });
+        if (!ok) return;
+        var total = trio.reduce(function (sum, x) { return sum + x.total; }, 0);
+        if (!stacked || total > stacked.total)
+          stacked = { dir: dir, level: (k + 1) * tick, total: total };
+      });
+    });
+    if (stacked) add("stacked_imbalance", "STACKED IMBALANCE ×3",
+      stacked.dir, stacked.level,
+      "3 adjacent exact trade-at-price levels ≥3:1 " +
+        (stacked.dir > 0 ? "buy" : "sell") +
+        " dominance (trades only, not depth)",
+      tape.totalVolume ? stacked.total / tape.totalVolume : null);
+    var big = (tape.largestPrints || [])[0];
+    if (big && tape.baselineMinuteVolume &&
+        big.size >= 0.25 * tape.baselineMinuteVolume &&
+        (big.side === "buy" || big.side === "sell")) {
+      var wd = big.side === "buy" ? 1 : -1;
+      add(wd > 0 ? "whale_buyer" : "whale_seller",
+        wd > 0 ? "🐋 WHALE BUYER" : "🐋 WHALE SELLER", wd, big.price,
+        "largest exact print " + big.size + " contracts (" +
+          Math.round(100 * big.size / tape.baselineMinuteVolume) +
+          "% of baseline minute volume, " + big.method + "-rule side)",
+        big.size / tape.baselineMinuteVolume);
+    }
+    return { status: "ok", source: "exact-cme-tape", method: method,
+      asOf: tape.windowEndMs, ageMs: ageMs,
+      coverageMins: Math.round((tape.windowSeconds || 0) / 6) / 10,
+      baselineMinuteVolume: tape.baselineMinuteVolume || null,
+      tape: { tradeCount: tape.tradeCount, totalVolume: tape.totalVolume,
+        buyVolume: tape.buyVolume, sellVolume: tape.sellVolume,
+        unknownVolume: tape.unknownVolume, delta: tape.delta,
+        deltaPct: tape.deltaPct, quoteRulePct: tape.quoteRulePct,
+        windowSeconds: tape.windowSeconds },
+      events: events.slice(0, 4),
+      note: "Display-only exact CME tape pressure (inferred aggressor). " +
+        "No vote/grade/size effect; core pressure vote stays proxy." };
+  }
   function computePressure(inst, nowMs) {
     nowMs = nowOr(nowMs);
     inst = inst || {};
+    if (inst.symbol === "ES" || inst.symbol === "NQ") {
+      var exact = computeExactPressure(inst, nowMs);
+      if (exact) return exact;  // fresh exact tape; else proxy below
+    }
     var symbol = inst.symbol || "";
     var isBtc = symbol === "BTC";
     var isMag = MAG7_NAMES.indexOf(symbol) >= 0;
@@ -3798,9 +4519,13 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 
   var api = {
     computePressure: computePressure,
+    computeExactPressure: computeExactPressure,
     computeTags: computeTags,
     recomputeZones: recomputeZones,
     recomputeBounce: recomputeBounce,
+    applyExactLevels: applyExactLevels,
+    applyExactOrbEnv: applyExactOrbEnv,
+    exactOrbScan: exactOrbScan,
     buildMag7: buildMag7,
     buildSessionClock: buildSessionClock,
     recomputeDerived: recomputeDerived,
@@ -4034,6 +4759,14 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       };
       var instruments = [mk("ES", "xyz:SP500", esC, freshTrades[0]),
                          mk("NQ", "xyz:XYZ100", nqC, freshTrades[1])];
+      /* Exact-CME ORB/regime/VWAP/range/flow/tape overlay BEFORE the
+       * environment build so its votes/gates read exact inputs when
+       * fresh (proxy fallback labeled). Signal/grade untouched. */
+      instruments.forEach(function (i) {
+        var seedExact = (seedInst[i.symbol] || {}).exactCme;
+        if (seedExact) i.exactCme = seedExact;
+        try { X.applyExactOrbEnv(i, now); } catch (e) { /* proxy stands */ }
+      });
       var es = instruments[0], nq = instruments[1];
       var agreement = es.regime === nq.regime
         ? "ES and NQ agree — both " + es.regime
@@ -4049,6 +4782,30 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         calendarEvents: cache.calendarEvents || [], calendarOk: !!cache.calendarOk,
         headlines: cache.headlines || [], headlinesOk: !!cache.headlinesOk,
         cacheAt: cache.at || now });
+      /* Provenance labels: exact-CME components vs external/proxy. */
+      (env.reads || []).forEach(function (r) {
+        var m = /^(orb|vwap|pressure|range|volume)-(ES|NQ)$/.exec(r.id || "");
+        if (m) {
+          var inst = instruments[m[2] === "ES" ? 0 : 1];
+          if (inst.envSource === "exact-cme") {
+            r.source = "exact CME (tastytrade DXLink candles/tape)";
+            r.title = r.title.replace(" (proxy trade stream)", " (exact CME tape)")
+              + " · exact CME";
+            if (m[1] === "pressure")
+              r.effect = "Gate: divergence against the signal direction caps grade at B and halves size. Exact CME tape delta (quote-rule inferred aggressor, 45s window).";
+          } else {
+            r.source = "Hyperliquid xyz proxy (exact CME stale/absent)";
+          }
+        } else if (r.id === "agreement") {
+          r.source = instruments.every(function (i) {
+            return i.regimeScoreSource === "exact-cme";
+          }) ? "exact CME regime scores" : "proxy regime scores";
+        }
+      });
+      env.exactComponents = instruments.map(function (i) {
+        return { symbol: i.symbol, source: i.envSource || "proxy",
+                 exactAgeMs: i.envExactAgeMs != null ? i.envExactAgeMs : null };
+      });
       instruments.forEach(function (i) { E.applyEnvironment(i, env, sess.cmeOpen); });
 
       /* Builder extras: bounce/zones/VWAP-EMA refresh, sizing/entry, clock, MAG-7.
@@ -4068,6 +4825,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           .map(function (c) { return [c.t, round2(c.o), round2(c.h), round2(c.l), round2(c.c), c.v || 0]; });
         /* Display-only pressure chips: structured events for the card row
          * and journal/report-card grading. No vote/grade/size effect. */
+        /* Exact CME snapshot (incl. tape) must be attached BEFORE the
+         * pressure detectors run so fresh exact tape can drive the
+         * display chips; stale/absent tape falls back to proxy. */
+        var seedExact = (seedInst[i.symbol] || {}).exactCme;
+        if (seedExact) i.exactCme = seedExact;
         i.pressureTrades = trades[i.symbol === "ES" ? 0 : 1];
         i._pressureCandles = (i.symbol === "ES" ? esC : nqC).slice(-180);
         try { i.pressureChips = X.computePressure(i, now); }
@@ -4082,6 +4844,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
          * move since the seed print, re-anchored every server build. Stale
          * Tradier print (>5m in RTH) neutralizes to rough-zone labeling. */
         var si = seedInst[i.symbol] || {};
+        /* Exact CME snapshot rides from the seed untouched: the in-page
+         * proxy engine must never overwrite the exact headline. Render
+         * ages it out (fresh <=7m) and falls back to labeled proxy. */
+        if (si.exactCme) i.exactCme = si.exactCme;
         ["futuresAnchor", "futuresAnchorAt", "futuresEstimate", "futuresShift",
          "futuresUncertainty", "futuresEstimateNote", "basis", "anchorMethod",
          "anchorSource", "anchorEtf", "anchorEtfPrice", "anchorEtfAt",
@@ -4090,7 +4856,14 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
          "driftCheckCorrectionPts"].forEach(function (k) {
           if (si[k] != null) i[k] = si[k];
         });
-        if (si.futuresEstimate != null && si.anchorProxyPrice != null && i.price != null) {
+        if (si.anchorMethod === "tastytrade-exact" && si.futuresEstimate != null) {
+          /* Exact print is a fixed anchor, not carried by proxy drift.
+           * Shift stays at the seed basis; render labels exact age and
+           * neutralizes once stale. */
+          i.futuresEstimate = si.futuresEstimate;
+          i.futuresShift = si.futuresShift;
+          i.basisEstimate = si.futuresShift;
+        } else if (si.futuresEstimate != null && si.anchorProxyPrice != null && i.price != null) {
           i.futuresEstimate = roundDec(si.futuresEstimate + (i.price - si.anchorProxyPrice), dec);
           i.futuresShift = roundDec(i.futuresEstimate - i.price, dec);
           i.basisEstimate = i.futuresShift;
@@ -4119,6 +4892,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           estimate: si.futuresEstimate, proxyPrice: si.anchorProxyPrice,
           method: si.anchorMethod, note: si.futuresEstimateNote,
           uncertainty: si.futuresUncertainty };
+      });
+      /* Exact CME zones/levels/invalidation/target/entry-zones overlay
+       * (fresh exact only; stale falls back to labeled proxy levels). */
+      instruments.forEach(function (i) {
+        try { X.applyExactLevels(i, now); } catch (e) { /* proxy levels stand */ }
       });
       try { X.recomputeDerived(live, now, anchors); } catch (e) { /* sizing from core stands */ }
       try { X.buildSessionClock(live, now); } catch (e) { live.payload.sessionClock = p.sessionClock; }
@@ -4713,7 +5491,7 @@ let mvVersion=localStorage.getItem('mv-version')||'2.0';
 window.setMvVersion=v=>{mvVersion=v;localStorage.setItem('mv-version',v);render();};
 const tagsFor=(i,env)=>mvVersion==='2.0'&&window.MVExtras&&MVExtras.computeTags?MVExtras.computeTags(i,env):null;
 function pressureDir(i){const sig=(i&&i.signal)||'';return /LONG/.test(sig)?1:/SHORT/.test(sig)?-1:0}
-function pressureLabel(i){return i.symbol==='BTC'?'ORDER-FLOW PRESSURE · Hyperliquid perp':['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','QQQ'].includes(i.symbol)?'ORDER-FLOW PRESSURE · xyz proxy':'ORDER-FLOW PRESSURE · proxy'}
+function pressureLabel(i,pr){if(pr&&pr.source==='exact-cme-tape')return 'ORDER-FLOW PRESSURE · exact CME tape';return i.symbol==='BTC'?'ORDER-FLOW PRESSURE · Hyperliquid perp':['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','QQQ'].includes(i.symbol)?'ORDER-FLOW PRESSURE · xyz proxy':'ORDER-FLOW PRESSURE · proxy'}
 function pressureFor(i){if(i.pressureChips)return i.pressureChips;try{return window.MVExtras&&MVExtras.computePressure?MVExtras.computePressure(i):{status:'unavailable',events:[],reason:'pressure unavailable',method:'proxy'}}catch(e){return{status:'unavailable',events:[],reason:'pressure unavailable — detector error',method:'proxy'}}}
 function pressureChipsHtml(i,pr,dir){const chip=(txt,tone,title)=>`<span class="chip mono" ${title?`title="${esc(title)}"`:''} style="border:1px solid ${tone};color:${tone}">${esc(txt)}</span>`;
 if(!pr||pr.status!=='ok')return chip((pr&&pr.reason)||'pressure unavailable','#a8a29e');
@@ -4724,7 +5502,7 @@ const align=aligned===true?' · aligned':aligned===false?' · against signal':''
 const lvl=e.level==null?'':' @ '+(i.symbol==='ES'||i.symbol==='NQ'?'':'$')+fmt(e.level,decOf(i));
 return chip(`${e.label} ${etTime(e.at)} ET${lvl}${align}`,tone,`${e.detail||''} · ${e.method||pr.method||'proxy'} · display-only, no vote/grade/size effect`)}).join(' ')}
 function pressureRowHtml(i,pr,dir){if(mvVersion!=='2.0')return'';pr=pr||pressureFor(i);dir=dir===undefined?pressureDir(i):dir;
-return `<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">${pressureLabel(i)}</span>${pressureChipsHtml(i,pr,dir)}<span class="mut small">${esc(pr.method||'proxy')} · display-only</span></div>`}
+return `<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">${pressureLabel(i,pr)}</span>${pressureChipsHtml(i,pr,dir)}<span class="mut small">${esc(pr.method||'proxy')} · display-only</span></div>`}
 function pressureCompactHtml(i){if(mvVersion!=='2.0')return'';const pr=pressureFor(i),dir=pressureDir(i);
 let txt,tone='#a8a29e';
 if(!pr||pr.status!=='ok')txt=(pr&&pr.reason)||'pressure unavailable';
@@ -4750,7 +5528,28 @@ return `${head}${pressureRow}<div class="row" style="gap:6px;margin:6px 0;flex-w
 function gradeChip(i,env,ring,fg){if(!i.grade)return'';const t=tagsFor(i,env);
 if(t&&t.pumpFake&&i.grade!=='C')return `<span class="chip" style="border:1px solid #ef4444;color:#f87171">Grade C <s style="opacity:.65">was ${esc(i.grade)}</s> · 2.0 pump-fake cap</span>`;
 return `<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(i.grade)}</span>`}
-const decOf=i=>i.dec??(i.symbol==='ES'?1:0);alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m',BTC:'5m'},sizeSel={};
+const decOf=i=>i.dec??(i.symbol==='ES'?1:0);
+function volumeBurst(i){const flow=i&&i.flow?i.flow:null;
+const rv=flow?flow.relVol:((i&&i.volume?i.volume.relVolume:null)??(i&&i.risk?i.risk.relVolume:null));
+const scalp=i&&(i.signal==='LONG SCALP OK'||i.signal==='SHORT SCALP OK');
+let stale;
+if(flow){const asOf=D&&D.payload?((D.payload.liveEngine&&D.payload.liveEngine.asOf)||D.payload.asOf):null;
+stale=!asOf||Date.now()-asOf>180000||i.stale||flow.stale}
+else{/* MAG-7: relVolume is Finnhub WS sampled, captured in the seed tape
+   (collector ≤180s old at build) — glow only ≤180s after that capture,
+   never on the live-engine clock alone. */
+const tape=D&&D.payload&&D.payload.cross?D.payload.cross.tape:null;
+const cap=tape&&tape.fetchedAt?tape.fetchedAt:(D&&D.payload?D.payload.asOf:null);
+stale=!cap||Date.now()-cap>180000||i.stale||(i.volume&&i.volume.stale)}
+if(!scalp||stale||typeof rv!=='number'||!isFinite(rv)||rv<1.8)return null;
+return{relVol:rv,strong:rv>=2.5,dir:i.signal.startsWith('LONG')?'long':'short',
+climax:!!(flow?flow.climax:(i.volume&&i.volume.climax)),
+src:flow?'Hyperliquid proxy relative volume vs baseline':'Finnhub WS sampled-print relative volume vs baseline (seed capture)'}}
+function volumeBurstChip(i){const b=volumeBurst(i);if(!b)return'';
+return `<span class="chip mvVolBurstChip" title="Display-only: ${b.src}; no signal/grade/vote/sizing change">⚡ VOLUME BURST ${fmt(b.relVol,1)}×</span>${b.climax?'<span class="chip mvClimaxChip" title="Volume climax with small body — possible exhaustion; caution, do not chase">⚠ CLIMAX CAUTION</span>':''}`}
+function volumeBurstClass(i){const b=volumeBurst(i);return b?` mvVolBurst ${b.dir}${b.strong?' strong':''}`:''}
+function volumeBurstLabelClass(i){return volumeBurst(i)?' mvVolBurstLabel':''}
+alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m',BTC:'5m'},sizeSel={};
 let livePx={};
 let SEED=null,LIVE=null;
 function applyLive(){if(!SEED)return;D=JSON.parse(JSON.stringify(SEED));const p=D.payload;
@@ -4765,9 +5564,12 @@ try{LIVE=await MVLive.computeLive(SEED);applyLive();}
 catch(e){MVLive.state.liveOk=false;MVLive.state.lastError=String(e&&e.message||e);if(D)render();}
 finally{MVLive.state.running=false;}}
 
+const EXACT_FRESH_MS=7*60*1000;
+function exactState(i){const ex=i&&i.exactCme;if(!ex)return null;const at=ex.receivedAtMs||null;const ageMs=at?Date.now()-at:null;const fresh=!!(at&&ageMs<=EXACT_FRESH_MS&&(ex.last!=null||ex.bid!=null));return{ex,ageMs,fresh,ageLabel:ageMs==null?'age unknown':ageMs<90000?Math.max(0,Math.round(ageMs/1000))+'s old':Math.round(ageMs/60000)+'m old'}}
 async function tick(){try{const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'allMids',dex:'xyz'})});const m=await r.json();
 for(const[sym,coin]of[['ES','xyz:SP500'],['NQ','xyz:XYZ100']]){const v=parseFloat(m[coin]);if(!v)continue;
-const e=document.getElementById('live-'+sym);if(e){const old=livePx[sym];e.textContent=fmt(v,sym==='ES'?1:0);
+const inst=D&&D.payload?D.payload.instruments.find(x=>x.symbol===sym):null;const exactFresh=inst&&exactState(inst)&&exactState(inst).fresh;
+const e=document.getElementById('live-'+sym);if(e&&!exactFresh){const old=livePx[sym];e.textContent=fmt(v,sym==='ES'?1:0);
 if(old&&v!==old){e.classList.remove('tickup','tickdn');void e.offsetWidth;e.classList.add(v>old?'tickup':'tickdn');}}
 livePx[sym]=v;}
 try{const r2=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'allMids'})});const m2=await r2.json();const v=parseFloat(m2.BTC);
@@ -4776,6 +5578,12 @@ if(old&&v!==old){e.classList.remove('tickup','tickdn');void e.offsetWidth;e.clas
 }catch(e){}}
 async function load(){try{const r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});SEED=await r.json();applyLive();liveTick();}
 catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';}}
+/* Exact-headline fast path: poll exact_cme.json every 15s. A newer exact
+ * snapshot updates ONLY the exact headline/bid/ask/age (via re-render with
+ * the same live signal state); signal/grade recomputation stays on the
+ * 1-minute candle engine (liveTick) and never flips on a single tick. */
+let lastExactAsOf=0;
+async function pollExact(){if(!SEED)return;try{const r=await fetch('exact_cme.json?v='+Date.now(),{cache:'no-store'});if(!r.ok)return;const snap=await r.json();if(!snap||!snap.instruments||!(snap.asOfMs>lastExactAsOf))return;lastExactAsOf=snap.asOfMs;let changed=false;for(const i of SEED.payload.instruments){const ex=snap.instruments[i.symbol];if(ex){i.exactCme=Object.assign({},ex,{source:snap.source,provenance:snap.provenance});changed=true;}}if(changed)applyLive();}catch(e){}}
 function beep(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator(),g=ctx.createGain();
 o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.25);}catch(e){}}
 const fut=(i,v,dec)=>i.futuresShift!=null&&v!=null?` <span class="mut small">≈ futures ${fmt(v+i.futuresShift,dec)} (${esc(i.futuresUncertainty||'estimate')})</span>`:'';
@@ -4791,22 +5599,27 @@ return `<div class="inset ${changed?'flash':''}" style="margin-top:10px;border:2
 <div class="kv"><span class="mut">Green candles closed</span><span class="v">${b.green1m??'—'}× 1m · ${b.green5m??'—'}× 5m</span></div>
 <div class="kv"><span class="mut">Structure</span><span class="v" style="font-family:inherit">${b.higherLow?'higher low '+fmt(b.structureLevel,dec):b.lowerHigh?'lower high '+fmt(b.structureLevel,dec):'no higher low yet'}${b.sweep?' · sweep':''}${b.bos?' · BOS':''}</span></div>
 <div class="kv"><span class="mut">VWAP</span><span class="v" style="font-family:inherit">${esc(b.vwapState||'')} (${fmt(Math.abs(b.vwapDistPts??0),dec)} pts)</span></div>
-<div class="kv"><span class="mut">Tight invalidation</span><span class="v" style="color:#f87171;font-weight:700">${fmt(b.invalidation,dec)} proxy${fut(i,b.invalidation,dec)}</span></div>
-<div class="kv"><span class="mut">First target</span><span class="v" style="color:#4ade80;font-weight:700">${fmt(b.target,dec)} proxy${fut(i,b.target,dec)} (+${b.targetPts} pts)</span></div></div>
+<div class="kv"><span class="mut">Tight invalidation</span><span class="v" style="color:#f87171;font-weight:700">${fmt(b.invalidation,dec)} ${b.source==='exact-cme'?'exact CME':'proxy'+fut(i,b.invalidation,dec)}</span></div>
+<div class="kv"><span class="mut">First target</span><span class="v" style="color:#4ade80;font-weight:700">${fmt(b.target,dec)} ${b.source==='exact-cme'?'exact CME':'proxy'+fut(i,b.target,dec)} (+${b.targetPts} pts)</span></div></div>
 <div class="mut small" style="margin-top:4px">${esc(b.note||'')}</div></div>`}
 function zonesBlock(i){const z=i.zones;if(!z)return'';const dec=decOf(i);
 const row=(zz,tone)=>zz?`<div class="kv small"><span style="color:${tone};font-weight:700">${zz.kind.toUpperCase()} ${fmt(zz.low,dec)}–${fmt(zz.high,dec)}</span>
-<span class="v">${zz.inZone?'IN ZONE':fmt(Math.abs(zz.distPts),dec)+' pts away'} · ${esc(zz.freshness)} · ${zz.strengthAtr}×ATR departure · ${etTime(zz.createdAt)} ET${fut(i,zz.mid,dec)}</span></div>`
+<span class="v">${zz.inZone?'IN ZONE':fmt(Math.abs(zz.distPts),dec)+' pts away'} · ${esc(zz.freshness)} · ${zz.strengthAtr}×ATR departure · ${etTime(zz.createdAt)} ET${z.source==='exact-cme'?' exact CME':fut(i,zz.mid,dec)}</span></div>`
 :`<div class="kv small"><span class="mut">No live ${tone==='#4ade80'?'demand below':'supply above'} zone</span><span class="v mut">—</span></div>`;
-return `<div class="inset" style="margin-top:10px"><div class="lbl">Supply / demand zones · proxy-derived, uncalibrated</div>
+return `<div class="inset" style="margin-top:10px"><div class="lbl">Supply / demand zones · ${z.source==='exact-cme'?'exact CME candles':'proxy-derived'}, uncalibrated</div>
 ${row(z.nearestDemand,'#4ade80')}${row(z.nearestSupply,'#f87171')}
 <div class="mut small">${esc(z.note||'')}</div></div>`}
 function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=decOf(i),sz=i.sizing||{};
 const changed=prevState[i.symbol]&&prevState[i.symbol]!==i.signal;
-return `<div class="card ${changed?'flash':''}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
-<div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol} <span class="mut small" style="font-weight:500">Hyperliquid index proxy — real-time, NOT CME futures print</span></span>
-<span class="mono" id="live-${i.symbol}" style="font-size:24px;font-weight:700">${fmt(livePx[i.symbol]||i.price,dec)}</span></div>
-<div class="row" style="align-items:baseline"><span class="disp" style="font-size:34px;font-weight:700;color:${fg};line-height:1.1">${esc(i.signal)}</span>
+const xs=exactState(i),ex=xs?xs.ex:null,exactFresh=!!(xs&&xs.fresh);
+const headline=exactFresh?(ex.last!=null?ex.last:ex.bid):(livePx[i.symbol]||i.price);
+const exactLine=ex?`<div class="mono small" style="margin-top:2px">${exactFresh?`✓ exact CME <b>${esc(ex.contract||i.symbol)}</b> last <b>${fmt(ex.last,dec)}</b> · bid ${fmt(ex.bid,dec)}${ex.bidSize!=null?' ×'+fmt(ex.bidSize,0):''} / ask ${fmt(ex.ask,dec)}${ex.askSize!=null?' ×'+fmt(ex.askSize,0):''} · day vol ${fmt(ex.dayVolume,0)} · <span id="exact-age-${i.symbol}">${xs.ageLabel}</span> · tastytrade DXLink (~1-min collector, page polls 15s; signal recomputes on 1m candles, not ticks)${ex.sessionVwap!=null?' · exact session VWAP '+fmt(ex.sessionVwap,dec):''}${ex.orb?' · exact ORB '+fmt(ex.orb.low,dec)+'–'+fmt(ex.orb.high,dec):''} · headline exact; signal/VWAP/ORB engine still Hyperliquid proxy`:`⚠ exact CME ${esc(ex.contract||i.symbol)} STALE (${xs.ageLabel}) — neutralized, not voting; headline is Hyperliquid proxy estimate`}</div>`:'';
+return `<div class="card ${changed?'flash':''}${volumeBurstClass(i)}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
+<div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol} <span class="mut small" style="font-weight:500">${exactFresh?`exact CME ${esc(ex.contract||'')} via tastytrade DXLink · ${xs.ageLabel} · proxy ${fmt(livePx[i.symbol]||i.price,dec)} for signal engine`:'Hyperliquid index proxy — real-time, NOT CME futures print'}</span></span>
+<span class="mono" id="live-${i.symbol}" style="font-size:24px;font-weight:700">${fmt(headline,dec)}</span></div>
+${exactLine}
+<div class="row" style="align-items:baseline"><span class="disp${volumeBurstLabelClass(i)}" style="font-size:34px;font-weight:700;color:${fg};line-height:1.1">${esc(i.signal)}</span>
+${volumeBurstChip(i)}
 ${gradeChip(i,D.payload.environment,ring,fg)}
 ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGED</span>':''}</div>
 <div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
@@ -4815,8 +5628,8 @@ ${tagBlock(i,D.payload.environment)}
 ${bounceBlock(i)}
 ${zonesBlock(i)}
 <div class="grid2md" style="gap:10px;margin-top:10px">
-<div class="inset"><div class="lbl">Invalidation · proxy level</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">${fmt(i.invalidation,dec)}${fut(i,i.invalidation,dec)}</div><div class="mut small">${i.invalidation!=null?fmt(Math.abs(i.invalidation-(livePx[i.symbol]||i.price)),dec)+' pts away':''}</div></div>
-<div class="inset"><div class="lbl">Target · proxy level</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">${fmt(i.target,dec)}${fut(i,i.target,dec)}</div><div class="mut small">${i.target!=null?fmt(Math.abs(i.target-(livePx[i.symbol]||i.price)),dec)+' pts away':''}</div>
+<div class="inset"><div class="lbl">Invalidation · ${i.invalidationSource==='exact-cme'?'exact CME level':'proxy level'}</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">${fmt(i.invalidation,dec)}${i.invalidationSource==='exact-cme'?'':fut(i,i.invalidation,dec)}</div><div class="mut small">${i.invalidation!=null?fmt(Math.abs(i.invalidation-(i.invalidationSource==='exact-cme'&&i.exactCme?i.exactCme.last:(livePx[i.symbol]||i.price))),dec)+' pts away':''}</div></div>
+<div class="inset"><div class="lbl">Target · ${i.targetSource==='exact-cme'?'exact CME level':'proxy level'}</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">${fmt(i.target,dec)}${i.targetSource==='exact-cme'?'':fut(i,i.target,dec)}</div><div class="mut small">${i.target!=null?fmt(Math.abs(i.target-(i.targetSource==='exact-cme'&&i.exactCme?i.exactCme.last:(livePx[i.symbol]||i.price))),dec)+' pts away':''}</div>
 <div class="mut small">${esc(i.targetNote||'')}</div></div></div>
 <div class="inset" style="margin-top:10px"><div class="lbl">Size · $${sz.dailyGoal||500} goal</div>
 <div class="mono" style="font-size:20px;font-weight:900;color:${fg}">${(()=>{const t=tagsFor(i,D.payload.environment);if(t&&t.pumpFake&&(sz.recommendedNow||sz.planMicros))return `${Math.ceil((sz.recommendedNow??0)/2)} micros now · plan ${Math.ceil((sz.planMicros??0)/2)} <s style="opacity:.65;font-size:14px">was ${sz.recommendedNow??0} now · plan ${sz.planMicros??'—'}${sz.plannedRange?` (range ${sz.plannedRange[0]}–${sz.plannedRange[1]})`:''}</s> <span class="small" style="color:#f87171">2.0 pump-fake: size halved</span>`;return `${sz.recommendedNow??0} micros now · plan ${sz.planMicros??'—'}${sz.plannedRange?` (range ${sz.plannedRange[0]}–${sz.plannedRange[1]})`:''}`})()}</div>
@@ -4828,7 +5641,7 @@ ${i.targetPassed?'<div class="small warn" style="margin-top:4px">⚠ Target alre
 <p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(esc).join(' · ')}</span></p>
 <div class="inset small" style="font-weight:500">🌐 Environment effect: ${esc(i.envEffect||'')}</div>
 <div class="mono mut small" style="margin-top:8px">${esc(i.proxyCoin)} proxy live ${fmt(i.price,dec)} (ticks 5s in your browser) · anchor: ${esc(i.anchorSource||'Yahoo delayed futures')} ${i.anchorEtfPrice?fmt(i.anchorEtfPrice,2)+' @ '+etTime(i.anchorEtfAt)+' ET ('+Math.max(0,Math.round((Date.now()-i.anchorEtfAt)/60000))+'m old)':''}${i.anchorRatio?' · futures/'+esc(i.anchorEtf||'')+' ratio '+fmt(i.anchorRatio,4):''} · Yahoo delayed futures ${fmt(i.futuresAnchor,dec)} @ ${etTime(i.futuresAnchorAt)} ET (${i.futuresAnchorAt?Math.max(0,Math.round((Date.now()-i.futuresAnchorAt)/60000)): '—'}m old, basis only, not in signal) · basis est. ${sgn(i.basisEstimate??i.futuresShift,dec)} pts vs proxy${i.driftCheckAt?' · drift check '+Math.max(0,Math.round((Date.now()-i.driftCheckAt)/60000))+'m ago ('+sgn(i.driftCheckCorrectionPts,dec)+' pts, Yahoo delayed, display only)':''} · day ${sgn(i.dayChangePct)}%</div>
-${i.futuresEstimate?`<div class="mono small" style="margin-top:2px">≈ futures estimate <b>${fmt(i.futuresEstimate,dec)}</b> <span class="mut">(${esc(i.futuresEstimateNote||'estimate, not a CME print')})</span></div>`:''}
+${i.futuresEstimate?`<div class="mono small" style="margin-top:2px">${exactFresh?'✓ exact CME':'≈ futures estimate'} <b>${fmt(i.futuresEstimate,dec)}</b> <span class="mut">(${esc(i.futuresEstimateNote||'estimate, not a CME print')})</span></div>`:''}
 </div>`}
 function dayBriefCard(p){const b=p.dayBrief;if(!b)return'';
 const todayET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
@@ -5150,10 +5963,11 @@ window.setSize=(s,v)=>{sizeSel[s]=parseInt(v);render();};
 window.toggleAlerts=()=>{alertsOn=!alertsOn;localStorage.setItem('mv-alerts',alertsOn?'1':'0');
 if(alertsOn&&'Notification'in window)Notification.requestPermission();render();};
 function magCard(n){const[bg,fg,ring]=stateStyle(n.signal),sel=selMag===n.symbol,v=n.volume||{};
-return `<div class="card" onclick="selectMag('${n.symbol}')" style="background:${bg};border:${sel?'3px':'2px'} solid ${sel?'var(--accent)':ring};cursor:pointer;padding:16px" title="Tap for ${n.symbol} ORB + detail">
+return `<div class="card${volumeBurstClass(n)}" onclick="selectMag('${n.symbol}')" style="background:${bg};border:${sel?'3px':'2px'} solid ${sel?'var(--accent)':ring};cursor:pointer;padding:16px" title="Tap for ${n.symbol} ORB + detail">
 <div class="row spread"><span style="font-size:20px;font-weight:700">${n.symbol}${n.symbol==='QQQ'?' <span class="mut small" style="font-weight:500">the Qs</span>':''}</span>
 <span class="mono" style="font-size:24px;font-weight:700">${fmt(n.price)}</span></div>
-<div class="row" style="align-items:baseline"><span class="disp" style="font-size:26px;font-weight:700;color:${fg};line-height:1.1">${esc(n.signal)}</span>
+<div class="row" style="align-items:baseline"><span class="disp${volumeBurstLabelClass(n)}" style="font-size:26px;font-weight:700;color:${fg};line-height:1.1">${esc(n.signal)}</span>
+${volumeBurstChip(n)}
 <span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(n.grade||'C')} · score ${n.score??'—'}</span>
 <span class="mono ${cls(n.changePct)}" style="font-weight:700">${sgn(n.changePct)}% today</span></div>
 ${pressureCompactHtml(n)}
@@ -5194,10 +6008,11 @@ return `<div class="card" style="background:${bg};border:2px solid ${tone}">
 <p class="mut small">${esc(m.note||'')}</p></div>`}
 function magDetail(n,p){if(!n)return'';const[bg,fg,ring]=stateStyle(n.signal),sess=p?.session||{};
 return `<div id="mag-detail">
-<div class="card" style="background:${bg};border:2px solid ${ring};margin-bottom:12px">
+<div class="card${volumeBurstClass(n)}" style="background:${bg};border:2px solid ${ring};margin-bottom:12px">
 <div class="row spread"><span style="font-size:20px;font-weight:700">${n.symbol} detail — everything switched to this name</span>
 <span class="mono" style="font-size:24px;font-weight:700">${fmt(n.price)} <span class="${cls(n.changePct)}" style="font-size:15px">${sgn(n.changePct)}%</span></span></div>
-<div class="row" style="align-items:baseline"><span class="disp" style="font-size:34px;font-weight:700;color:${fg}">${esc(n.signal)}</span>
+<div class="row" style="align-items:baseline"><span class="disp${volumeBurstLabelClass(n)}" style="font-size:34px;font-weight:700;color:${fg}">${esc(n.signal)}</span>
+${volumeBurstChip(n)}
 <span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(n.grade||'C')} · score ${n.score??'—'}</span>
 <span class="mono mut">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET · ${esc(sess.phase||'')}</span></div>
 <div class="small mut">${esc(p.sessionClock?.phase||'')} ${esc(p.sessionClock?.window||'')} ET · next ${esc(p.sessionClock?.next?.phase||'—')} · ${p.sessionClock?.orbDrawn?'ORB lines drawn ✓':'ORB draws 9:45'}${sess.silverBullet?` · ⚡ ${esc(sess.silverBullet)} (secondary)`:''}</div>
@@ -5452,10 +6267,11 @@ const usdPts=s=>String(s??'').replace(/([\d][\d.,]*)\s?pts\b/g,'$$$1').replace(/
 function btcBanner(i,p){const[bg,fg,ring]=stateStyle(i.signal),sz=i.sizing||{},ctx=i.ctx||{};
 const changed=prevState.BTC&&prevState.BTC!==i.signal;
 const px=livePx.BTC||i.price;
-return `<div class="card ${changed?'flash':''}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
+return `<div class="card ${changed?'flash':''}${volumeBurstClass(i)}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
 <div class="row spread"><span style="font-size:18px;font-weight:700">BTC <span class="mut small" style="font-weight:500">Bitcoin · Hyperliquid perp — live, 24/7 · no ORB (no open/close)</span></span>
 <span class="mono" id="live-BTC" style="font-size:24px;font-weight:700">$${fmt(px,0)}</span></div>
-<div class="row" style="align-items:baseline"><span class="disp" style="font-size:34px;font-weight:700;color:${fg};line-height:1.1">${esc(i.signal)}</span>
+<div class="row" style="align-items:baseline"><span class="disp${volumeBurstLabelClass(i)}" style="font-size:34px;font-weight:700;color:${fg};line-height:1.1">${esc(i.signal)}</span>
+${volumeBurstChip(i)}
 ${gradeChip(i,p.btc?p.btc.environment:null,ring,fg)}
 <span class="mono ${cls(i.dayChangePct)}" style="font-weight:700">${sgn(i.dayChangePct)}% vs prior day</span>
 ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGED</span>':''}</div>
@@ -5700,5 +6516,5 @@ ${(d.log||[]).length?d.log.map(l=>`<div class="small" style="padding:5px 0;borde
 <p class="mut small" style="line-height:1.6">Paper/analysis only — never places trades. Environment votes roll up into the composite, which gates grade, size, and WAIT; ${mode==='btc'?'BTC sizing bands by grade in dollar risk (A $100, B $75, C $50 max risk to invalidation; qty = $ risk ÷ $ distance, no leverage assumed). BTC has no ORB — it trades 24/7.':'sizing bands by grade (A 15–20, B 8–12, C 3–5, skeptical 1–2 micros). MES $5/pt/micro, MNQ $2/pt/micro.'} Defaults: $500 goal / -$300 hard / -$150 soft / $100 per-trade cap. Thresholds are uncalibrated priors from the Market Vision framework. Silver Bullet windows 3–4, 10–11, 14–15 ET. Signals are computed in this page every minute from live Hyperliquid proxy candles (regime/VWAP/ORB/zones/grade/sizing/MAG-7); the server seed (Day Brief, calendar, Finnhub tape/volume, delayed anchor) re-reads every 30s and ES/NQ proxy prices tick every 5s. A stalled server push can no longer freeze the signal.</p>`;
 document.title='Market Vision Dashboard · Build '+d.build;$('#app').innerHTML=html;
 for(const i of p.instruments){prevState[i.symbol]=i.signal;prevBounce[i.symbol]=i.bounce?.state;}if(p.btc?.instrument){prevState.BTC=p.btc.instrument.signal;prevBounce.BTC=p.btc.instrument.bounce?.state;}}
-load();setInterval(load,30000);setInterval(liveTick,60000);setInterval(tick,5000);setInterval(()=>{const m=$('#meta');if(m&&D){const le=D.payload.liveEngine,age=Math.max(0,Math.round((Date.now()-(le?le.asOf:D.payload.asOf))/1000));const _p2=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _g2=t=>_p2.find(x=>x.type===t)?.value;const _pre=mode!=='btc'&&!['Sat','Sun'].includes(_g2('weekday'))&&((+_g2('hour'))*60+(+_g2('minute')))<570;const kind=age>180&&(mode==='btc'||refreshWindowOpen())?'stale':_pre?'premarket':mode!=='btc'&&!refreshWindowOpen()?'closed':'none';m.textContent=` · build ${D.build} · ${le?'live engine':'snapshot'} ${age}s old · auto-refresh 30s`;if(kind!==window._bannerKind)render();}},1000);
+load();setInterval(load,30000);setInterval(liveTick,60000);setInterval(tick,5000);setInterval(pollExact,15000);setInterval(()=>{if(!D||!D.payload)return;for(const i of D.payload.instruments){const e=document.getElementById('exact-age-'+i.symbol);const xs=exactState(i);if(e&&xs)e.textContent=xs.ageLabel;}},1000);setInterval(()=>{const m=$('#meta');if(m&&D){const le=D.payload.liveEngine,age=Math.max(0,Math.round((Date.now()-(le?le.asOf:D.payload.asOf))/1000));const _p2=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _g2=t=>_p2.find(x=>x.type===t)?.value;const _pre=mode!=='btc'&&!['Sat','Sun'].includes(_g2('weekday'))&&((+_g2('hour'))*60+(+_g2('minute')))<570;const kind=age>180&&(mode==='btc'||refreshWindowOpen())?'stale':_pre?'premarket':mode!=='btc'&&!refreshWindowOpen()?'closed':'none';m.textContent=` · build ${D.build} · ${le?'live engine':'snapshot'} ${age}s old · auto-refresh 30s`;if(kind!==window._bannerKind)render();}},1000);
 </script></body></html>

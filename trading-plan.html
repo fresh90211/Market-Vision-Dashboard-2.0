@@ -30,7 +30,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:6px;borde
 </style></head><body><div class="wrap">
 <div class="card"><div class="row spread"><div><h1>Market Vision <span style="color:var(--accent)">Trading Plan</span></h1>
 <div class="mut">Capital-protection console · session map · cooldowns · adherence journal</div></div>
-<div style="text-align:right"><b id="clock">— ET</b><div class="mut small">Analysis only — never places trades</div></div></div>
+<div style="text-align:right"><b id="clock">— ET</b><div class="mut small">Planning tool — not financial advice; no outcome guaranteed</div></div></div>
 <p class="small mut">No login. Your name, plan, and journal are remembered in this browser’s localStorage on this device only; they will not automatically appear on another phone/computer. Export/import below can move the plan manually.</p></div>
 
 <div id="abnormal"></div>
@@ -146,7 +146,7 @@ function claimSound(event){if(!state.alerts.enabled||state.alerts.muted)return f
   localStorage.setItem(CLAIM_KEY,JSON.stringify({id:event.id,tab:TAB_ID,at:Date.now()}));
   const verify=JSON.parse(localStorage.getItem(CLAIM_KEY)||'null');if(verify&&verify.id===event.id&&verify.tab===TAB_ID)playTone(event.kind)}catch(e){playTone(event.kind)}},delay);return true}
 function showAlertEvent(event){if(!event||seenEventIds.has(event.id))return false;seenEventIds.add(event.id);
- const b=$('#alertBanner');b.className='show '+(event.kind||'info');$('#alertTitle').textContent=event.title;$('#alertMsg').textContent=event.msg;$('#alertMeta').textContent=(event.meta||etParts().label)+' · Trading Plan alert · synced to main dashboard · analysis only';
+ const b=$('#alertBanner');b.className='show '+(event.kind||'info');$('#alertTitle').textContent=event.title;$('#alertMsg').textContent=event.msg;$('#alertMeta').textContent=(event.meta||etParts().label)+' · Trading Plan alert · synced to main dashboard';
  document.body.classList.remove('alertGlow');void document.body.offsetWidth;document.body.classList.add('alertGlow');
  claimSound(event);if(navigator.vibrate)navigator.vibrate(event.kind==='danger'?[180,80,180,80,260]:event.kind==='hunt'?[120,60,180]:[140]);
  clearTimeout(alertTimer);alertTimer=setTimeout(()=>b.classList.remove('show'),12000);return true}
@@ -258,7 +258,7 @@ async function loadMarket(){try{const r=await fetch('data.json',{cache:'no-store
  if(Math.abs(+env.score)>=60)abnormalReasons.push(`extreme environment score ${env.score}`);
  if((env.gateEffects||[]).length)abnormalReasons.push('environment gate effects active: '+env.gateEffects.join('; '));
  const today=etParts().date;for(const ev of cats.events||[]){if(ev.today&&ev.impact==='High')abnormalReasons.push('high-impact catalyst today: '+ev.title)}
- for(const i of market.instruments||[]){const range=+i.rangeAtr?.sessionRange;if((i.symbol==='ES'&&range>=90)||(i.symbol==='NQ'&&range>=450))abnormalReasons.push(`${i.symbol} session range ${range} is outside the normal-rhythm heuristic`)}
+ for(const i of market.instruments||[]){const range=+i.rangeAtr?.sessionRange;if((i.symbol==='ES'&&range>=90)||(i.symbol==='NQ'&&range>=450))abnormalReasons.push(`${i.symbol} session range ${range} is outside the normal-rhythm heuristic`);const rv=+i.flow?.relVol;if(rv>=2.5)abnormalReasons.push(`${i.symbol} unusual volume burst ${rv.toFixed(1)}× baseline`)}
  const box=$('#abnormal');if(abnormalReasons.length){box.style.display='block';box.innerHTML=`<b>⚠ ABNORMAL DAY — heuristic, uncalibrated.</b><br>${abnormalReasons.map(esc).join('<br>')}<br><span class="small">The session map is built for common/default-rhythm days. Today may pump/drop longer or reverse harder; permission and size are downgraded until live structure proves otherwise.</span>`}else box.style.display='none';
  if(abnormalReasons.length)fireAlert('abnormal:'+abnormalReasons.join('|'),'⚠ Abnormal day detected',abnormalReasons.join(' · ')+'. Session-map permission/size downgraded; heuristic, uncalibrated.','warn');
  for(const i of market.instruments||[]){const phase=i.orb?.phase||'unknown',prev=state.alerts.orbStates[i.symbol];

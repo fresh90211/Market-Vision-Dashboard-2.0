@@ -4866,5 +4866,74 @@
    }
   ],
   "envScore": 41
+ },
+ "moc": {
+  "date": "2026-12-21",
+  "captured": true,
+  "record": {
+   "date": "2026-12-21",
+   "capturedEt": "2026-12-21T15:50:00-05:00",
+   "source": "financialjuice-public",
+   "spx": 2190,
+   "ndx": 820,
+   "dow": 439,
+   "mag7": -19,
+   "combined": 3010,
+   "aligned": true,
+   "solo": true,
+   "combinedGate": true,
+   "verdict": "EXECUTE CALL",
+   "reason": "both thresholds"
+  },
+  "latencySec": 0,
+  "printTimeET": "3:50 PM",
+  "flatByET": "3:55–3:56 PM",
+  "thresholds": {
+   "soloSpxM": 1500,
+   "combinedM": 2500,
+   "alignmentRequired": true
+  },
+  "outcome": {
+   "ES": {
+    "graded": true,
+    "ref": 7342.5,
+    "to355": {
+     "pts": -0.1,
+     "pct": 0,
+     "result": "miss"
+    },
+    "toFlat": {
+     "pts": 4.4,
+     "pct": 0.06,
+     "result": "hit"
+    },
+    "toClose": {
+     "pts": 2.5,
+     "pct": 0.03,
+     "result": "hit"
+    }
+   },
+   "NQ": {
+    "graded": true,
+    "ref": 27802,
+    "to355": {
+     "pts": -9,
+     "pct": -0.03,
+     "result": "miss"
+    },
+    "toFlat": {
+     "pts": 34,
+     "pct": 0.12,
+     "result": "hit"
+    },
+    "toClose": {
+     "pts": 76,
+     "pct": 0.27,
+     "result": "hit"
+    }
+   }
+  },
+  "historyCount": 1,
+  "note": "MOC print from financialjuice-public; outcome graded on Hyperliquid xyz proxy candles (replay), not CME/SPY/QQQ prints. Thresholds uncalibrated (Fresh guide rules)."
  }
 }

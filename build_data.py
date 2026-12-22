@@ -213,6 +213,10 @@ def refresh_tape(data):
     build_session_clock(data)
     recompute_derived(data)
     try:
+        merge_exact_cme(data)
+    except Exception as e:  # exact layer degraded, proxy estimate stands
+        print("exact CME merge failed (keeping proxy estimate):", e)
+    try:
         build_greeks(data)
     except Exception as e:
         print("greeks build failed (keeping prior block, age-labeled):", e)
@@ -1359,7 +1363,10 @@ def recompute_derived(data):
         print("tradier anchor quotes failed (Yahoo+proxy fallback):", e)
         tq = {}
     for i in p["instruments"]:
-        px, dec = i["price"], (1 if i["symbol"] == "ES" else 0)
+        px = (i["exactCme"]["last"] if i.get("levelsSource") == "exact-cme"
+              and (i.get("exactCme") or {}).get("last") is not None
+              else i["price"])
+        dec = (1 if i["symbol"] == "ES" else 0)
         if px is None:
             print("derived skip, no price", i["symbol"]); continue
         short = "SHORT" in i["signal"]
@@ -1405,7 +1412,9 @@ def recompute_derived(data):
             pth["pointsPerTradeThree"] = round(remaining / dpp / 3, 2)
         i["targetPassed"] = bool(i.get("target") and ((short and px <= i["target"]) or (not short and px >= i["target"] and "LONG" in i["signal"])))
         if i["targetPassed"]:
-            sz["waitGuidance"] = ("Target already reached/passed on the proxy — this plan is played out. "
+            sz["waitGuidance"] = ("Target already reached/passed on "
+                + ("exact CME price" if i.get("levelsSource") == "exact-cme" else "the proxy")
+                + " — this plan is played out. "
                 "Wait for a fresh engine setup; don't chase the move already made.")
             sz["recommendedNow"] = 0
         elif fav and i["signal"] not in ("NO TRADE", "WAIT"):
@@ -1508,6 +1517,428 @@ def recompute_derived(data):
             f"{sz['pointsToGoal']} pts = goal in one trade "
             f"(grade {i.get('grade') or '—'} band {band[0]}–{band[1]} micros, "
             f"cap ${cap}/trade allows {max_by_cap} at this invalidation distance).")
+    return data
+
+EXACT_FRESH_MS = 7 * 60 * 1000  # 5-min Actions cadence + build/Pages lag
+
+def apply_exact_levels(i, ex, now_ms):
+    """Seed mirror of engine_extras applyExactLevels: fresh exact CME
+    candles/price/VWAP/ORB/extremes drive zones/levels/entry-zones/
+    invalidation/target with core formulas (stopPad ES3/NQ8, target
+    ES10/NQ25, ORB extension). Signal/grade/regime untouched.
+    Returns True when exact path applied."""
+    bars_raw = ex.get("candles1m") or []
+    bars = [{"t": b[0], "o": b[1], "h": b[2], "l": b[3], "c": b[4],
+             "v": b[5] if len(b) > 5 else 0}
+            for b in bars_raw if len(b) >= 5 and b[4] and b[4] > 0]
+    bars.sort(key=lambda c: c["t"])
+    px = ex.get("last")
+    if px is None or len(bars) < 30 or now_ms - bars[-1]["t"] > 600000:
+        return False
+    dec = 1 if i["symbol"] == "ES" else 0
+    P = ({"loc": 15, "stopPad": 3, "target": 10, "roundStep": 25}
+         if i["symbol"] == "ES" else
+         {"loc": 40, "stopPad": 8, "target": 25, "roundStep": 100})
+    atr = ((i.get("rangeAtr") or {}).get("atr5m")) or (10 if dec else 50)
+    clone = {"price": px}
+    zones = recompute_zones(clone, bars, atr, dec, int(now_ms))
+    zones["source"] = "exact-cme"
+    zones["note"] = ("Exact CME supply/demand (base + departure, exact "
+                     "1m/5m candles) — uncalibrated proposal, grade "
+                     "forward. Levels are exact CME prices.")
+    i["zones"] = zones
+    levels = []
+    def add(name, price):
+        if price is not None:
+            levels.append({"name": name, "price": round(price, dec),
+                           "dist": round(price - px, dec),
+                           "source": "exact CME (tastytrade DXLink)"})
+    add("VWAP", ex.get("sessionVwap"))
+    orb = ex.get("orb") or {}
+    if orb:
+        add("ORB high", orb.get("high"))
+        if orb.get("high") is not None and orb.get("low") is not None:
+            add("ORB mid", (orb["high"] + orb["low"]) / 2)
+        add("ORB low", orb.get("low"))
+    add("Session high", max(c["h"] for c in bars))
+    add("Session low", min(c["l"] for c in bars))
+    add("Prior day close", ex.get("prevClose"))
+    import math
+    up = math.ceil(px / P["roundStep"]) * P["roundStep"]
+    dn = math.floor(px / P["roundStep"]) * P["roundStep"]
+    add("Round %s" % (up + P["roundStep"] if up == px else up),
+        up + P["roundStep"] if up == px else up)
+    add("Round %s" % dn, dn)
+    levels.sort(key=lambda l: abs(l["dist"]))
+    i["levels"] = levels
+    i["levelsSource"] = "exact-cme"
+    above = sorted([l for l in levels if l["dist"] > 0], key=lambda l: l["dist"])
+    below = sorted([l for l in levels if l["dist"] < 0], key=lambda l: -l["dist"])
+    i["nearestAbove"] = above[0] if above else None
+    i["nearestBelow"] = below[0] if below else None
+    signal = i.get("signal") or ""
+    direction = 1 if "LONG" in signal else -1 if "SHORT" in signal else 0
+    if direction and i.get("invalidation") is not None:
+        anchor = i["nearestBelow"] if direction > 0 else i["nearestAbove"]
+        if anchor:
+            i["invalidation"] = round(anchor["price"] - direction * P["stopPad"], dec)
+        i["invalidationSource"] = "exact-cme"
+        import re as _re
+        i["killConditions"] = [
+            _re.sub(r"invalidation [\d,]+(\.\d+)?",
+                    "invalidation %s" % i["invalidation"], k)
+            for k in (i.get("killConditions") or [])]
+    if direction and i.get("target") is not None:
+        tgt, note = px + direction * P["target"], None
+        if "extension" in (i.get("targetNote") or "") and orb.get("high") is not None:
+            rng = orb["high"] - orb["low"]
+            exts = ([orb["high"] + 0.5 * rng, orb["high"] + rng] if direction > 0
+                    else [orb["low"] - 0.5 * rng, orb["low"] - rng])
+            nxt = [t for t in exts if (t > px if direction > 0 else t < px)]
+            if nxt:
+                tgt = nxt[0]
+                note = ("ORB extension target from exact CME ORB "
+                        "(range %s pts)" % round(rng, dec))
+        i["target"] = round(tgt, dec)
+        i["targetSource"] = "exact-cme"
+        i["targetNote"] = ((note or ("standard %spt scalp target from "
+                                      "exact CME price" % P["target"]))
+                           + " · exact CME levels")
+    sz = i.setdefault("sizing", {})
+    points_goal = sz.get("pointsToGoal") or 0
+    scalp_ok = signal in ("LONG SCALP OK", "SHORT SCALP OK")
+    trend_state = signal in ("TREND LONG", "TREND SHORT")
+    zones_out = []
+    for l in levels:
+        dist = round(l["price"] - px, dec)
+        side = "at" if abs(dist) < 0.25 else "above" if dist > 0 else "below"
+        aligned = (direction == 0 or (direction > 0 and side != "above")
+                   or (direction < 0 and side != "below"))
+        goal_px = l["price"] + (points_goal if direction >= 0 else -points_goal)
+        beyond = [x for x in levels
+                  if (x["price"] >= goal_px if direction >= 0
+                      else x["price"] <= goal_px)]
+        beyond.sort(key=lambda x: abs(x["price"] - goal_px))
+        zones_out.append({
+            "name": l["name"], "price": l["price"], "distPts": dist,
+            "side": side, "favored": False, "source": "exact-cme",
+            "note": ("inside trigger zone" if aligned and abs(dist) <= P["loc"]
+                     else "%s pts away — wait for price to come to it" % abs(dist)
+                     if aligned else
+                     "against current direction — breakout level, not a pullback entry"),
+            "longGoalPrice": round(l["price"] + points_goal, dec),
+            "shortGoalPrice": round(l["price"] - points_goal, dec),
+            "reachesLevel": ("%s %s" % (beyond[0]["name"], beyond[0]["price"])
+                             if beyond else None),
+            "_aligned": aligned})
+    zones_out.sort(key=lambda z: (not z["_aligned"], abs(z["distPts"])))
+    zones_out = zones_out[:6]
+    for ix, z in enumerate(zones_out):
+        z["favored"] = bool(ix == 0 and z.pop("_aligned")
+                            and (scalp_ok or trend_state))
+    sz["entryZones"] = zones_out
+    fav = next((z for z in zones_out if z["favored"]), None)
+    entry = fav["price"] if fav else px
+    pv = sz.get("pointValuePerMicro") or (5 if i["symbol"] == "ES" else 2)
+    plan = sz.get("planMicros") or 1
+    if i.get("invalidation") is not None:
+        sz["riskDollars"] = round(abs(i["invalidation"] - entry) * plan * pv)
+    if i.get("target") is not None:
+        sz["rewardDollars"] = round(abs(i["target"] - entry) * plan * pv)
+    return True
+
+
+def apply_exact_orb_env_seed(data, i, ex, now_ms):
+    """Seed mirror of applyExactOrbEnv ORB + env provenance: exact 1m
+    candles drive ORB range/confirmation/failure/extensions (core
+    two-healthy-full-body rule) and the orb env read vote; other exact
+    env components (regime/VWAP/ATR/flow/tape) apply on first live tick.
+    Env score recomputed from directional reads after patching."""
+    import datetime as _dt
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("America/New_York")
+    except Exception:
+        return False
+    bars = [{"t": b[0], "o": b[1], "h": b[2], "l": b[3], "c": b[4],
+             "v": b[5] if len(b) > 5 else 0}
+            for b in (ex.get("candles1m") or []) if len(b) >= 5 and b[4]]
+    bars.sort(key=lambda c: c["t"])
+    def hm(t):
+        d = _dt.datetime.fromtimestamp(t / 1000, tz)
+        return "%02d:%02d" % (d.hour, d.minute)
+    orb_bars = [c for c in bars if "09:30" <= hm(c["t"]) < "09:45"]
+    if len(orb_bars) < 10 or not i.get("orb"):
+        return False
+    high = max(c["h"] for c in orb_bars); low = min(c["l"] for c in orb_bars)
+    rng = high - low; mid = (high + low) / 2
+    marked = orb_bars[0]["t"] + 15 * 60000
+    dec = 1 if i["symbol"] == "ES" else 0
+    phase = "forming" if now_ms < marked else "armed"
+    direction = up = down = fail = opp = 0
+    pending = []; pending_dir = 0; extreme = None; max_ext = None
+    confirmed_at = confirmation = broken = completed = outcome = None
+    test_note = None; attempt = 0; retest = 0
+    beyond_dir = beyond_streak = 0; beyond_since = None
+    def healthy(c, d, atr):
+        body = abs(c["c"] - c["o"]); r = c["h"] - c["l"]
+        if d > 0 and c["c"] <= c["o"]: return None
+        if d < 0 and c["c"] >= c["o"]: return None
+        if r <= 0 or body / r < 0.60: return None
+        if atr and body < 0.25 * atr: return None
+        return {"t": c["t"], "o": c["o"], "h": c["h"], "l": c["l"],
+                "c": c["c"], "bodyPct": round(body / r * 100),
+                "bodyPts": round(body, 2)}
+    def confirm(c, d):
+        nonlocal phase, direction, confirmed_at, confirmation, broken
+        nonlocal completed, outcome, extreme, max_ext, fail, opp
+        nonlocal pending, pending_dir, test_note, attempt, retest
+        attempt += 1; direction = d; phase = "confirmed"
+        confirmed_at = c["t"] + 60000; confirmation = c["c"]
+        broken = high if d > 0 else low; completed = outcome = None
+        extreme = c["h"] if d > 0 else c["l"]
+        max_ext = c["h"] - high if d > 0 else low - c["l"]
+        fail = opp = 0; retest = 0
+        i["_exactConfirmCandles"] = pending[-2:]
+        pending = []; pending_dir = 0; test_note = None
+        if max_ext >= rng:
+            phase = "complete"; completed = confirmed_at
+            outcome = ("completed %s — 1× range extension reached on the "
+                       "confirmation candle" % ("up" if d > 0 else "down"))
+    if phase != "forming":
+        for ci, c in enumerate(bars):
+            if c["t"] < marked or c["t"] + 60000 > now_ms + 5000:
+                continue
+            body_lo = min(c["o"], c["c"]); body_hi = max(c["o"], c["c"])
+            above = body_lo > high; below = body_hi < low
+            prior = bars[max(0, ci - 14):ci]
+            atr = (sum(x["h"] - x["l"] for x in prior) / len(prior)
+                   if len(prior) >= 5 else None)
+            if phase in ("armed", "testing", "failed"):
+                test_dir = 1 if above else -1 if below else 0
+                close_dir = 1 if c["c"] > high else -1 if c["c"] < low else 0
+                if close_dir and close_dir == beyond_dir:
+                    beyond_streak += 1
+                elif close_dir:
+                    beyond_dir = close_dir; beyond_streak = 1
+                    beyond_since = c["t"]
+                else:
+                    beyond_dir = beyond_streak = 0; beyond_since = None
+                if test_dir:
+                    if pending_dir and pending_dir != test_dir:
+                        up = down = 0; pending = []; pending_dir = 0
+                    chk = healthy(c, test_dir, atr)
+                    if chk:
+                        if pending and c["t"] - pending[-1]["t"] > 300000:
+                            up = down = 0; pending = []
+                        pending_dir = test_dir
+                        if test_dir > 0: up += 1; down = 0
+                        else: down += 1; up = 0
+                        pending = [x for x in pending if x["t"] != c["t"]][-1:] + [chk]
+                        test_note = None
+                    else:
+                        test_note = ("weak/struggling candle beyond the line "
+                                     "— not counted")
+                        pending = []; pending_dir = test_dir; up = down = 0
+                else:
+                    up = down = 0; pending = []; pending_dir = 0
+                    test_note = None
+                if up >= 2:
+                    confirm(c, 1); up = down = 0
+                elif down >= 2:
+                    confirm(c, -1); up = down = 0
+                elif phase != "failed":
+                    phase = "testing" if test_dir else "armed"
+                continue
+            if phase == "confirmed":
+                d = direction
+                extreme = (max(extreme, c["h"]) if d > 0
+                           else min(extreme, c["l"]))
+                max_ext = extreme - high if d > 0 else low - extreme
+                if max_ext >= rng:
+                    phase = "complete"; completed = c["t"] + 60000
+                    outcome = ("completed %s — 1× range extension reached"
+                               % ("up" if d > 0 else "down"))
+                    continue
+                if d > 0 and c["l"] <= high and c["c"] > high: retest += 1
+                if d < 0 and c["h"] >= low and c["c"] < low: retest += 1
+                back = body_hi < high if d > 0 else body_lo > low
+                through = body_hi < mid if d > 0 else body_lo > mid
+                opp_beyond = below if d > 0 else above
+                fail = fail + 1 if back else 0
+                if opp_beyond:
+                    chk = healthy(c, -d, atr)
+                    if chk:
+                        if pending and c["t"] - pending[-1]["t"] > 300000:
+                            opp = 0; pending = []
+                        opp += 1; pending_dir = -d
+                        pending = [x for x in pending if x["t"] != c["t"]][-1:] + [chk]
+                    else:
+                        opp = 0; pending = []; pending_dir = -d
+                else:
+                    opp = 0
+                    if not back:
+                        pending = []; pending_dir = 0
+                if opp >= 2:
+                    confirm(c, -d); up = down = 0
+                elif through or fail >= 2:
+                    phase = "failed"; completed = c["t"] + 60000
+                    outcome = ("failed %s — %s" % (
+                        "up" if d > 0 else "down",
+                        "full-body close through the ORB mid" if through
+                        else "two full-body candles back inside the range"))
+                    up = down = 0; pending = []; pending_dir = 0
+                    fail = opp = 0
+                continue
+            if phase == "complete":
+                d = direction
+                extreme = (max(extreme, c["h"]) if d > 0
+                           else min(extreme, c["l"]))
+                max_ext = extreme - high if d > 0 else low - extreme
+    px = ex.get("last")
+    confirm_count = 2 if phase in ("confirmed", "complete") else min(1, max(up, down, 0))
+    confirm_dir = (direction if direction and phase != "failed"
+                   else 1 if up else -1 if down else pending_dir)
+    broken_dir = beyond_dir if phase in ("testing", "armed", "failed") and beyond_streak >= 2 else 0
+    status = {
+        "forming": "ORB FORMING — range building (exact CME)",
+        "armed": "ORB IN PLAY — levels marked, awaiting confirmation (exact CME)",
+        "testing": "ORB TESTING %s — %d of 2 healthy candles, NOT confirmed (exact CME)"
+                   % ("UP" if confirm_dir > 0 else "DOWN", confirm_count),
+        "confirmed": "ORB CONFIRMED %s · IN PLAY (exact CME)" % ("UP" if direction > 0 else "DOWN"),
+        "complete": "ORB COMPLETE %s — PLAYED OUT (exact CME)" % ("UP" if direction > 0 else "DOWN"),
+        "failed": "ORB FAILED %s — DONE (exact CME)" % ("UP" if direction > 0 else "DOWN"),
+    }.get(phase, "ORB %s (exact CME)" % phase.upper())
+    live_window = bool(i["orb"].get("isCurrentSession")) and now_ms >= marked
+    vote_weight = 8 if live_window and phase in ("confirmed", "testing", "failed") else 0
+    vote_score = (0 if not vote_weight else direction * 8 if phase == "confirmed"
+                  else confirm_dir * 3 if phase == "testing" else -direction * 4)
+    ext_mult = round(max_ext / rng, 2) if max_ext is not None and rng else None
+    def targets(side):
+        return [{"multiple": m,
+                 "price": round((high + rng * m) if side > 0 else (low - rng * m), dec),
+                 "reached": bool(direction == side and max_ext is not None
+                                 and max_ext >= rng * m)}
+                for m in (0.5, 1, 1.5, 2)]
+    i["orb"].update({
+        "high": round(high, dec), "low": round(low, dec),
+        "mid": round(mid, dec), "range": round(rng, dec),
+        "phase": phase, "statusLabel": status, "state": status,
+        "detail": "Exact CME opening range via tastytrade DXLink. " +
+                  (outcome or "Two healthy full-body 1m candles beyond a "
+                              "line confirm; weak/wick candles do not count."),
+        "direction": direction, "confirmCount": confirm_count,
+        "confirmDirection": confirm_dir, "confirmedAt": confirmed_at,
+        "confirmationPrice": confirmation, "brokenLevel": broken,
+        "attempt": attempt, "completedAt": completed, "outcome": outcome,
+        "extremePrice": extreme,
+        "maxExtensionPts": round(max_ext, 2) if max_ext is not None else None,
+        "currentExtensionPts": (round(px - high, dec) if direction > 0
+                                else round(low - px, dec)) if direction and px else None,
+        "extensionMultiple": ext_mult,
+        "targetUpHalf": round(high + rng * 0.5, dec),
+        "targetUp1": round(high + rng, dec),
+        "targetDownHalf": round(low - rng * 0.5, dec),
+        "targetDown1": round(low - rng, dec),
+        "upTargets": targets(1), "downTargets": targets(-1),
+        "distToHigh": round(px - high, dec) if px else None,
+        "distToLow": round(px - low, dec) if px else None,
+        "confirmCandles": pending if phase in ("testing", "armed", "failed")
+                          else i.pop("_exactConfirmCandles", []),
+        "testNote": test_note, "brokenDirection": broken_dir,
+        "beyondStreak": beyond_streak, "beyondSince": beyond_since,
+        "inPlay": phase in ("armed", "testing", "confirmed"),
+        "official": now_ms >= marked, "markedAt": marked,
+        "voteWeight": vote_weight, "voteScore": vote_score,
+        "vote": ("sit" if phase == "complete" and live_window else
+                 "bullish" if vote_score > 0 else
+                 "bearish" if vote_score < 0 else "neutral"),
+        "source": "exact-cme"})
+    i["envSource"] = "exact-cme"
+    env = data["payload"].get("environment") or {}
+    for r in env.get("reads", []):
+        rid = r.get("id") or ""
+        if rid == "orb-" + i["symbol"]:
+            r.update({"weight": vote_weight, "score": vote_score,
+                      "vote": i["orb"]["vote"],
+                      "source": "exact CME (tastytrade DXLink candles)",
+                      "title": r["title"] + " · exact CME",
+                      "reading": "%s · high %s / mid %s / low %s (%s pts) · %s"
+                                 % (i["orb"].get("dateLabel"), i["orb"]["high"],
+                                    i["orb"]["mid"], i["orb"]["low"],
+                                    i["orb"]["range"], status)})
+        elif rid in ("vwap-", "pressure-", "range-", "volume-"):
+            pass
+        elif any(rid == k + i["symbol"] for k in
+                 ("vwap-", "pressure-", "range-", "volume-")):
+            r["source"] = "exact CME on first live tick (seed proxy)"
+    directional = [r for r in env.get("reads", []) if (r.get("weight") or 0) > 0]
+    total_w = sum(r["weight"] for r in directional)
+    if total_w:
+        env["score"] = round(sum(r.get("score") or 0 for r in directional)
+                             / total_w * 100)
+    return True
+
+
+def merge_exact_cme(data):
+    """Attach tastytrade exact-CME snapshot (exact_cme.json, written by
+    tastytrade_collector.py in the same Actions run) to ES/NQ instruments.
+    Headline/provenance only: i['price'] stays the Hyperliquid proxy the
+    signal engine levels are built on. When the exact print is fresh it
+    replaces the futures *estimate* anchor (shift = exact - proxy at seed
+    time, held constant in-page); when stale it is labeled and never
+    anchors or votes."""
+    candidates = [os.environ.get("MV_EXACT_CME_FILE"),
+                  os.path.join(BASE, "exact_cme.json"),
+                  os.path.join(SITE, "exact_cme.json")]
+    snap = None
+    for path in candidates:
+        if path and os.path.exists(path):
+            try:
+                snap = json.load(open(path))
+                break
+            except Exception:
+                snap = None
+    if not snap or not isinstance(snap.get("instruments"), dict):
+        return data
+    now_ms = time.time() * 1000
+    for i in data["payload"]["instruments"]:
+        ex = snap["instruments"].get(i["symbol"])
+        if not ex:
+            continue
+        ex = dict(ex)
+        # Candles are reference data; cap seed size (page charts stay proxy).
+        ex["candles1m"] = (ex.get("candles1m") or [])[-120:]
+        received = ex.get("receivedAtMs") or snap.get("asOfMs")
+        ex["ageMsAtBuild"] = int(now_ms - received) if received else None
+        ex["freshAtBuild"] = bool(received and now_ms - received <= EXACT_FRESH_MS
+                                  and (ex.get("last") is not None
+                                       or ex.get("bid") is not None))
+        ex["source"] = snap.get("source")
+        ex["provenance"] = snap.get("provenance")
+        i["exactCme"] = ex
+        dec = 1 if i["symbol"] == "ES" else 0
+        if ex["freshAtBuild"] and ex.get("last") is not None \
+                and i.get("price") is not None:
+            i["futuresEstimate"] = round(ex["last"], dec)
+            i["futuresShift"] = round(ex["last"] - i["price"], dec)
+            i["basisEstimate"] = i["futuresShift"]
+            i["anchorMethod"] = "tastytrade-exact"
+            i["anchorProxyPrice"] = i["price"]
+            i["futuresUncertainty"] = "exact CME anchor; levels proxy-shifted"
+            i["futuresEstimateNote"] = (
+                "exact CME print %s via tastytrade DXLink; zones/levels/"
+                "invalidation/target exact CME — signal/regime still "
+                "proxy-engine" % ex.get("contract"))
+            try:
+                apply_exact_levels(i, ex, now_ms)
+                apply_exact_orb_env_seed(data, i, ex, now_ms)
+            except Exception as e:
+                print("exact levels degraded (proxy levels stand):",
+                      i.get("symbol"), e)
+    data["payload"]["exactCmeMeta"] = {
+        "asOfMs": snap.get("asOfMs"), "source": snap.get("source"),
+        "freshWindowMs": EXACT_FRESH_MS}
     return data
 
 def _tradier(*args):
