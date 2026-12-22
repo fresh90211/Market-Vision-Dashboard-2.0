@@ -1,9 +1,11 @@
 name: Market Vision data refresh
-# Fresh Dec 16, 2026: GitHub computes + commits the seed itself so no
-# per-minute approval tap is needed. Live signals recompute in-page.
+# Fresh Dec 22, 2026: hourly-loop design. GitHub starts ONE job per hour;
+# inside it the collector loops every ~65-75s and commits exact_cme.json
+# each pass, seed rebuild every ~5 passes. No dependence on GitHub firing
+# a 5-min cron on time. Live signals recompute in-page.
 on:
   schedule:
-    - cron: "2-57/5 13-21 * * 1-5"   # ~8 AM-4 PM ET weekdays (UTC; gate in job)
+    - cron: "2 13-21 * * 1-5"   # hourly ~8 AM-4 PM ET weekdays (UTC; gate in job)
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,7 +15,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - name: Gate to market window (Mon-Fri 8:30 AM-4:15 PM ET)
@@ -37,63 +39,46 @@ jobs:
             volume_state.json
           key: mv-caches-${{ github.run_id }}
           restore-keys: mv-caches-
-      - name: Collect exact CME snapshot (tastytrade, read-only)
+      - name: Hourly loop - exact CME passes + seed every 5
         if: steps.gate.outputs.run == 'yes'
         env:
           TASTYTRADE_CLIENT_ID: ${{ secrets.TASTYTRADE_CLIENT_ID }}
           TASTYTRADE_CLIENT_SECRET: ${{ secrets.TASTYTRADE_CLIENT_SECRET }}
           TASTYTRADE_REFRESH_TOKEN: ${{ secrets.TASTYTRADE_REFRESH_TOKEN }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          TRADIER_TOKEN: ${{ secrets.TRADIER_TOKEN }}
         run: |
           pip install websockets
           git config user.name "market-vision-bot"
           git config user.email "actions@github.com"
-          # Fastest safe exact cadence in this stack: collector loop
-          # inside the 5-min cron job, committing exact_cme.json each pass.
-          # Each pass collects the full 45s tape window (every Trade,
-          # quote-rule classified) + overhead/push, then sleeps 10s:
-          # tape coverage ~45s per ~65-75s cycle (~60-70%, gaps during
-          # auth/candle-snapshot/push/sleep — labeled, never hidden).
-          # Page polls that file every 15s (headline + pressure chips;
-          # signal stays on 1m candles). True tick-by-tick needs a hosted
-          # WS relay — see EXACT_CME_SPEC.md. Pages lag applies per commit.
-          for i in 1 2 3 4; do
+          END=$((SECONDS + 3300))
+          PASS=0
+          while [ $SECONDS -lt $END ]; do
+            # Stop at 4:15 PM ET even mid-loop
+            ETMIN=$(TZ=America/New_York date +%H%M)
+            if [ "$ETMIN" -ge 1615 ]; then echo "past 4:15 PM ET, stopping"; break; fi
+            PASS=$((PASS + 1))
             MV_EXACT_COLLECT_SECONDS=45 python3 tastytrade_collector.py || echo "exact collector degraded; prior snapshot ages out as STALE"
-            if [ -f exact_cme.json ]; then
-              # exact_delta_state.json / exact_shadow_log.json are the
-              # durable sampled-delta + shadow-episode state; committing
-              # them each pass is what makes accumulation survive the
-              # ephemeral runner (dedupe by window/date/contract).
-              git add exact_cme.json exact_delta_state.json exact_shadow_log.json exact_area_warning_log.json 2>/dev/null || git add exact_cme.json
+            git add exact_cme.json exact_delta_state.json exact_shadow_log.json exact_area_warning_log.json 2>/dev/null || git add exact_cme.json 2>/dev/null || true
+            if ! git diff --cached --quiet; then
+              git commit -m "Market Vision exact CME snapshot (Actions)" || true
+              for j in 1 2 3; do git pull --rebase origin main && git push && break || sleep 5; done
+            fi
+            # Seed rebuild every 5 passes (~5-6 min)
+            if [ $((PASS % 5)) -eq 0 ]; then
+              mkdir -p site
+              cp index.html data.json README.md site/ 2>/dev/null || true
+              python3 build_data.py || echo "seed build degraded"
+              cp site/data.json data.json 2>/dev/null || true
+              git add data.json 2>/dev/null || true
               if ! git diff --cached --quiet; then
-                git commit -m "Market Vision exact CME snapshot (Actions)" || true
+                git commit -m "Market Vision data refresh (Actions)" || true
+                git restore --worktree -- . 2>/dev/null || git checkout -- . 2>/dev/null || true
                 for j in 1 2 3; do git pull --rebase origin main && git push && break || sleep 5; done
+              else
+                git restore --worktree -- . 2>/dev/null || true
               fi
             fi
-            if [ "$i" -lt 4 ]; then sleep 10; fi
+            sleep 10
           done
-      - name: Build fresh seed
-        if: steps.gate.outputs.run == 'yes'
-        env:
-          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
-          TRADIER_TOKEN: ${{ secrets.TRADIER_TOKEN }}
-        run: |
-          mkdir -p site
-          cp index.html data.json README.md site/ 2>/dev/null || true
-          python3 build_data.py
-          cp site/data.json data.json
-      - name: Commit if changed
-        if: steps.gate.outputs.run == 'yes'
-        run: |
-          git config user.name "market-vision-bot"
-          git config user.email "actions@github.com"
-          git add data.json exact_cme.json exact_delta_state.json exact_shadow_log.json exact_area_warning_log.json 2>/dev/null || git add data.json
-          if git diff --cached --quiet; then echo "unchanged"; exit 0; fi
-          git commit -m "Market Vision data refresh (Actions)"
-          # Seed build leaves unstaged cache/site changes; discard them
-          # or git pull --rebase refuses (Dec 22 exit-1 failure).
-          git restore --worktree -- . 2>/dev/null || git checkout -- .
-          for i in 1 2 3; do
-            git pull --rebase origin main && git push && exit 0
-            sleep 5
-          done
-          exit 1
+          echo "hourly loop done after $PASS passes"
