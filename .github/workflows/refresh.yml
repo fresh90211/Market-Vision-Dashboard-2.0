@@ -62,7 +62,7 @@ jobs:
             git add exact_cme.json exact_delta_state.json exact_shadow_log.json exact_area_warning_log.json 2>/dev/null || git add exact_cme.json 2>/dev/null || true
             if ! git diff --cached --quiet; then
               git commit -m "Market Vision exact CME snapshot (Actions)" || true
-              for j in 1 2 3; do git pull --rebase origin main && git push && break || sleep 5; done
+              for j in 1 2 3; do git pull --rebase origin main && git push && break || { git rebase --abort 2>/dev/null; git reset --hard origin/main 2>/dev/null; sleep 5; }; done; true
             fi
             # Seed rebuild every 2 passes (~2-3 min)
             if [ $((PASS % 2)) -eq 0 ]; then
@@ -74,7 +74,7 @@ jobs:
               if ! git diff --cached --quiet; then
                 git commit -m "Market Vision data refresh (Actions)" || true
                 git restore --worktree -- . 2>/dev/null || git checkout -- . 2>/dev/null || true
-                for j in 1 2 3; do git pull --rebase origin main && git push && break || sleep 5; done
+                for j in 1 2 3; do git pull --rebase origin main && git push && break || { git rebase --abort 2>/dev/null; git reset --hard origin/main 2>/dev/null; sleep 5; }; done; true
               else
                 git restore --worktree -- . 2>/dev/null || true
               fi
