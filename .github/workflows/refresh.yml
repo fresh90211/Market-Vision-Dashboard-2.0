@@ -37,6 +37,36 @@ jobs:
             volume_state.json
           key: mv-caches-${{ github.run_id }}
           restore-keys: mv-caches-
+      - name: Collect exact CME snapshot (tastytrade, read-only)
+        if: steps.gate.outputs.run == 'yes'
+        env:
+          TASTYTRADE_CLIENT_ID: ${{ secrets.TASTYTRADE_CLIENT_ID }}
+          TASTYTRADE_CLIENT_SECRET: ${{ secrets.TASTYTRADE_CLIENT_SECRET }}
+          TASTYTRADE_REFRESH_TOKEN: ${{ secrets.TASTYTRADE_REFRESH_TOKEN }}
+        run: |
+          pip install websockets
+          git config user.name "market-vision-bot"
+          git config user.email "actions@github.com"
+          # Fastest safe exact cadence in this stack: collector loop
+          # inside the 5-min cron job, committing exact_cme.json each pass.
+          # Each pass collects the full 45s tape window (every Trade,
+          # quote-rule classified) + overhead/push, then sleeps 10s:
+          # tape coverage ~45s per ~65-75s cycle (~60-70%, gaps during
+          # auth/candle-snapshot/push/sleep — labeled, never hidden).
+          # Page polls that file every 15s (headline + pressure chips;
+          # signal stays on 1m candles). True tick-by-tick needs a hosted
+          # WS relay — see EXACT_CME_SPEC.md. Pages lag applies per commit.
+          for i in 1 2 3 4; do
+            MV_EXACT_COLLECT_SECONDS=45 python3 tastytrade_collector.py || echo "exact collector degraded; prior snapshot ages out as STALE"
+            if [ -f exact_cme.json ]; then
+              git add exact_cme.json
+              if ! git diff --cached --quiet; then
+                git commit -m "Market Vision exact CME snapshot (Actions)" || true
+                for j in 1 2 3; do git pull --rebase origin main && git push && break || sleep 5; done
+              fi
+            fi
+            if [ "$i" -lt 4 ]; then sleep 10; fi
+          done
       - name: Build fresh seed
         if: steps.gate.outputs.run == 'yes'
         env:
@@ -52,7 +82,11 @@ jobs:
         run: |
           git config user.name "market-vision-bot"
           git config user.email "actions@github.com"
-          git add data.json
+          git add data.json exact_cme.json 2>/dev/null || git add data.json
           if git diff --cached --quiet; then echo "unchanged"; exit 0; fi
           git commit -m "Market Vision data refresh (Actions)"
-          git push
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            sleep 5
+          done
+          exit 1
