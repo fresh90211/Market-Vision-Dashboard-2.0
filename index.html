@@ -2971,7 +2971,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       };
       // Session candles: raw proxy (scaled here) unless preScaled/fallback.
       var rawSess = candlesBySymbol[sym] || q.sessionCandles || q.sess || null;
-      var sess = [], preScaled = !!opts.preScaled;
+      var sess = [], preScaled = !!opts.preScaled, pressureRatio = 1;
       if (rawSess && rawSess.length) {
         var raw = candleObjs(rawSess);
         if (preScaled) {
@@ -2981,6 +2981,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         } else {
           var proxyPx = raw[raw.length - 1].c;
           var ratio = proxyPx ? q.price / proxyPx : 1.0;
+          pressureRatio = ratio;
           n.proxyPrice = proxyPx ? pyRound(proxyPx, 2) : null;
           n.proxyBasisPct = proxyPx ? pyRound((proxyPx / q.price - 1) * 100, 3) : null;
           sess = raw.map(function (c) {
@@ -2999,10 +3000,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       if (sess.length) {
         var c5 = agg5(sess);
         n.candles1m = sess.slice(-90).map(function (c) {
-          return [c.t, pyRound(c.o, 2), pyRound(c.h, 2), pyRound(c.l, 2), pyRound(c.c, 2)];
+          return [c.t, pyRound(c.o, 2), pyRound(c.h, 2), pyRound(c.l, 2), pyRound(c.c, 2), c.v || 0];
         });
         n.candles5m = c5.slice(-72).map(function (c) {
-          return [c.t, pyRound(c.o, 2), pyRound(c.h, 2), pyRound(c.l, 2), pyRound(c.c, 2)];
+          return [c.t, pyRound(c.o, 2), pyRound(c.h, 2), pyRound(c.l, 2), pyRound(c.c, 2), c.v || 0];
         });
         var closes = sess.map(function (c) { return c.c; });
         var closes5 = c5.map(function (c) { return c.c; });
@@ -3194,6 +3195,27 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
             : (n.score || 0) <= -20 ? "risk-off lean" : "mixed / no lean") +
           ". Size down on HIGH, tight invalidation always."
       };
+      /* Display-only order-flow pressure (2.0 test layer): xyz stock-perp
+       * proxy candles scaled to underlying dollars + staggered proxy trades
+       * when glue supplies them. Never votes or changes score/grade/signal. */
+      try {
+        var rawPressureTrades = ((opts.pressureTradesBySymbol || {})[sym] || [])
+          .map(function (t) {
+            return { side: t.side,
+              px: +(t.px != null ? t.px : t.price) * pressureRatio,
+              sz: +(t.sz != null ? t.sz : t.size),
+              time: +(t.time != null ? t.time : t.t), tid: t.tid };
+          });
+        n.pressureTrades = rawPressureTrades;
+        n.pressureChips = computePressure({
+          symbol: sym, dec: 2, price: n.price, signal: n.signal,
+          _pressureCandles: sess, pressureTrades: rawPressureTrades
+        }, nowMs);
+      } catch (e) {
+        n.pressureChips = { status: "unavailable", events: [],
+          reason: "pressure unavailable — detector error",
+          method: "xyz stock-perp proxy" };
+      }
       names.push(n);
     });
 
@@ -3424,7 +3446,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
    * grade, gate, or sizing. ES/NQ inputs are Hyperliquid xyz proxy candles
    * (with volume) plus, when the live tape is available, recent proxy trades
    * carrying aggressor side (B = buyer-initiated, A = seller-initiated).
-   * That is a pressure proxy, not CME footprint/order flow. When trade-side
+   * BTC uses the real Hyperliquid BTC perp tape; MAG-7 uses xyz stock-perp
+   * proxy candles/trades scaled to underlying dollars. ES/NQ/MAG pressure is
+   * a proxy, not CME/underlying footprint/order flow. When trade-side
    * coverage is thin, minute buy/sell volume is estimated from candle volume
    * and body location and the method is labeled candle-delta proxy.
    * Events expire after 15 minutes. Thresholds are normalized to the
@@ -3440,7 +3464,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     nowMs = nowOr(nowMs);
     inst = inst || {};
     var symbol = inst.symbol || "";
-    var dec = symbol === "ES" ? 1 : 0;
+    var isBtc = symbol === "BTC";
+    var isMag = MAG7_NAMES.indexOf(symbol) >= 0;
+    var dec = typeof inst.dec === "number" ? inst.dec : (symbol === "ES" ? 1 : 0);
+    var staleLimitMs = (symbol === "ES" || symbol === "NQ") ? 3 * 60000 : 5 * 60000;
     var rawCandles = inst._pressureCandles || inst.candles1m || [];
     var candles = candleObjs(rawCandles).filter(function (c) {
       return isFinite(c.t) && isFinite(c.c) && c.t <= nowMs;
@@ -3471,18 +3498,32 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       ? (trades[trades.length - 1].time - trades[0].time) / 60000 : 0;
     var freshTrades = trades.filter(function (t) { return t.time >= nowMs - 15 * 60000; });
     var useTrades = freshTrades.length >= 20 && tradeSpanMins >= 2;
-    var method = useTrades ? "proxy trades · aggressor side" : "candle-volume/delta proxy";
+    var method = useTrades
+      ? (isBtc ? "Hyperliquid perp trades · aggressor side"
+        : isMag ? "xyz stock-perp proxy trades · aggressor side"
+        : "proxy trades · aggressor side")
+      : (isBtc ? "Hyperliquid perp candle-volume/delta"
+        : isMag ? "xyz stock-perp candle-volume/delta proxy"
+        : "candle-volume/delta proxy");
     var base = { status: "unavailable", method: method, asOf: latestAt,
       coverageMins: Math.round(tradeSpanMins * 10) / 10,
       baselineMinuteVolume: baseline == null ? null : Math.round(baseline * 1000) / 1000,
-      events: [], note: "Display-only proxy pressure; not CME footprint. No vote/grade/size effect." };
+      events: [], note: isBtc
+        ? "Display-only Hyperliquid BTC perp pressure. No vote/grade/size effect."
+        : isMag ? "Display-only xyz stock-perp proxy pressure; not underlying footprint. No vote/grade/size effect."
+        : "Display-only proxy pressure; not CME footprint. No vote/grade/size effect." };
     if (!closed.length || !baseline) {
-      base.reason = "pressure unavailable — no usable proxy candle volume";
+      base.reason = isBtc
+        ? "pressure unavailable — no usable Hyperliquid perp candle volume"
+        : "pressure unavailable — no usable proxy candle volume";
       return base;
     }
-    if (!latestAt || nowMs - latestAt > 3 * 60000) {
+    if (!latestAt || nowMs - latestAt > staleLimitMs) {
       base.status = "stale";
-      base.reason = "pressure stale — latest proxy pressure data is over 3 min old";
+      base.reason = isBtc
+        ? "pressure stale — latest Hyperliquid perp pressure data is over 5 min old"
+        : isMag ? "pressure stale — latest xyz proxy pressure data is over 5 min old"
+        : "pressure stale — latest proxy pressure data is over 3 min old";
       return base;
     }
     base.status = "ok";
@@ -3554,7 +3595,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     // minutes each >=3:1 estimated one-sided.
     var stacked = null;
     if (useTrades) {
-      var width = symbol === "NQ" ? 5 : 1;
+      var refPx = isFinite(inst.price) ? inst.price
+        : (closed.length ? closed[closed.length - 1].c : 0);
+      var width = symbol === "NQ" ? 5 : symbol === "ES" ? 1
+        : isBtc ? 25 : Math.max(0.05, Math.abs(refPx) * 0.001);
       var levels = {};
       freshTrades.filter(function (t) { return t.time >= nowMs - 5 * 60000; })
         .forEach(function (t) {
@@ -3581,7 +3625,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         });
       if (stacked) addEvent("stacked_imbalance", "STACKED IMBALANCE ×3",
         stacked.dir, stacked.at, stacked.level,
-        "3 adjacent proxy price levels ≥3:1 " + (stacked.dir > 0 ? "buy" : "sell") +
+        (isBtc ? "3 adjacent Hyperliquid perp price levels ≥3:1 "
+          : isMag ? "3 adjacent xyz proxy price levels ≥3:1 "
+          : "3 adjacent proxy price levels ≥3:1 ") + (stacked.dir > 0 ? "buy" : "sell") +
           " dominance", stacked.total / baseline);
     } else {
       for (var si = 2; si < recent.length; si++) {
@@ -3621,7 +3667,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         events = events.filter(function (e) { return e.type !== "delta_flip"; });
         addEvent("delta_flip", dirF > 0 ? "DELTA FLIP +" : "DELTA FLIP −",
           dirF, latest3[2].t + 60000, latest3[2].level,
-          "3m proxy delta reversed prior 3m and candle closed confirming",
+          isBtc ? "3m Hyperliquid perp delta reversed prior 3m and candle closed confirming"
+            : "3m proxy delta reversed prior 3m and candle closed confirming",
           Math.abs(lDelta / lTotal));
       }
     }
@@ -3644,8 +3691,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         addEvent("absorption",
           aggDir > 0 ? "ABSORPTION · buyers absorbed" : "ABSORPTION · sellers absorbed",
           -aggDir, win[4].t + 60000, lastC.c,
-          "heavy 5m proxy flow, only " + pyRound(progress, dec) +
-            " pts net progress", wTotal / (5 * baseline));
+          (isBtc || isMag ? "heavy 5m flow, only $" + pyRound(progress, dec) +
+              " net progress"
+            : "heavy 5m proxy flow, only " + pyRound(progress, dec) +
+              " pts net progress"), wTotal / (5 * baseline));
       }
     }
 
@@ -3775,10 +3824,12 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
    * session rescan then catches the ORB confirmation up retroactively. */
   var candleCache = {};
   /* Pressure-chip trade tape: recentTrades is already pulled every live tick
-   * for ES/NQ. Merge it into a rolling 75-minute cache (seeded from
+   * for ES/NQ and on the BTC cadence. MAG-7 names rotate two-per-tick so
+   * each xyz stock-perp tape refreshes about every 4 minutes without seven
+   * unthrottled pulls. Merge into a rolling 75-minute cache (seeded from
    * data.json pressureTrades when present) so the 15-minute detectors have
-   * coverage without any extra Hyperliquid pulls. A failed fetch keeps the
-   * cached tape; computePressure labels it stale once it ages out. */
+   * coverage. A failed fetch keeps the cached tape; computePressure labels
+   * it stale once it ages out. Display-only; never a signal vote. */
   var tradeCache = {};
   function mergeTrades(coin, raw, seedTrades, now) {
     var byKey = {};
@@ -3911,6 +3962,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var magCoins = MAG7.map(function (s) { return s === "QQQ" ? "xyz:XYZ100" : "xyz:" + s; });
     state.tick = (state.tick || 0) + 1;
     var magDue = state.tick % 3 === 0, btcDue = state.tick % 3 === 1;
+    var magTradeNames = MAG7.filter(function (s) { return s !== "QQQ"; });
+    var magTradeStart = ((state.tick - 1) * 2) % magTradeNames.length;
+    var magTradeDue = [magTradeNames[magTradeStart],
+      magTradeNames[(magTradeStart + 1) % magTradeNames.length]];
 
     return Promise.all([
       candles("xyz:SP500", start, now), candles("xyz:XYZ100", start, now),
@@ -3931,7 +3986,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
                     : cachedCandles("xyz:GOLD", now - 42 * 3600000, now)),
       settle(btcDue || !state.fng
         ? fetch("https://api.alternative.me/fng/?limit=1").then(function (r) { return r.json(); })
-        : Promise.resolve(state.fng))
+        : Promise.resolve(state.fng)),
+      Promise.all(magTradeDue.map(function (sym) {
+        return settle(hl({ type: "recentTrades", coin: "xyz:" + sym }));
+      }))
     ]).then(function (res) {
       var esC = res[0], nqC = res[1], mids = res[2], daily = res[5], magCandles = res[6];
       if (!esC.length || !nqC.length) throw new Error("proxy candles empty");
@@ -4052,9 +4110,21 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       });
       var bySym = {};
       MAG7.forEach(function (s, ix) { if (magCandles[ix]) bySym[s] = magCandles[ix]; });
+      var seedMag = {};
+      (((p.mag7 || {}).names) || []).forEach(function (n) { seedMag[n.symbol] = n; });
+      var magRawTrades = {};
+      magTradeDue.forEach(function (sym, ix) { magRawTrades[sym] = res[12][ix]; });
+      var pressureTradesBySymbol = {};
+      MAG7.forEach(function (sym) {
+        var coin = sym === "QQQ" ? "xyz:XYZ100" : "xyz:" + sym;
+        var raw = sym === "QQQ" ? res[4] : (magRawTrades[sym] || null);
+        pressureTradesBySymbol[sym] = mergeTrades(coin, raw,
+          (seedMag[sym] || {}).pressureTrades, now);
+      });
       var mag7 = p.mag7;
       try {
-        X.buildMag7(live, quotes, now, { candlesBySymbol: bySym });
+        X.buildMag7(live, quotes, now, { candlesBySymbol: bySym,
+          pressureTradesBySymbol: pressureTradesBySymbol });
         mag7 = live.payload.mag7;
         var seedNews = {};
         ((p.mag7 || {}).names || []).forEach(function (n) { seedNews[n.symbol] = n.news; });
@@ -4498,9 +4568,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var dayC = btcC.filter(function (c) { return c.t >= dayStart; });
     if (dayC.length < 30) dayC = btcC.slice(-720);
     var c1 = dayC.slice(-90);
-    btc.candles1m = c1.map(function (c) { return [c.t, c.o, c.h, c.l, c.c]; });
+    btc.candles1m = c1.map(function (c) { return [c.t, c.o, c.h, c.l, c.c, c.v || 0]; });
     btc.candles5m = X.agg5(dayC).slice(-72)
-      .map(function (c) { return [c.t, round2(c.o), round2(c.h), round2(c.l), round2(c.c)]; });
+      .map(function (c) { return [c.t, round2(c.o), round2(c.h), round2(c.l), round2(c.c), c.v || 0]; });
     var closes = c1.map(function (c) { return c.c; });
     btc.emaSeries9 = emaSeries(closes, 9); btc.emaSeries21 = emaSeries(closes, 21);
     btc.bounce = prev.bounce;
@@ -4533,6 +4603,17 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         dist: Math.round(prevDayPx - btc.price), source: "Hyperliquid prevDayPx (live)" });
       btc.levels.sort(function (a, b) { return Math.abs(a.dist) - Math.abs(b.dist); });
     }
+    /* Display-only BTC pressure chips: real Hyperliquid perp candle volume
+     * + merged aggressor-side tape. Failed/staggered pulls keep cached tape;
+     * computePressure labels stale/unavailable honestly. No vote/grade/size. */
+    var seedBtcInst = ((seed.payload.btc || {}).instrument) || {};
+    btc.pressureTrades = mergeTrades("BTC", tradesRaw,
+      seedBtcInst.pressureTrades, now);
+    btc._pressureCandles = btcC.slice(-180);
+    try { btc.pressureChips = X.computePressure(btc, now); }
+    catch (e) { btc.pressureChips = { status: "unavailable", events: [],
+      reason: "pressure unavailable — detector error",
+      method: "Hyperliquid perp" }; }
     state.prevBtc = btc;
     return { instrument: btc, environment: env, clock: cryptoClock(now), asOf: now };
   }
@@ -4565,6 +4646,25 @@ let D=null,prevState={},prevBounce={},briefOpen=false,mode=localStorage.getItem(
 let mvVersion=localStorage.getItem('mv-version')||'2.0';
 window.setMvVersion=v=>{mvVersion=v;localStorage.setItem('mv-version',v);render();};
 const tagsFor=(i,env)=>mvVersion==='2.0'&&window.MVExtras&&MVExtras.computeTags?MVExtras.computeTags(i,env):null;
+function pressureDir(i){const sig=(i&&i.signal)||'';return /LONG/.test(sig)?1:/SHORT/.test(sig)?-1:0}
+function pressureLabel(i){return i.symbol==='BTC'?'ORDER-FLOW PRESSURE · Hyperliquid perp':['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','QQQ'].includes(i.symbol)?'ORDER-FLOW PRESSURE · xyz proxy':'ORDER-FLOW PRESSURE · proxy'}
+function pressureFor(i){if(i.pressureChips)return i.pressureChips;try{return window.MVExtras&&MVExtras.computePressure?MVExtras.computePressure(i):{status:'unavailable',events:[],reason:'pressure unavailable',method:'proxy'}}catch(e){return{status:'unavailable',events:[],reason:'pressure unavailable — detector error',method:'proxy'}}}
+function pressureChipsHtml(i,pr,dir){const chip=(txt,tone,title)=>`<span class="chip mono" ${title?`title="${esc(title)}"`:''} style="border:1px solid ${tone};color:${tone}">${esc(txt)}</span>`;
+if(!pr||pr.status!=='ok')return chip((pr&&pr.reason)||'pressure unavailable','#a8a29e');
+if(!pr.events||!pr.events.length)return chip('No pressure event in last 15 min','#a8a29e');
+return pr.events.map(e=>{const aligned=e.aligned!==undefined?e.aligned:(dir===0?null:e.direction===dir?true:e.direction===-dir?false:null);
+const tone=aligned===true?'#4ade80':aligned===false?'#f87171':'#a8a29e';
+const align=aligned===true?' · aligned':aligned===false?' · against signal':'';
+const lvl=e.level==null?'':' @ '+(i.symbol==='ES'||i.symbol==='NQ'?'':'$')+fmt(e.level,decOf(i));
+return chip(`${e.label} ${etTime(e.at)} ET${lvl}${align}`,tone,`${e.detail||''} · ${e.method||pr.method||'proxy'} · display-only, no vote/grade/size effect`)}).join(' ')}
+function pressureRowHtml(i,pr,dir){if(mvVersion!=='2.0')return'';pr=pr||pressureFor(i);dir=dir===undefined?pressureDir(i):dir;
+return `<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">${pressureLabel(i)}</span>${pressureChipsHtml(i,pr,dir)}<span class="mut small">${esc(pr.method||'proxy')} · display-only</span></div>`}
+function pressureCompactHtml(i){if(mvVersion!=='2.0')return'';const pr=pressureFor(i),dir=pressureDir(i);
+let txt,tone='#a8a29e';
+if(!pr||pr.status!=='ok')txt=(pr&&pr.reason)||'pressure unavailable';
+else if(!pr.events||!pr.events.length)txt='No pressure event in last 15 min';
+else{const e=pr.events[0],aligned=dir===0?null:e.direction===dir;txt=`${e.label} ${etTime(e.at)} ET${aligned===true?' · aligned':aligned===false?' · against signal':''}`;tone=aligned===true?'#4ade80':aligned===false?'#f87171':'#a8a29e'}
+return `<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">PRESSURE · xyz proxy</span><span class="chip mono" title="${esc((pr&&pr.method)||'xyz proxy')} · display-only, no vote/grade/size effect" style="border:1px solid ${tone};color:${tone}">${esc(txt)}</span></div>`}
 function tagBlock(i,env){const t=tagsFor(i,env);if(!t)return'';
 const chip=(txt,tone)=>`<span class="chip mono" style="border:1px solid ${tone};color:${tone}">${esc(txt)}</span>`;
 const chips=[chip(t.votesAgree+' votes agree'+(t.votesAgainst?' · '+t.votesAgainst+' against':''),t.votesAgree>=3?'#4ade80':t.votesAgree<=1?'#f87171':'#a8a29e'),
@@ -4578,17 +4678,7 @@ chip('macro '+(t.macro||'n/a'),t.macro==='aligned'?'#4ade80':t.macro==='against'
 chip(t.riskLtTarget==null?'invalidation vs noise n/a':t.riskLtTarget?'⚠ invalidation inside noise (risk '+fmt(t.riskPts,1)+' < target '+fmt(t.targetPts,1)+')':'invalidation ≥ target dist ('+fmt(t.riskPts,1)+' vs '+fmt(t.targetPts,1)+')',t.riskLtTarget?'#fbbf24':'#a8a29e')].join(' ');
 const head=t.sponsored?`<div style="border:2px solid #22c55e;background:rgba(5,46,22,.55);border-radius:8px;padding:8px 10px;margin:8px 0"><span class="disp" style="font-size:18px;font-weight:900;color:#4ade80">✓ SPONSORED</span> <span class="mono small">${t.votesAgree} votes agree · env aligned +${t.envAligned} · relVol ${fmt(t.relVol,2)}×</span><div class="mut small">2.0 confirmation stack (Dec 17–18 replay: 11/15 hits) — display guidance, analysis only.</div></div>`
 :t.pumpFake?`<div style="border:2px solid #ef4444;background:rgba(46,10,10,.55);border-radius:8px;padding:8px 10px;margin:8px 0"><span class="disp" style="font-size:18px;font-weight:900;color:#f87171">⚠ PUMP-FAKE RISK</span> <span class="mono small">${t.votesAgree} vote${t.votesAgree===1?'':'s'} agree · ${esc(t.pumpReasons.join(' · '))}</span><div class="mut small">2.0 warning: grade capped at C, size halved below (originals shown). Replay: flagged lane 13/40 hits, captured 15/20 pump fakes.</div></div>`:'';
-const pr=t.pressure||{status:'unavailable',events:[]};
-let pressureChips='';
-if(i.symbol==='ES'||i.symbol==='NQ'){
- if(pr.status!=='ok')pressureChips=chip(pr.reason||'pressure unavailable','#a8a29e');
- else if(!pr.events||!pr.events.length)pressureChips=chip('No pressure event in last 15 min','#a8a29e');
- else pressureChips=pr.events.map(e=>{const tone=e.aligned===true?'#4ade80':e.aligned===false?'#f87171':'#a8a29e';
- const align=e.aligned===true?' · aligned':e.aligned===false?' · against signal':'';
- const lvl=e.level==null?'':' @ '+fmt(e.level,decOf(i));
- return `<span class="chip mono" title="${esc(e.detail||'')} · ${esc(e.method||pr.method||'proxy')} · display-only, no vote/grade/size effect" style="border:1px solid ${tone};color:${tone}">${esc(e.label)} ${etTime(e.at)} ET${lvl}${align}</span>`}).join(' ');
-}
-const pressureRow=pressureChips?`<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">ORDER-FLOW PRESSURE · proxy</span>${pressureChips}<span class="mut small">${esc(pr.method||'proxy')} · display-only</span></div>`:'';
+const pressureRow=pressureRowHtml(i,t.pressure,t.dir);
 if(!t.dir)return pressureRow;
 return `${head}${pressureRow}<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">2.0 specificity</span>${chips}</div>`}
 function gradeChip(i,env,ring,fg){if(!i.grade)return'';const t=tagsFor(i,env);
@@ -5000,6 +5090,7 @@ return `<div class="card" onclick="selectMag('${n.symbol}')" style="background:$
 <div class="row" style="align-items:baseline"><span class="disp" style="font-size:26px;font-weight:700;color:${fg};line-height:1.1">${esc(n.signal)}</span>
 <span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(n.grade||'C')} · score ${n.score??'—'}</span>
 <span class="mono ${cls(n.changePct)}" style="font-weight:700">${sgn(n.changePct)}% today</span></div>
+${pressureCompactHtml(n)}
 <ul>${(n.reasons||[]).slice(0,4).map(r=>`<li class="small">${esc(r)}</li>`).join('')}</ul>
 <div class="grid2md small" style="gap:4px 16px">
 <div class="kv"><span class="mut">Day high / low</span><span class="v">${fmt(n.dayHigh)} / ${fmt(n.dayLow)}</span></div>
@@ -5044,6 +5135,7 @@ return `<div id="mag-detail">
 <span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(n.grade||'C')} · score ${n.score??'—'}</span>
 <span class="mono mut">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET · ${esc(sess.phase||'')}</span></div>
 <div class="small mut">${esc(p.sessionClock?.phase||'')} ${esc(p.sessionClock?.window||'')} ET · next ${esc(p.sessionClock?.next?.phase||'—')} · ${p.sessionClock?.orbDrawn?'ORB lines drawn ✓':'ORB draws 9:45'}${sess.silverBullet?` · ⚡ ${esc(sess.silverBullet)} (secondary)`:''}</div>
+${pressureRowHtml(n)}
 <ul>${(n.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
 ${bounceBlock(n)}${zonesBlock(n)}
 <div class="grid2md" style="gap:10px;margin-top:10px">
