@@ -428,7 +428,7 @@ async def collect(url, token, contracts, from_ms):
                         add.append({"type": etype, "symbol": sym})
                     add.append({"type": "Candle",
                                 "symbol": candle_symbols[p],
-                                "fromTime": from_ms})
+                                "fromTime": from_ms // 1000})  # DXLink fromTime = epoch SECONDS
                 await send({"type": "FEED_SUBSCRIPTION", "channel": channel,
                             "reset": True, "add": add})
                 deadline = asyncio.get_event_loop().time() + COLLECT_SECONDS
