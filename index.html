@@ -4830,6 +4830,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
        * environment build so its votes/gates read exact inputs when
        * fresh (proxy fallback labeled). Signal/grade untouched. */
       instruments.forEach(function (i) {
+        var so = (seedInst[i.symbol] || {}).orb;
+        if (so && ['complete','failed'].includes(so.phase) && i.orb &&
+            so.markedAt === i.orb.markedAt &&
+            ['armed','testing','forming'].includes(i.orb.phase)) i.orb = so;
         var seedExact = (seedInst[i.symbol] || {}).exactCme;
         if (seedExact) i.exactCme = seedExact;
         try { X.applyExactOrbEnv(i, now); } catch (e) { /* proxy stands */ }
