@@ -152,7 +152,7 @@ def session_from_ms(now=None):
     covers prior RTH + overnight Globex + today. Coverage is measured in
     overnight_block; missing history is labeled, never faked."""
     now_ms = int((now or datetime.now(timezone.utc)).timestamp() * 1000)
-    return session_windows(now_ms)["historyFromMs"]
+    return session_windows(now_ms)["premarketStartMs"]  # snapshot budget on today; prior-day request snipped to ~80 sparse bars
 
 
 class TapeAggregator:
