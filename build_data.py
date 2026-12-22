@@ -1068,20 +1068,21 @@ def build_mag7(data, quotes):
 
 
 def build_session_clock(data):
-    """Fresh session-clock spec Dec 14 1:20 PM ET. Silver Bullet secondary."""
+    """Refined session map Dec 22, 2026. Silver Bullet secondary."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
     et = ZoneInfo("America/New_York"); now = datetime.now(et)
     mins = now.hour * 60 + now.minute
     windows = [
-        (570, 585, "OPENING RANGE FORMING", "9:30-9:45", "First 15 minutes draw the ORB lines — wait for the mark, no chasing the open."),
-        (585, 630, "FIRST HOUR — ORB LINES DRAWN", "9:45-10:30", "ORB lines drawn at 9:45. First hour carries the most volume — the important window; confirmed breaks matter most here."),
-        (630, 690, "MID-MORNING", "10:30-11:30", "Post-first-hour trend check — continuation or fade before lunch chop."),
-        (690, 780, "LUNCH — SIT ON HANDS", "11:30-1:00", "Lunch chop window — volume thins, ranges compress. Sit on hands unless a clean zone setup prints."),
-        (780, 840, "1 PM TURNAROUND / POP WATCH", "1:00-2:00", "1:00 PM turnaround watch — lunch lows/highs often reverse or pop as volume returns."),
-        (840, 900, "AFTERNOON", "2:00-3:00", "Afternoon positioning ahead of power hour."),
-        (900, 960, "POWER HOUR", "3:00-4:00", "Power hour — volume returns, closing imbalances build; trend moves can extend or violently reverse."),
-        (960, 975, "CLOSE", "4:00-4:15", "Cash close — flatten scalp risk, 0DTE expiry mechanics dominate."),
+        (570, 585, "CAUTIOUS / SELECTIVE — ORB FORMING", "9:30-9:45", "ORB forming — watch pump-fakes, mark levels, avoid bad options pricing/spreads. No drastic move unless preplanned. Size 0-50% of plan max."),
+        (585, 630, "ORB HUNT", "9:45-10:30", "Hunt only after two healthy confirmation candles; then follow volume/crowd. If unconfirmed, stay armed beyond 10:30 rather than forcing it. Size up to 100% of plan max."),
+        (630, 660, "REACTION / COOL OFF", "10:30-11:00", "Possible mean-reversion/dead-cat bounce only at predefined levels, smaller. Then cooldown — no emotional chain trades. Size 50% of plan max."),
+        (660, 690, "LATE-MORNING SELECTIVE", "11:00-11:30", "Do not kill a confirmed trend just because lunch is near; still require structure. Size 50-100% of plan max."),
+        (690, 780, "EURO CLOSE / LUNCH — SIT HANDS", "11:30-1:00", "Sit on hands or A-only. Noon was the clearest chop pocket; boredom is not a setup. Size 0-50% of plan max."),
+        (780, 810, "TURNAROUND WATCH", "1:00-1:30", "Hunt only if lunch faded/chopped down AND buyers reclaim structure: higher low, VWAP/EMA reclaim, pressure/breadth flip. Size 50-100% of plan max."),
+        (810, 900, "SELECTIVE / PROTECT", "1:30-3:00", "Mostly mixed/chop in report cards. Protect gains; no make-back or boredom trades. Size 0-50% of plan max."),
+        (900, 960, "POWER HOUR / MOC", "3:00-4:00", "Volume returns, but late day can be solid or chop-heavy. Confirmed hunt or protect; MOC only if planned, flat 3:55-3:56. Size 50-100% of plan max."),
+        (960, 975, "CLOSE", "4:00-4:15", "Cash close — flatten scalp risk, 0DTE expiry mechanics dominate. Protect the day."),
     ]
     cur, nxt = None, None
     for ix, w in enumerate(windows):
@@ -1090,8 +1091,8 @@ def build_session_clock(data):
         if mins < w[0]:
             nxt = w; break
     if cur is None:
-        cur = (0, 570, "PREMARKET", "before 9:30", "Premarket — plan levels, ORB lines draw 9:30-9:45.") if mins < 570 else \
-              (975, 1440, "POSTMARKET", "after 4:15", "Session done — grade the day, no new scalp risk.")
+        cur = (0, 570, "PREMARKET", "before 9:30", "Premarket — plan the day, set risk/budget/cooldowns; 9:30-9:45 starts cautious/selective while the ORB forms.") if mins < 570 else \
+              (975, 1440, "POSTMARKET", "after 4:15", "Session done — protect/review, grade the day, no new scalp risk.")
     def at(m):
         return int(now.replace(hour=m // 60, minute=m % 60, second=0, microsecond=0).timestamp() * 1000)
     sb = data["payload"].get("session", {}).get("silverBullet")
@@ -1103,7 +1104,7 @@ def build_session_clock(data):
         "silverBullet": sb,
         "windows": [{"phase": w[2], "window": w[3], "active": w is cur} for w in windows],
         "asOf": int(time.time() * 1000),
-        "note": "Fresh session windows; Silver Bullet (3-4, 10-11, 14-15 ET) secondary."}
+        "note": "Refined session map Dec 22; live confirmation and plan state override the clock. Silver Bullet (3-4, 10-11, 14-15 ET) secondary."}
     return data["payload"]["sessionClock"]
 
 

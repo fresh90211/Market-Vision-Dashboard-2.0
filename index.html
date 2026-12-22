@@ -46,6 +46,14 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 @keyframes mvPlanPulse{50%{box-shadow:0 0 0 10px rgba(34,211,238,.28),0 18px 60px rgba(0,0,0,.65)}}
 @keyframes mvPlanBodyGlow{50%{box-shadow:inset 0 0 0 5px rgba(34,211,238,.55)}}
 #mvPlanChip{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;border:1px solid var(--border);border-radius:999px;padding:3px 8px;font-size:12px;color:var(--dim)}
+.mvTraffic{display:inline-flex;gap:7px;align-items:center;vertical-align:middle;margin-right:10px;padding:7px 9px;border:1px solid var(--border);border-radius:999px;background:rgba(0,0,0,.38)}
+.mvLight{width:18px;height:18px;border-radius:50%;background:#26303d;opacity:.28;box-shadow:inset 0 0 0 2px rgba(255,255,255,.08)}
+.mvLight.red.on{background:#ef4444;opacity:1;box-shadow:0 0 18px 5px rgba(239,68,68,.75);animation:mvLightPulse 1s ease-in-out infinite}
+.mvLight.yellow.on{background:#fbbf24;opacity:1;box-shadow:0 0 18px 5px rgba(251,191,36,.75);animation:mvLightPulse 1.2s ease-in-out infinite}
+.mvLight.green.on{background:#22c55e;opacity:1;box-shadow:0 0 18px 5px rgba(34,197,94,.75);animation:mvLightPulse 1s ease-in-out infinite}
+.mvTrafficLabel{font-size:15px;font-weight:900;letter-spacing:.06em}
+@keyframes mvLightPulse{50%{filter:brightness(1.45);transform:scale(1.14)}}
+@media (prefers-reduced-motion:reduce){.mvLight.on{animation:none!important;transform:none}}
 #mvPlanChip b{color:var(--tx)}#mvPlanChip.protect{border-color:var(--red);color:#fecaca}#mvPlanChip.hunt{border-color:var(--grn)}
 </style></head><body><div class="wrap" id="app">
 <div class="card"><b>Market Vision Dashboard</b><div class="mut small">Loading live snapshot…</div></div>
@@ -3273,14 +3281,15 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var p = etParts(nowMs);
     var mins = p.hour * 60 + p.minute;
     var windows = [
-      [570, 585, "OPENING RANGE FORMING", "9:30-9:45", "First 15 minutes draw the ORB lines — wait for the mark, no chasing the open."],
-      [585, 630, "FIRST HOUR — ORB LINES DRAWN", "9:45-10:30", "ORB lines drawn at 9:45. First hour carries the most volume — the important window; confirmed breaks matter most here."],
-      [630, 690, "MID-MORNING", "10:30-11:30", "Post-first-hour trend check — continuation or fade before lunch chop."],
-      [690, 780, "LUNCH — SIT ON HANDS", "11:30-1:00", "Lunch chop window — volume thins, ranges compress. Sit on hands unless a clean zone setup prints."],
-      [780, 840, "1 PM TURNAROUND / POP WATCH", "1:00-2:00", "1:00 PM turnaround watch — lunch lows/highs often reverse or pop as volume returns."],
-      [840, 900, "AFTERNOON", "2:00-3:00", "Afternoon positioning ahead of power hour."],
-      [900, 960, "POWER HOUR", "3:00-4:00", "Power hour — volume returns, closing imbalances build; trend moves can extend or violently reverse."],
-      [960, 975, "CLOSE", "4:00-4:15", "Cash close — flatten scalp risk, 0DTE expiry mechanics dominate."]
+      [570, 585, "CAUTIOUS / SELECTIVE — ORB FORMING", "9:30-9:45", "ORB forming — watch pump-fakes, mark levels, avoid bad options pricing/spreads. No drastic move unless preplanned. Size 0-50% of plan max."],
+      [585, 630, "ORB HUNT", "9:45-10:30", "Hunt only after two healthy confirmation candles; then follow volume/crowd. If unconfirmed, stay armed beyond 10:30 rather than forcing it. Size up to 100% of plan max."],
+      [630, 660, "REACTION / COOL OFF", "10:30-11:00", "Possible mean-reversion/dead-cat bounce only at predefined levels, smaller. Then cooldown — no emotional chain trades. Size 50% of plan max."],
+      [660, 690, "LATE-MORNING SELECTIVE", "11:00-11:30", "Do not kill a confirmed trend just because lunch is near; still require structure. Size 50-100% of plan max."],
+      [690, 780, "EURO CLOSE / LUNCH — SIT HANDS", "11:30-1:00", "Sit on hands or A-only. Noon was the clearest chop pocket; boredom is not a setup. Size 0-50% of plan max."],
+      [780, 810, "TURNAROUND WATCH", "1:00-1:30", "Hunt only if lunch faded/chopped down AND buyers reclaim structure: higher low, VWAP/EMA reclaim, pressure/breadth flip. Size 50-100% of plan max."],
+      [810, 900, "SELECTIVE / PROTECT", "1:30-3:00", "Mostly mixed/chop in report cards. Protect gains; no make-back or boredom trades. Size 0-50% of plan max."],
+      [900, 960, "POWER HOUR / MOC", "3:00-4:00", "Volume returns, but late day can be solid or chop-heavy. Confirmed hunt or protect; MOC only if planned, flat 3:55-3:56. Size 50-100% of plan max."],
+      [960, 975, "CLOSE", "4:00-4:15", "Cash close — flatten scalp risk, 0DTE expiry mechanics dominate. Protect the day."]
     ];
     var cur = null, nxt = null;
     for (var ix = 0; ix < windows.length; ix++) {
@@ -3294,8 +3303,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     }
     if (!cur) {
       cur = mins < 570
-        ? [0, 570, "PREMARKET", "before 9:30", "Premarket — plan levels, ORB lines draw 9:30-9:45."]
-        : [975, 1440, "POSTMARKET", "after 4:15", "Session done — grade the day, no new scalp risk."];
+        ? [0, 570, "PREMARKET", "before 9:30", "Premarket — plan the day, set risk/budget/cooldowns; 9:30-9:45 starts cautious/selective while the ORB forms."]
+        : [975, 1440, "POSTMARKET", "after 4:15", "Session done — protect/review, grade the day, no new scalp risk."];
     }
     function at(m) { return etAtMinutes(nowMs, m); }
     var sb = (payload.session || {}).silverBullet;
@@ -3310,7 +3319,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         return { phase: w[2], window: w[3], active: w === cur };
       }),
       asOf: nowMs,
-      note: "Fresh session windows; Silver Bullet (3-4, 10-11, 14-15 ET) secondary."
+      note: "Refined session map Dec 22; live confirmation and plan state override the clock. Silver Bullet (3-4, 10-11, 14-15 ET) secondary."
     };
     return payload.sessionClock;
   }
@@ -5234,19 +5243,30 @@ window.selectMag=s=>{selMag=s;localStorage.setItem('mv-mag',s);render();
 setTimeout(()=>document.getElementById('mag-detail')?.scrollIntoView({behavior:'smooth',block:'start'}),50);};
 
 function clockNote(phase){if(mvVersion!=='2.0')return'';
-const notes={'OPENING RANGE FORMING':'2.0: early window — most action/opportunity of the day builds here (journal mornings 18/21 hits, Dec 17–18).',
-'FIRST HOUR — ORB LINES DRAWN':'2.0: prime action window — journal hit rate highest in the morning (18/21, Dec 17–18).',
-'MID-MORNING':'2.0: still the strong lane — mornings carried the journal (18/21 hits, Dec 17–18).',
-'LUNCH — SIT ON HANDS':'2.0 ⚠ lunch lull — fewer plays pop off; sit-on-hands, demand Grade A at a major level or wait.',
-'1 PM TURNAROUND / POP WATCH':'2.0 ⚠ drag window starts — afternoon pump-fake heavy in journal (18/20 pump fakes after 1 PM); be selective.',
-'AFTERNOON':'2.0 ⚠ drag window — pump-fake heavy, journal afternoon hits only 29/77; smaller/selective.',
-'POWER HOUR':'2.0: power hour — action/volume picks up, be selective (journal: 40% hits so far, 10/25).',
-'CLOSE':'2.0: close — protect the day, no forcing late.'};
+const notes={'PREMARKET':'2.0: plan the day before the open — budget, stops, cooldowns, allowed windows.',
+'CAUTIOUS / SELECTIVE — ORB FORMING':'2.0: first 15 minutes can pump-fake; options pricing/spreads can be out of whack. Watch and mark levels.',
+'ORB HUNT':'2.0: prime hunt window, but green means hunt for confirmation — two healthy candles required, no anticipation.',
+'REACTION / COOL OFF':'2.0: reaction/mean-reversion only at predefined levels, smaller; then cooldown.',
+'LATE-MORNING SELECTIVE':'2.0: report cards were stronger here; do not kill a confirmed trend, but require structure.',
+'EURO CLOSE / LUNCH — SIT HANDS':'2.0 ⚠ lunch lull — sit hands/A-only; noon was the clearest chop pocket.',
+'TURNAROUND WATCH':'2.0 ⚠ conditional only: lunch fade + buyer reclaim. Clock alone is not a setup; afternoons were pump-fake heavy in journal.',
+'SELECTIVE / PROTECT':'2.0 ⚠ drag/chop window — journal afternoon hits only 29/77; smaller/selective, protect gains.',
+'POWER HOUR / MOC':'2.0: volume returns; confirmed hunt or protect (journal: 40% hits so far, 10/25). MOC only if planned.',
+'CLOSE':'2.0: close — protect the day, no forcing late.',
+'POSTMARKET':'2.0: session done — review adherence, no revenge session.'};
 const n=notes[phase];return n?`<div class="small" style="margin:4px 0;color:#22d3ee">${esc(n)}</div>`:''}
 function clockCard(p){if(mocCompute(p).morph)return mocMorphHtml(p);const c=p.sessionClock;if(!c)return'';
-const tone=/FIRST HOUR|POWER/.test(c.phase)?'#4ade80':/LUNCH/.test(c.phase)?'#fbbf24':/TURNAROUND/.test(c.phase)?'#22d3ee':'#e6edf3';
-return `<div class="card" style="border:2px solid ${tone};padding:12px 16px">
-<div class="row spread"><span class="disp" style="font-size:20px;font-weight:700;color:${tone}">🕐 ${esc(c.phase)} <span class="mono mut" style="font-size:13px">${esc(c.window)} ET</span></span>
+const confirmed=(p.instruments||[]).some(i=>i.orb&&i.orb.phase==='confirmed'&&i.orb.isCurrentSession!==false);
+let planProtect=false;try{const st=JSON.parse(localStorage.getItem('mvTradingPlanV1')||'{}');planProtect=!!(st.alerts&&st.alerts.enabled&&st.sync&&st.sync.protect)}catch(e){}
+let light='yellow',label='SELECTIVE';
+if(planProtect||c.phase==='CLOSE'||c.phase==='POSTMARKET'){light='red';label='PROTECT'}
+else if(/SIT HANDS/.test(c.phase)){light='red';label='SIT HANDS'}
+else if(c.phase==='ORB HUNT'){light='green';label='HUNT'}
+else if((c.phase==='POWER HOUR / MOC'||c.phase==='TURNAROUND WATCH')&&confirmed){light='green';label='HUNT'}
+const tone=light==='green'?'#4ade80':light==='red'?'#f87171':'#fbbf24';
+const traffic=`<span class="mvTraffic" role="img" aria-label="Session traffic light: ${label}"><span class="mvLight red ${light==='red'?'on':''}"></span><span class="mvLight yellow ${light==='yellow'?'on':''}"></span><span class="mvLight green ${light==='green'?'on':''}"></span><span class="mvTrafficLabel" style="color:${tone}">${label}</span></span>`;
+return `<div class="card" style="border:2px solid ${tone};box-shadow:0 0 22px ${tone}55;padding:12px 16px">
+<div class="row spread"><span class="disp" style="font-size:20px;font-weight:700;color:${tone}">${traffic}🕐 ${esc(c.phase)} <span class="mono mut" style="font-size:13px">${esc(c.window)} ET</span></span>
 <span class="mono mut small">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET${c.next?` · next: ${esc(c.next.phase)} ${esc(c.next.window)}`:''}${c.silverBullet?` · ⚡ ${esc(c.silverBullet)} (secondary)`:''}</span></div>
 <div class="small" style="margin:4px 0">${esc(c.detail)}${c.orbDrawn?' · ORB lines drawn ✓':''}</div>
 ${clockNote(c.phase)}
@@ -5603,7 +5623,7 @@ ${btcNewsCard(p)}`}
 function refreshWindowOpen(now=new Date()){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);const get=t=>parts.find(x=>x.type===t)?.value;const mins=(+get('hour'))*60+(+get('minute'));return !['Sat','Sun'].includes(get('weekday'))&&mins>=510&&mins<975}
 function render(){const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const _etP=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _etG=t=>_etP.find(x=>x.type===t)?.value;const _etMins=(+_etG('hour'))*60+(+_etG('minute'));const _weekday=!['Sat','Sun'].includes(_etG('weekday'));const premarketBanner=mode!=='btc'&&_weekday&&_etMins<570;const closedSnapshot=mode!=='btc'&&!refreshWindowOpen()&&!premarketBanner;window._bannerKind=staleLive?'stale':closedSnapshot?'closed':premarketBanner?'premarket':'none';
 const ph=p.sessionClock?.phase;if(alertsOn&&window._prevPhase&&ph&&window._prevPhase!==ph){beep();setTimeout(beep,350);
-if('Notification'in window&&Notification.permission==='granted')new Notification(ph==='FIRST HOUR — ORB LINES DRAWN'?'ORB lines drawn — first hour':'Session: '+ph);}
+if('Notification'in window&&Notification.permission==='granted')new Notification(ph==='ORB HUNT'?'ORB Hunt — confirmation required':ph==='EURO CLOSE / LUNCH — SIT HANDS'?'Lunch — sit hands / A-only':'Session: '+ph);}
 if(ph)window._prevPhase=ph;
 const cnx=p.catalysts?.next;if(alertsOn&&cnx&&cnx.impact==='High'){const m=(cnx.at-Date.now())/60000;
 const key='mv-cat-'+cnx.at+'-'+cnx.title;

@@ -176,9 +176,9 @@ const money=n=>(n<0?'-$':'$')+Math.abs(+n||0).toLocaleString(undefined,{maximumF
 function save(broadcast=true){localStorage.setItem(KEY,JSON.stringify(state));if(broadcast)publishState()}
 function etParts(d=new Date()){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',weekday:'short'}).formatToParts(d);const g=t=>p.find(x=>x.type===t)?.value;return{date:`${g('year')}-${g('month')}-${g('day')}`,mins:(+g('hour'))*60+(+g('minute')),weekday:g('weekday'),label:d.toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})+' ET'}}
 const phases=[
-{start:570,end:585,time:'9:30–9:45',name:'CAUTIOUS / SELECTIVE',cls:'p-amber',mult:.5,label:'0–50%',desc:'ORB forming. Watch pump-fakes, mark levels, avoid bad options pricing/spreads. No drastic move unless preplanned.'},
+{start:570,end:585,time:'9:30–9:45',name:'CAUTIOUS / SELECTIVE — ORB FORMING',cls:'p-amber',mult:.5,label:'0–50%',desc:'ORB forming. Watch pump-fakes, mark levels, avoid bad options pricing/spreads. No drastic move unless preplanned.'},
 {start:585,end:630,time:'9:45–10:30',name:'ORB HUNT',cls:'p-green',mult:1,label:'100%',desc:'Hunt only after two healthy confirmation candles; then follow volume/crowd. If unconfirmed, stay armed beyond 10:30 rather than forcing it.'},
-{start:630,end:660,time:'After ORB',name:'REACTION / COOL OFF',cls:'p-blue',mult:.5,label:'50%',desc:'Possible mean-reversion/dead-cat bounce at predefined levels, smaller. Then cooldown—no emotional chain trades.'},
+{start:630,end:660,time:'10:30–11:00',name:'REACTION / COOL OFF',cls:'p-blue',mult:.5,label:'50%',desc:'Possible mean-reversion/dead-cat bounce at predefined levels, smaller. Then cooldown—no emotional chain trades.'},
 {start:660,end:690,time:'11:00–11:30',name:'LATE-MORNING SELECTIVE',cls:'p-amber',mult:.75,label:'50–100%',desc:'Report cards were stronger here. Do not kill a confirmed trend just because lunch is near; still require structure.'},
 {start:690,end:780,time:'11:30–1:00',name:'EURO CLOSE / LUNCH — SIT HANDS',cls:'p-red',mult:.25,label:'0–50%',desc:'Sit on hands or A-only. Noon was the clearest chop pocket; boredom is not a setup.'},
 {start:780,end:810,time:'1:00–1:30',name:'TURNAROUND WATCH',cls:'p-purple',mult:.75,label:'50–100%',desc:'Hunt only if lunch faded/chopped down AND buyers reclaim structure: higher low, VWAP/EMA reclaim, pressure/breadth flip.'},
@@ -218,13 +218,13 @@ function render(){
  $('#metrics').innerHTML=tiles.map(t=>`<div class="tile"><span>${esc(t[0])}</span><b>${esc(t[1])}</b></div>`).join('');
  $('#commitment').innerHTML=`<p><b>${esc(p.name||'Trader')}</b> · bankroll ${money(p.bankroll)} · goal ${money(p.goal)} · max risk/trade ${money(p.maxRisk)}</p><p><b>Day type:</b> ${esc(p.dayType)}<br><b>Instruments:</b> ${esc(p.instruments)}<br><b>Setups:</b> ${esc(p.setups)}</p><p><b>No-trade:</b> ${esc(p.noTrade)}</p><p><b>If–then:</b> ${esc(p.ifThen)}</p>`;
  $('#journalSummary').innerHTML=`<p class="small">Today: <b>${st.tr.length}</b> trade(s), P&L <b>${money(st.pnl)}</b>, adherence <b>${st.adherence==null?'—':st.adherence+'%'}</b>. Overrides: <b>${st.tr.filter(t=>!t.followed).length}</b>.</p>`;
- const sync={phase:ph?ph.name:(now.mins<570?'PRE-SESSION':'POSTMARKET'),status,remaining,trades:st.tr.length,maxTrades:+p.maxTrades||0,pnl:Math.round(st.pnl*100)/100,peak:Math.round(st.peak*100)/100,giveback:Math.round(st.giveback*100)/100,cooldownMins:coolMins,protect:/PROTECT|DONE|HARD STOP|GIVEBACK/.test(status),adherence:st.adherence,sizeMult:mult,updatedAt:Date.now()};
+ const sync={phase:ph?ph.name:(now.mins<570?'PREMARKET':'POSTMARKET'),status,remaining,trades:st.tr.length,maxTrades:+p.maxTrades||0,pnl:Math.round(st.pnl*100)/100,peak:Math.round(st.peak*100)/100,giveback:Math.round(st.giveback*100)/100,cooldownMins:coolMins,protect:/PROTECT|DONE|HARD STOP|GIVEBACK/.test(status),adherence:st.adherence,sizeMult:mult,updatedAt:Date.now()};
  const syncJson=JSON.stringify({...sync,updatedAt:0});state.sync=sync;if(syncJson!==lastSyncJson){lastSyncJson=syncJson;save()}
  checkPlanAlerts(now,ph,st,remaining,coolMins);
  $('#journal').innerHTML=st.tr.length?st.tr.slice().reverse().map(t=>`<div class="log small"><b>${esc(t.timeET)}</b> · ${esc(t.instrument)} · ${esc(t.setup)} · Grade ${esc(t.grade)} · <b class="${t.pnl<0?'red':'green'}">${money(t.pnl)}</b> · ${t.followed?'Followed plan':'<span class="danger">Override</span>'}${t.overrideReason?`<div class="mut">Reason: ${esc(t.overrideReason)}</div>`:''}</div>`).join(''):'<p class="mut small">No trades logged today. No-trade can be the correct trade.</p>';
 }
 function checkPlanAlerts(now,ph,st,remaining,coolMins){
- const phaseName=ph?ph.name:(now.mins<570?'PRE-SESSION':'POSTMARKET');
+ const phaseName=ph?ph.name:(now.mins<570?'PREMARKET':'POSTMARKET');
  if(state.alerts.lastPhaseDate===now.date&&state.alerts.lastPhase&&state.alerts.lastPhase!==phaseName)
   fireAlert('phase:'+phaseName,'🕒 Session phase: '+phaseName,ph?ph.desc:'Plan, journal, and protect capital.',ph&&ph.name.includes('HUNT')?'hunt':ph&&ph.name.includes('SIT')?'warn':'info');
  state.alerts.lastPhase=phaseName;state.alerts.lastPhaseDate=now.date;
