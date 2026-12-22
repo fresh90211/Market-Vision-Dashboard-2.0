@@ -369,7 +369,7 @@ async def collect(url, token, contracts, from_ms):
     tapes = {}
     window = {"startMs": None, "endMs": None}
     fields_map = {k: list(v) for k, v in EVENT_FIELDS.items()}
-    candle_symbols = {p: contracts[p]["streamer-symbol"] + "{=1m}"
+    candle_symbols = {p: contracts[p]["streamer-symbol"] + "{=m,tho=false,a=m}"
                       for p in PRODUCTS}
     channel = 3
     async with websockets.connect(url, ping_interval=None,
