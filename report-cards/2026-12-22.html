@@ -1,0 +1,413 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market Vision Report Card — 2026-12-22</title><style>
+:root{--bg:#0b0f14;--surface:#131a22;--mut:#8a97a5;--txt:#e8eef4;--acc:#2dd4bf;--up:#34d399;--dn:#f87171;--warn:#fbbf24}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 -apple-system,"Segoe UI",Roboto,sans-serif;padding:16px;max-width:980px;margin:auto}
+h1{font-size:26px;margin:4px 0}h2{font-size:19px;margin:26px 0 8px;color:var(--acc)}h3{margin:0 0 8px}
+.card{background:var(--surface);border:1px solid #22303d;border-radius:12px;padding:14px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px 6px;border-bottom:1px solid #22303d;text-align:left}
+.up{color:var(--up)}.dn{color:var(--dn)}.mut{color:var(--mut);font-size:13px}
+.big{font-size:34px;font-weight:700}.tag{padding:1px 8px;border-radius:99px;background:#22303d;font-size:12px}
+.tag.chop{background:#3a2f12;color:var(--warn)}.tag.solid{background:#0f2f28;color:var(--acc)}
+a{color:var(--acc)}.scroll{overflow-x:auto}</style></head><body>
+<p class="mut"><a href="../">← Market Vision Dashboard</a> · <a href="./">Report Card archive</a></p>
+<h1>Market Vision Report Card — 2026-12-22</h1>
+<p class="mut">Replay reconstruction: the same engine logic as the live page, re-run minute-by-minute over the day's Hyperliquid xyz index-perp proxy candles (ES = xyz:SP500, NQ = XYZ100 — <b>proxies, not CME prints</b>). Replay-at-close is the design: immune to push stalls. Analysis only — nothing places trades. Grades uncalibrated.</p>
+<div class="grid">
+<div class="card"><div class="mut">Signals fired (episodes)</div><div class="big">72</div>
+<p>27 target hits · hit rate <b>37.5%</b></p>
+<p class="mut">Avg MFE +11.23 pts · avg adverse -12.67 pts · by grade: A: 14/35 · B: 10/32 · C: 3/5</p></div>
+<div class="card"><div class="mut">Environment arc (replayed)</div><div class="big">15 → 14</div>
+<p class="mut">Range -10 to 22. Tape/breadth votes neutral in replay (no historical Finnhub tape) — arc is macro/overnight/structure only.</p></div>
+</div>
+<h2>Sentiment recap</h2><div class="card"><p>Environment (replayed, tape/breadth votes neutral — no historical Finnhub tape) ran 15 at the open to 14 at the close (range -10 to 22). ES ranged 47 pts and closed above VWAP; NQ ranged 273 pts. 72 directional signal episodes fired; 27 hit target (37.5%), average max favorable excursion 11.23 pts vs average adverse 12.67 pts. Best: NQ LONG SCALP OK 9:35 AM ran +42 pts (invalidated (same candle as target — counted conservative)). Weakest: NQ SHORT SCALP OK 10:13 AM went -73 adverse vs +0 favorable (invalidated) — graded honestly, not hidden.</p></div>
+<h2>Signal episodes</h2><p class="mut">Episode rule: a directional signal (LONG/SHORT SCALP OK or TREND LONG/SHORT) opens an episode; same-direction re-fires merge into it until the signal has been clear (WAIT/NO TRADE) for at least 5 consecutive minutes or flips direction — 1-minute flicker does not inflate the count. Entry/target/invalidation are from the first minute. MFE/MAE tracked on 1m candles until target, invalidation, or 4:00 PM close; both touched in one candle counts as invalidated (conservative).</p>
+<div class="card scroll"><table><tr><th>Time ET</th><th>Sym</th><th>Signal</th><th>Grade</th><th>Entry</th><th>Target</th><th>Invalid.</th><th>MFE</th><th>MAE</th><th>Dur.</th><th>Outcome</th></tr><tr><td>9:30 AM</td><td>ES</td>
+    <td class="up">TREND LONG</td><td>B</td>
+    <td>7315.7</td><td>7325.7</td><td>7311.3</td>
+    <td class="up">+0.8</td><td class="dn">-10.2</td><td>2m</td>
+    <td>invalidated 9:32 AM</td></tr><tr><td>9:30 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27509</td><td>27534</td><td>27492</td>
+    <td class="up">+7</td><td class="dn">-29</td><td>1m</td>
+    <td>invalidated 9:31 AM</td></tr><tr><td>9:31 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7312.7</td><td>7302.7</td><td>7320</td>
+    <td class="up">+12.8</td><td class="dn">-2</td><td>2m</td>
+    <td>target hit 9:33 AM</td></tr><tr><td>9:31 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27498</td><td>27473</td><td>27554</td>
+    <td class="up">+38</td><td class="dn">-19</td><td>2m</td>
+    <td>target hit 9:33 AM</td></tr><tr><td>9:35 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27484</td><td>27509</td><td>27508</td>
+    <td class="up">+42</td><td class="dn">-0</td><td>1m</td>
+    <td>invalidated (same candle as target — counted conservative) 9:36 AM</td></tr><tr><td>9:36 AM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7309.9</td><td>7319.9</td><td>7301</td>
+    <td class="up">+0.5</td><td class="dn">-9</td><td>5m</td>
+    <td>invalidated 9:41 AM</td></tr><tr><td>9:40 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>C</td>
+    <td>27432</td><td>27407</td><td>27487.07</td>
+    <td class="up">+27</td><td class="dn">-46</td><td>10m</td>
+    <td>target hit 9:50 AM</td></tr><tr><td>9:44 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>27453</td><td>27478</td><td>27408</td>
+    <td class="up">+25</td><td class="dn">-16</td><td>1m</td>
+    <td>target hit 9:45 AM</td></tr><tr><td>9:53 AM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7305.1</td><td>7315.1</td><td>7301.2</td>
+    <td class="up">+0</td><td class="dn">-7.4</td><td>1m</td>
+    <td>invalidated 9:54 AM</td></tr><tr><td>9:54 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7297.8</td><td>7287.8</td><td>7302.9</td>
+    <td class="up">+2</td><td class="dn">-5.9</td><td>2m</td>
+    <td>invalidated 9:56 AM</td></tr><tr><td>9:59 AM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>7301.2</td><td>7311.2</td><td>7296.5</td>
+    <td class="up">+2.5</td><td class="dn">-8.5</td><td>2m</td>
+    <td>invalidated 10:01 AM</td></tr><tr><td>10:00 AM</td><td>ES</td>
+    <td class="dn">TREND SHORT</td><td>A</td>
+    <td>7296.6</td><td>7286.6</td><td>7302.9</td>
+    <td class="up">+8.4</td><td class="dn">-11.4</td><td>15m</td>
+    <td>invalidated 10:15 AM</td></tr><tr><td>10:11 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>27406</td><td>27431</td><td>27392</td>
+    <td class="up">+11</td><td class="dn">-25</td><td>1m</td>
+    <td>invalidated 10:12 AM</td></tr><tr><td>10:13 AM</td><td>ES</td>
+    <td class="dn">TREND SHORT</td><td>A</td>
+    <td>7292</td><td>7282</td><td>7298.5</td>
+    <td class="up">+0</td><td class="dn">-7.2</td><td>1m</td>
+    <td>invalidated 10:14 AM</td></tr><tr><td>10:13 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>27375</td><td>27350</td><td>27408</td>
+    <td class="up">+0</td><td class="dn">-73</td><td>2m</td>
+    <td>invalidated 10:15 AM</td></tr><tr><td>10:15 AM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>7308</td><td>7318</td><td>7291.4</td>
+    <td class="up">+8.9</td><td class="dn">-17.6</td><td>66m</td>
+    <td>invalidated 11:21 AM</td></tr><tr><td>10:16 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>27468</td><td>27493</td><td>27397</td>
+    <td class="up">+31</td><td class="dn">-4</td><td>2m</td>
+    <td>target hit 10:18 AM</td></tr><tr><td>10:20 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7311.4</td><td>7301.4</td><td>7308.5</td>
+    <td class="up">+0.1</td><td class="dn">-5.5</td><td>1m</td>
+    <td>invalidated 10:21 AM</td></tr><tr><td>10:23 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>27514</td><td>27489</td><td>27442</td>
+    <td class="up">+15</td><td class="dn">-7</td><td>1m</td>
+    <td>invalidated 10:24 AM</td></tr><tr><td>10:35 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7303.5</td><td>7293.5</td><td>7315.2</td>
+    <td class="up">+10.5</td><td class="dn">-7.8</td><td>44m</td>
+    <td>target hit 11:19 AM</td></tr><tr><td>10:36 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>27434</td><td>27409</td><td>27465</td>
+    <td class="up">+0</td><td class="dn">-31</td><td>4m</td>
+    <td>invalidated 10:40 AM</td></tr><tr><td>10:56 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>27420</td><td>27445</td><td>27408</td>
+    <td class="up">+4</td><td class="dn">-26</td><td>3m</td>
+    <td>invalidated 10:59 AM</td></tr><tr><td>10:57 AM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>7304.4</td><td>7314.4</td><td>7301.33</td>
+    <td class="up">+0.7</td><td class="dn">-4.9</td><td>2m</td>
+    <td>invalidated 10:59 AM</td></tr><tr><td>10:59 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7299.5</td><td>7289.5</td><td>7302.9</td>
+    <td class="up">+0.9</td><td class="dn">-6.4</td><td>1m</td>
+    <td>invalidated 11:00 AM</td></tr><tr><td>10:59 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27400</td><td>27375</td><td>27416</td>
+    <td class="up">+5</td><td class="dn">-36</td><td>1m</td>
+    <td>invalidated 11:00 AM</td></tr><tr><td>11:00 AM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7304.7</td><td>7314.7</td><td>7301.26</td>
+    <td class="up">+0.9</td><td class="dn">-4.1</td><td>2m</td>
+    <td>invalidated 11:02 AM</td></tr><tr><td>11:00 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27434</td><td>27459</td><td>27408</td>
+    <td class="up">+18</td><td class="dn">-34</td><td>7m</td>
+    <td>invalidated 11:07 AM</td></tr><tr><td>11:03 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7301.3</td><td>7291.3</td><td>7307.5</td>
+    <td class="up">+10.9</td><td class="dn">-3.8</td><td>18m</td>
+    <td>target hit 11:21 AM</td></tr><tr><td>11:08 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27399</td><td>27374</td><td>27434</td>
+    <td class="up">+35</td><td class="dn">-0</td><td>7m</td>
+    <td>target hit 11:15 AM</td></tr><tr><td>11:12 AM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7298.4</td><td>7308.4</td><td>7298.5</td>
+    <td class="up">+0.8</td><td class="dn">-1.6</td><td>1m</td>
+    <td>invalidated 11:13 AM</td></tr><tr><td>11:12 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27388</td><td>27413</td><td>27401</td>
+    <td class="up">+5</td><td class="dn">-11</td><td>1m</td>
+    <td>invalidated 11:13 AM</td></tr><tr><td>11:13 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7297.1</td><td>7287.1</td><td>7305.6</td>
+    <td class="up">+10.5</td><td class="dn">-2</td><td>11m</td>
+    <td>target hit 11:24 AM</td></tr><tr><td>11:14 AM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7297.6</td><td>7307.6</td><td>7298.5</td>
+    <td class="up">+0</td><td class="dn">-2.2</td><td>1m</td>
+    <td>invalidated 11:15 AM</td></tr><tr><td>11:20 AM</td><td>NQ</td>
+    <td class="dn">TREND SHORT</td><td>A</td>
+    <td>27358</td><td>27333</td><td>27408</td>
+    <td class="up">+26</td><td class="dn">-6</td><td>4m</td>
+    <td>target hit 11:24 AM</td></tr><tr><td>11:21 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7291.3</td><td>7290.7</td><td>7298.5</td>
+    <td class="up">+0.7</td><td class="dn">-1.8</td><td>1m</td>
+    <td>target hit 11:22 AM</td></tr><tr><td>11:39 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>C</td>
+    <td>27389</td><td>27414</td><td>27364</td>
+    <td class="up">+29</td><td class="dn">-11</td><td>9m</td>
+    <td>target hit 11:48 AM</td></tr><tr><td>11:40 AM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>C</td>
+    <td>7299.8</td><td>7309.8</td><td>7291.5</td>
+    <td class="up">+2.2</td><td class="dn">-15</td><td>23m</td>
+    <td>invalidated 12:03 PM</td></tr><tr><td>11:43 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>27407</td><td>27382</td><td>27397</td>
+    <td class="up">+6</td><td class="dn">-6</td><td>1m</td>
+    <td>invalidated 11:44 AM</td></tr><tr><td>11:45 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7297.3</td><td>7290.7</td><td>7302.9</td>
+    <td class="up">+12.5</td><td class="dn">-4.7</td><td>18m</td>
+    <td>target hit 12:03 PM</td></tr><tr><td>11:50 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>C</td>
+    <td>27426</td><td>27451</td><td>27408</td>
+    <td class="up">+5</td><td class="dn">-19</td><td>4m</td>
+    <td>invalidated 11:54 AM</td></tr><tr><td>11:55 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>27412</td><td>27387</td><td>27426</td>
+    <td class="up">+27</td><td class="dn">-3</td><td>4m</td>
+    <td>target hit 11:59 AM</td></tr><tr><td>12:27 PM</td><td>ES</td>
+    <td class="dn">TREND SHORT</td><td>A</td>
+    <td>7279.4</td><td>7269.4</td><td>7298.5</td>
+    <td class="up">+3.9</td><td class="dn">-20.3</td><td>59m</td>
+    <td>invalidated 1:26 PM</td></tr><tr><td>12:47 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>C</td>
+    <td>7289.3</td><td>7299.3</td><td>7282.2</td>
+    <td class="up">+10.4</td><td class="dn">-2.3</td><td>39m</td>
+    <td>target hit 1:26 PM</td></tr><tr><td>12:49 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7289.3</td><td>7279.3</td><td>7298.5</td>
+    <td class="up">+2.3</td><td class="dn">-10.4</td><td>37m</td>
+    <td>invalidated 1:26 PM</td></tr><tr><td>1:29 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>7301.9</td><td>7311.9</td><td>7296.3</td>
+    <td class="up">+11.9</td><td class="dn">-2</td><td>14m</td>
+    <td>target hit 1:43 PM</td></tr><tr><td>1:29 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>27425</td><td>27450</td><td>27409.34</td>
+    <td class="up">+26</td><td class="dn">-13</td><td>9m</td>
+    <td>target hit 1:38 PM</td></tr><tr><td>1:50 PM</td><td>NQ</td>
+    <td class="up">TREND LONG</td><td>A</td>
+    <td>27481</td><td>27506</td><td>27416.61</td>
+    <td class="up">+19</td><td class="dn">-66</td><td>83m</td>
+    <td>invalidated 3:13 PM</td></tr><tr><td>2:15 PM</td><td>ES</td>
+    <td class="up">TREND LONG</td><td>A</td>
+    <td>7303.5</td><td>7313.5</td><td>7297.04</td>
+    <td class="up">+10.2</td><td class="dn">-4.4</td><td>95m</td>
+    <td>target hit 3:50 PM</td></tr><tr><td>2:15 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>27455</td><td>27430</td><td>27484</td>
+    <td class="up">+10</td><td class="dn">-30</td><td>21m</td>
+    <td>invalidated 2:36 PM</td></tr><tr><td>2:20 PM</td><td>NQ</td>
+    <td class="up">TREND LONG</td><td>A</td>
+    <td>27466</td><td>27491</td><td>27420.09</td>
+    <td class="up">+32</td><td class="dn">-21</td><td>19m</td>
+    <td>target hit 2:39 PM</td></tr><tr><td>2:23 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7303.7</td><td>7293.7</td><td>7307.9</td>
+    <td class="up">+4.6</td><td class="dn">-4.6</td><td>67m</td>
+    <td>invalidated 3:30 PM</td></tr><tr><td>2:27 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>7302.1</td><td>7312.1</td><td>7301.3</td>
+    <td class="up">+0</td><td class="dn">-1.4</td><td>1m</td>
+    <td>invalidated 2:28 PM</td></tr><tr><td>2:28 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27448</td><td>27423</td><td>27474</td>
+    <td class="up">+3</td><td class="dn">-27</td><td>7m</td>
+    <td>invalidated 2:35 PM</td></tr><tr><td>2:29 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>27452</td><td>27477</td><td>27420.21</td>
+    <td class="up">+33</td><td class="dn">-3</td><td>7m</td>
+    <td>target hit 2:36 PM</td></tr><tr><td>2:41 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>27483</td><td>27458</td><td>27487</td>
+    <td class="up">+0</td><td class="dn">-4</td><td>1m</td>
+    <td>invalidated 2:42 PM</td></tr><tr><td>2:47 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7303</td><td>7293</td><td>7308.4</td>
+    <td class="up">+3.9</td><td class="dn">-5.4</td><td>44m</td>
+    <td>invalidated 3:31 PM</td></tr><tr><td>2:57 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7301.4</td><td>7311.4</td><td>7297.18</td>
+    <td class="up">+11</td><td class="dn">-2.3</td><td>44m</td>
+    <td>target hit 3:41 PM</td></tr><tr><td>3:00 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27435</td><td>27460</td><td>27432</td>
+    <td class="up">+16</td><td class="dn">-5</td><td>5m</td>
+    <td>invalidated 3:05 PM</td></tr><tr><td>3:05 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7303.3</td><td>7293.3</td><td>7308.2</td>
+    <td class="up">+4.2</td><td class="dn">-5</td><td>25m</td>
+    <td>invalidated 3:30 PM</td></tr><tr><td>3:06 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>27440</td><td>27415</td><td>27452</td>
+    <td class="up">+25</td><td class="dn">-4</td><td>7m</td>
+    <td>target hit 3:13 PM</td></tr><tr><td>3:18 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7301.1</td><td>7311.1</td><td>7297.71</td>
+    <td class="up">+10</td><td class="dn">-0.8</td><td>19m</td>
+    <td>target hit 3:37 PM</td></tr><tr><td>3:24 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27427</td><td>27452</td><td>27402</td>
+    <td class="up">+26</td><td class="dn">-0</td><td>4m</td>
+    <td>target hit 3:28 PM</td></tr><tr><td>3:29 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27449</td><td>27424</td><td>27436</td>
+    <td class="up">+3</td><td class="dn">-11</td><td>1m</td>
+    <td>invalidated 3:30 PM</td></tr><tr><td>3:36 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7309.5</td><td>7299.5</td><td>7321.3</td>
+    <td class="up">+1.1</td><td class="dn">-13</td><td>21m</td>
+    <td>invalidated 3:57 PM</td></tr><tr><td>3:39 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27473</td><td>27498</td><td>27426.26</td>
+    <td class="up">+31</td><td class="dn">-8</td><td>12m</td>
+    <td>target hit 3:51 PM</td></tr><tr><td>3:40 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27468</td><td>27443</td><td>27489</td>
+    <td class="up">+0</td><td class="dn">-21</td><td>1m</td>
+    <td>invalidated 3:41 PM</td></tr><tr><td>3:41 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7312.1</td><td>7322.1</td><td>7306.1</td>
+    <td class="up">+10.4</td><td class="dn">-3.7</td><td>16m</td>
+    <td>target hit 3:57 PM</td></tr><tr><td>3:41 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27488</td><td>27513</td><td>27473</td>
+    <td class="up">+3</td><td class="dn">-17</td><td>5m</td>
+    <td>invalidated 3:46 PM</td></tr><tr><td>3:46 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7309.9</td><td>7299.9</td><td>7314.1</td>
+    <td class="up">+0.8</td><td class="dn">-6.2</td><td>5m</td>
+    <td>invalidated 3:51 PM</td></tr><tr><td>3:46 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27474</td><td>27449</td><td>27492</td>
+    <td class="up">+5</td><td class="dn">-30</td><td>5m</td>
+    <td>invalidated 3:51 PM</td></tr><tr><td>3:50 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>7313.6</td><td>7323.6</td><td>7307.3</td>
+    <td class="up">+8.9</td><td class="dn">-3.7</td><td>10m</td>
+    <td>expired at close 4:00 PM</td></tr><tr><td>3:51 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27498</td><td>27523</td><td>27470</td>
+    <td class="up">+40</td><td class="dn">-26</td><td>4m</td>
+    <td>target hit 3:55 PM</td></tr></table></div>
+<h2>Three longest moves</h2><p class="mut">Zigzag swings on 1m closes; a swing ends when price reverses by the threshold (ES 10 pts, NQ 36.5 pts = max(10/30, 0.25× ORB range)). Mechanical, no lookahead dressing — the final swing is only confirmed at the close.</p>
+<div class="grid"><div class="card"><h3>ES</h3><table><tr><td>#1</td>
+    <td class="up">▲ Up</td><td>10:09 AM → 10:22 AM</td>
+    <td>27 pts</td><td>13 min</td><td>7289.2 → 7316.2</td></tr><tr><td>#2</td>
+    <td class="dn">▼ Down</td><td>10:22 AM → 11:24 AM</td>
+    <td>28.7 pts</td><td>62 min</td><td>7316.2 → 7287.5</td></tr><tr><td>#3</td>
+    <td class="up">▲ Up</td><td>12:29 PM → 1:48 PM</td>
+    <td>38.1 pts</td><td>79 min</td><td>7276.9 → 7315</td></tr></table></div>
+<div class="card"><h3>NQ</h3><table><tr><td>#1</td>
+    <td class="up">▲ Up</td><td>10:13 AM → 10:22 AM</td>
+    <td>159 pts</td><td>9 min</td><td>27375 → 27534</td></tr><tr><td>#2</td>
+    <td class="dn">▼ Down</td><td>11:50 AM → 12:29 PM</td>
+    <td>139 pts</td><td>39 min</td><td>27426 → 27287</td></tr><tr><td>#3</td>
+    <td class="up">▲ Up</td><td>12:29 PM → 1:44 PM</td>
+    <td>208 pts</td><td>75 min</td><td>27287 → 27495</td></tr></table></div></div>
+<h2>ORB — and the rest of the day</h2><div class="grid"><div class="card"><h3>ES ORB 9:30–9:45 ET</h3>
+    <p>High <b>7318.3</b> · Low <b>7299.9</b> · Range <b>18.4 pts</b></p>
+    <p>completed down — 1× range extension reached at 12:20 PM ET. Extension beyond 1× is still tracked below, but the ORB play itself is finished — don't chase it as an ORB trade.</p><p class="mut">State: ORB COMPLETE DOWN — PLAYED OUT · DONE · max extension 1.33× · retest: no retest yet — price has not come back to the broken ORB low</p></div><div class="card"><h3>NQ ORB 9:30–9:45 ET</h3>
+    <p>High <b>27554</b> · Low <b>27408</b> · Range <b>146 pts</b></p>
+    <p>failed down — two full-body candles back inside the range at 1:31 PM ET. That direction is done. A fresh confirmation needs two full-body candles beyond a line again (opposite side = reversal play).</p><p class="mut">State: ORB FAILED DOWN — DONE · watching for opposite confirmation · max extension 0.87× · retest: 1 retest(s) of the ORB low held (wick touched the line, close stayed beyond)</p></div></div>
+<h2>Day stats & session phases</h2><div class="grid"><div class="card"><h3>ES day (proxy)</h3>
+    <p>Open 7318.3 → Close 7315.9 · Range <b>47 pts</b></p>
+    <p>High 7322.5 (3:57 PM) · Low 7275.5 (12:30 PM)</p>
+    <p>VWAP 7302.2 · close +13.7 vs VWAP</p>
+    <table><tr><td>First hour 9:30–10:30</td><td class="dn">-2.6</td><td>range 30.1</td></tr><tr><td>Mid-morning 10:30–12:00</td><td class="dn">-19</td><td>range 29.4</td></tr><tr><td>Lunch 12:00–1:00</td><td class="dn">-7.9</td><td>range 21.6</td></tr><tr><td>Afternoon 1:00–3:00</td><td class="up">+13.6</td><td>range 28.4</td></tr><tr><td>Power hour 3:00–4:00</td><td class="up">+13.9</td><td>range 23.4</td></tr></table></div><div class="card"><h3>NQ day (proxy)</h3>
+    <p>Open 27553 → Close 27520 · Range <b>273 pts</b></p>
+    <p>High 27554 (9:30 AM) · Low 27281 (12:30 PM)</p>
+    <p>VWAP 27437.99 · close +82.01 vs VWAP</p>
+    <table><tr><td>First hour 9:30–10:30</td><td class="dn">-44</td><td>range 186</td></tr><tr><td>Mid-morning 10:30–12:00</td><td class="dn">-127</td><td>range 181</td></tr><tr><td>Lunch 12:00–1:00</td><td class="dn">-34</td><td>range 108</td></tr><tr><td>Afternoon 1:00–3:00</td><td class="up">+83</td><td>range 151</td></tr><tr><td>Power hour 3:00–4:00</td><td class="up">+86</td><td>range 144</td></tr></table></div></div>
+<h2>Chop vs solid-move windows</h2><p class="mut">30-min windows. Efficiency = |net move| ÷ path travelled. Chop = efficiency &lt; 0.18 and range &lt; 0.9× ORB range. Solid = efficiency ≥ 0.35 and |net| ≥ 0.5× ORB range.</p>
+<div class="grid"><div class="card scroll"><h3>ES</h3><table><tr><th>Window ET</th><th>Net</th><th>Range</th><th>Eff.</th><th>Kind</th></tr><tr><td>9:30 AM–10:00 AM</td>
+    <td class="dn">-17.1</td><td>22.5</td><td>0.23</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>10:00 AM–10:30 AM</td>
+    <td class="up">+14.5</td><td>28.7</td><td>0.24</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>10:30 AM–11:00 AM</td>
+    <td class="dn">-15.6</td><td>16.5</td><td>0.33</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>11:00 AM–11:30 AM</td>
+    <td class="dn">-7.2</td><td>19.3</td><td>0.2</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>11:30 AM–12:00 PM</td>
+    <td class="up">+3.2</td><td>11.5</td><td>0.12</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>12:00 PM–12:30 PM</td>
+    <td class="dn">-19.2</td><td>20.2</td><td>0.47</td>
+    <td><span class="tag solid">solid move</span></td></tr><tr><td>12:30 PM–1:00 PM</td>
+    <td class="up">+11.2</td><td>16.8</td><td>0.35</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>1:00 PM–1:30 PM</td>
+    <td class="up">+13.5</td><td>15</td><td>0.51</td>
+    <td><span class="tag solid">solid move</span></td></tr><tr><td>1:30 PM–2:00 PM</td>
+    <td class="up">+10.1</td><td>16.9</td><td>0.35</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>2:00 PM–2:30 PM</td>
+    <td class="dn">-10.9</td><td>12.5</td><td>0.49</td>
+    <td><span class="tag solid">solid move</span></td></tr><tr><td>2:30 PM–3:00 PM</td>
+    <td class="up">+0.7</td><td>6.9</td><td>0.04</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>3:00 PM–3:30 PM</td>
+    <td class="up">+4.5</td><td>8.1</td><td>0.17</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>3:30 PM–4:00 PM</td>
+    <td class="up">+9.4</td><td>16.5</td><td>0.23</td>
+    <td><span class="tag ">mixed</span></td></tr></table></div>
+<div class="card scroll"><h3>NQ</h3><table><tr><th>Window ET</th><th>Net</th><th>Range</th><th>Eff.</th><th>Kind</th></tr><tr><td>9:30 AM–10:00 AM</td>
+    <td class="dn">-117</td><td>169</td><td>0.25</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>10:00 AM–10:30 AM</td>
+    <td class="up">+73</td><td>172</td><td>0.2</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>10:30 AM–11:00 AM</td>
+    <td class="dn">-113</td><td>119</td><td>0.39</td>
+    <td><span class="tag solid">solid move</span></td></tr><tr><td>11:00 AM–11:30 AM</td>
+    <td class="dn">-28</td><td>120</td><td>0.12</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>11:30 AM–12:00 PM</td>
+    <td class="up">+11</td><td>71</td><td>0.07</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>12:00 PM–12:30 PM</td>
+    <td class="dn">-100</td><td>102</td><td>0.41</td>
+    <td><span class="tag solid">solid move</span></td></tr><tr><td>12:30 PM–1:00 PM</td>
+    <td class="up">+66</td><td>91</td><td>0.37</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>1:00 PM–1:30 PM</td>
+    <td class="up">+73</td><td>74</td><td>0.44</td>
+    <td><span class="tag solid">solid move</span></td></tr><tr><td>1:30 PM–2:00 PM</td>
+    <td class="up">+59</td><td>91</td><td>0.39</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>2:00 PM–2:30 PM</td>
+    <td class="dn">-32</td><td>55</td><td>0.25</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>2:30 PM–3:00 PM</td>
+    <td class="dn">-17</td><td>71</td><td>0.13</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>3:00 PM–3:30 PM</td>
+    <td class="up">+15</td><td>49</td><td>0.1</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>3:30 PM–4:00 PM</td>
+    <td class="up">+72</td><td>102</td><td>0.29</td>
+    <td><span class="tag ">mixed</span></td></tr></table></div></div>
+<h2>MOC imbalance — 2026-12-22</h2><div class="card">
+    <p><span class="big up" style="font-size:24px">EXECUTE CALL</span> <span class="mut">both thresholds · source financialjuice-telegram-late-capture</span></p>
+    <table><tr><th>SPX</th><th>NDX</th><th>Combined</th><th>Dow 30</th><th>Mag 7</th><th>Aligned</th></tr>
+    <tr><td>+$3.09B</td><td>+$1.40B</td><td><b>+$4.48B</b></td><td>+$691M</td><td>+$601M</td><td>✓ yes</td></tr></table>
+    <p class="mut">Print 3:50 PM ET · captured 2026-12-22T16:00:27.318004-05:00 · latency 627s after 3:50:00 · flat-by 3:55–3:56 PM ET · thresholds: solo |SPX| ≥ $1.50B ✓ triggered · combined |SPX+NDX| ≥ $2.50B ✓ triggered · alignment mandatory ✓ · history: 2 session(s) tracked</p>
+    <table><tr><th>Outcome (proxy replay)</th><th>3:50 → 3:55 PM</th><th>3:50 → 3:56 PM (flat)</th><th>3:50 → 4:00 PM close</th></tr><tr><td>ES (proxy, ref 7310.7)</td><td><span class="up">+0.8 pts (+0.01%)</span> · <b>hit</b></td><td><span class="up">+9.1 pts (+0.12%)</span> · <b>hit</b></td><td><span class="up">+5.2 pts (+0.07%)</span> · <b>hit</b></td></tr><tr><td>NQ (proxy, ref 27475)</td><td><span class="up">+4 pts (+0.01%)</span> · <b>hit</b></td><td><span class="up">+62 pts (+0.23%)</span> · <b>hit</b></td><td><span class="up">+45 pts (+0.16%)</span> · <b>hit</b></td></tr></table>
+    <p class="mut">MOC print from financialjuice-telegram-late-capture; outcome graded on Hyperliquid xyz proxy candles (replay), not CME/SPY/QQQ prints. Thresholds uncalibrated (Fresh guide rules). SKIP = no-trade, move shown ungraded. Direction grade only — no options P&L claimed.</p></div>
+<h2>Headlines & catalysts</h2><div class="card">
+<p>No scheduled high/medium-impact catalysts on today's calendar feed.</p>
+<p class="mut">No stored headlines inside the session window.</p>
+</div>
+<h2>Methodology & honesty</h2><div class="card mut">
+<p>Proxy candles, not CME prints; basis vs futures varies. Replay uses closed 1m candles only, same engine_core.js as the live page, no threshold changes. Environment replay lacks historical Finnhub tape/breadth (neutral votes) and live aggressor trades, so env/signal timing can differ slightly from what the live page showed. Seed cross-check at generation: build 152, env 41, ES WAIT TRANSITION 29 · NQ LONG SCALP OK TRANSITION 29.</p>
+<p>Generated 12/22/2026, 4:27:29 PM ET. Analysis only.</p></div>
+</body></html>
