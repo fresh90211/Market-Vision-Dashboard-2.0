@@ -4517,6 +4517,28 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     };
   }
 
+  /* Exact shadow read: collector-computed exact-candle shadow signal
+   * (mirror of core thresholds, pre-environment, ungraded) compared
+   * with the live proxy signal. Display/archive only: never affects
+   * signal/grade/sizing/alerts. Stale/absent exact -> null. */
+  function exactShadowRead(i, nowMs) {
+    nowMs = nowOr(nowMs);
+    if (!i || (i.symbol !== "ES" && i.symbol !== "NQ")) return null;
+    var ex = i.exactCme;
+    if (!ex || !ex.receivedAtMs || nowMs - ex.receivedAtMs > 7 * 60000)
+      return null;
+    var sh = ex.shadow;
+    if (!sh || sh.state !== "OK") return null;
+    var liveDir = /LONG/.test(i.signal || "") ? 1
+      : /SHORT/.test(i.signal || "") ? -1 : 0;
+    var agree = sh.direction === liveDir ? "agree"
+      : sh.direction === 0 || liveDir === 0 ? "one-sided" : "DISAGREE";
+    return Object.assign({}, sh, {
+      agree: agree, liveSignal: i.signal || null,
+      liveGrade: i.grade || null, liveRegime: i.regime || null,
+      exactAgeMs: nowMs - ex.receivedAtMs });
+  }
+
   var api = {
     computePressure: computePressure,
     computeExactPressure: computeExactPressure,
@@ -4526,6 +4548,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     applyExactLevels: applyExactLevels,
     applyExactOrbEnv: applyExactOrbEnv,
     exactOrbScan: exactOrbScan,
+    exactShadowRead: exactShadowRead,
     buildMag7: buildMag7,
     buildSessionClock: buildSessionClock,
     recomputeDerived: recomputeDerived,
@@ -4897,6 +4920,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
        * (fresh exact only; stale falls back to labeled proxy levels). */
       instruments.forEach(function (i) {
         try { X.applyExactLevels(i, now); } catch (e) { /* proxy levels stand */ }
+        /* Shadow exact signal (display/archive only, ungraded): read
+         * vs live proxy signal; never feeds signal/grade/sizing. */
+        try { i.exactShadow = X.exactShadowRead(i, now); }
+        catch (e) { i.exactShadow = null; }
       });
       try { X.recomputeDerived(live, now, anchors); } catch (e) { /* sizing from core stands */ }
       try { X.buildSessionClock(live, now); } catch (e) { live.payload.sessionClock = p.sessionClock; }
@@ -5609,6 +5636,19 @@ const row=(zz,tone)=>zz?`<div class="kv small"><span style="color:${tone};font-w
 return `<div class="inset" style="margin-top:10px"><div class="lbl">Supply / demand zones · ${z.source==='exact-cme'?'exact CME candles':'proxy-derived'}, uncalibrated</div>
 ${row(z.nearestDemand,'#4ade80')}${row(z.nearestSupply,'#f87171')}
 <div class="mut small">${esc(z.note||'')}</div></div>`}
+function exactProfileBlock(i){if(i.symbol!=='ES'&&i.symbol!=='NQ')return'';const xs=exactState(i);if(!xs||!xs.ex)return'';const ex=xs.ex,dec=decOf(i);
+if(!xs.fresh)return `<div class="inset small" style="margin-top:10px"><span class="lbl">Exact volume profile · cumulative delta · shadow</span> <span class="mut">exact CME STALE (${xs.ageLabel}) — hidden, not estimated from proxy.</span></div>`;
+const vp=ex.volumeProfile,cd=ex.cumDelta,sh=i.exactShadow||ex.shadow;
+const node=n=>n?fmt(n.price,dec):'—';
+const vpHtml=vp?`<div class="kv small"><span class="mut">POC · value area (70%)</span><span class="v mono"><b>${fmt(vp.poc,dec)}</b> · ${fmt(vp.valueAreaLow,dec)}–${fmt(vp.valueAreaHigh,dec)} · vol ${fmt(vp.totalVolume,0)} · ${vp.bucketPts}pt buckets</span></div>
+<div class="kv small"><span class="mut">Nearest HVN above/below</span><span class="v mono">${node(vp.nearestHvn&&vp.nearestHvn.above)} / ${node(vp.nearestHvn&&vp.nearestHvn.below)} · LVN ${node(vp.nearestLvn&&vp.nearestLvn.above)} / ${node(vp.nearestLvn&&vp.nearestLvn.below)}</span></div>`:'<div class="small mut">Volume profile unavailable (no exact candle volume yet).</div>';
+const cdHtml=cd?`<div class="kv small"><span class="mut">Sampled cumulative delta</span><span class="v mono" style="color:${cd.delta>0?'#4ade80':cd.delta<0?'#f87171':'inherit'}"><b>${cd.delta>0?'+':''}${fmt(cd.delta,0)}</b> (${cd.deltaPct==null?'—':(cd.deltaPct>0?'+':'')+fmt(cd.deltaPct,1)+'%'} of classified) · coverage ${cd.coveragePctOfRth==null?'—':fmt(cd.coveragePctOfRth,1)+'% of RTH'} · ${cd.windowCount} windows · classified ${cd.classifiedPct==null?'—':fmt(cd.classifiedPct,0)+'%'} · quote-rule ${cd.quoteRulePct==null?'—':fmt(cd.quoteRulePct,0)+'%'}</span></div>`:'';
+let shHtml='';
+if(sh&&sh.state==='OK'){const liveDir=/LONG/.test(i.signal||'')?1:/SHORT/.test(i.signal||'')?-1:0;const agree=sh.agree||(sh.direction===liveDir?'agree':sh.direction===0||liveDir===0?'one-sided':'DISAGREE');
+shHtml=`<div class="kv small"><span class="mut">Shadow exact signal (ungraded)</span><span class="v mono"><b>${esc(sh.signal)}</b>${sh.grade?' · Grade '+esc(sh.grade):''} · ${esc(sh.regime)} (${sh.regimeScore}) · vs proxy ${esc(i.signal)}: <b style="color:${agree==='DISAGREE'?'#f87171':agree==='agree'?'#4ade80':'#fbbf24'}">${agree}</b></span></div>`;}
+return `<div class="inset" style="margin-top:10px"><div class="lbl">Exact CME volume profile · sampled cumulative delta · shadow signal · display-only, no vote/grade/size</div>
+${vpHtml}${cdHtml}${shHtml}
+<div class="mut small">Profile is an OHLCV approximation (candle volume spread across its range — not trade-at-price, not dark pool; HVN/POC are futures volume nodes). Cumulative delta counts sampled collector windows only, gaps excluded. Shadow mirrors core thresholds on exact candles, pre-environment, archived for grading.</div></div>`}
 function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=decOf(i),sz=i.sizing||{};
 const changed=prevState[i.symbol]&&prevState[i.symbol]!==i.signal;
 const xs=exactState(i),ex=xs?xs.ex:null,exactFresh=!!(xs&&xs.fresh);
@@ -5627,6 +5667,7 @@ ${tagBlock(i,D.payload.environment)}
 <ul>${(i.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
 ${bounceBlock(i)}
 ${zonesBlock(i)}
+${exactProfileBlock(i)}
 <div class="grid2md" style="gap:10px;margin-top:10px">
 <div class="inset"><div class="lbl">Invalidation · ${i.invalidationSource==='exact-cme'?'exact CME level':'proxy level'}</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">${fmt(i.invalidation,dec)}${i.invalidationSource==='exact-cme'?'':fut(i,i.invalidation,dec)}</div><div class="mut small">${i.invalidation!=null?fmt(Math.abs(i.invalidation-(i.invalidationSource==='exact-cme'&&i.exactCme?i.exactCme.last:(livePx[i.symbol]||i.price))),dec)+' pts away':''}</div></div>
 <div class="inset"><div class="lbl">Target · ${i.targetSource==='exact-cme'?'exact CME level':'proxy level'}</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">${fmt(i.target,dec)}${i.targetSource==='exact-cme'?'':fut(i,i.target,dec)}</div><div class="mut small">${i.target!=null?fmt(Math.abs(i.target-(i.targetSource==='exact-cme'&&i.exactCme?i.exactCme.last:(livePx[i.symbol]||i.price))),dec)+' pts away':''}</div>

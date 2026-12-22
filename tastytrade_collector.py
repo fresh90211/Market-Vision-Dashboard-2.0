@@ -17,6 +17,7 @@ file kept so the dashboard ages it out as STALE); 1 = sanitized failure.
 """
 import asyncio
 import json
+import math
 import os
 import sys
 import urllib.error
@@ -28,8 +29,13 @@ from zoneinfo import ZoneInfo
 BASE = "https://api.tastyworks.com"
 USER_AGENT = "market-vision/1.0"
 PRODUCTS = ["ES", "NQ"]
-OUT = os.environ.get("MV_EXACT_CME_FILE") or os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "exact_cme.json")
+_HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.environ.get("MV_EXACT_CME_FILE") or os.path.join(_HERE, "exact_cme.json")
+DELTA_STATE = os.environ.get("MV_EXACT_DELTA_STATE") or os.path.join(
+    _HERE, "exact_delta_state.json")
+SHADOW_LOG = os.environ.get("MV_EXACT_SHADOW_LOG") or os.path.join(
+    _HERE, "exact_shadow_log.json")
+PROFILE_BUCKET = {"ES": 1.0, "NQ": 5.0}  # pts; tick is 0.25 both
 COLLECT_SECONDS = float(os.environ.get("MV_EXACT_COLLECT_SECONDS", "45"))
 ET = ZoneInfo("America/New_York")
 
@@ -450,6 +456,357 @@ def _num(v):
     return f if f == f and abs(f) != float("inf") else None
 
 
+def volume_profile(bars, symbol, last=None):
+    """Session volume profile from exact 1m OHLCV candles.
+
+    APPROXIMATION: only OHLCV is available per candle, so each candle's
+    volume is spread uniformly (overlap-weighted) across the price
+    buckets its [low, high] range touches. This is NOT a trade-at-price
+    profile; POC/value area are estimates whose error shrinks as candle
+    ranges narrow. Labeled as such in output."""
+    bucket = PROFILE_BUCKET[symbol]
+    vols = {}
+    total = 0.0
+    for b in bars:
+        _t, _o, h, l, _c, v = b[0], b[1], b[2], b[3], b[4], b[5] or 0
+        if v <= 0 or h < l:
+            continue
+        lo_i = int(math.floor(l / bucket))
+        hi_i = int(math.floor(h / bucket))
+        span = max(h - l, 1e-9)
+        for i in range(lo_i, hi_i + 1):
+            overlap = min(h, (i + 1) * bucket) - max(l, i * bucket)
+            if overlap <= 0 and hi_i > lo_i:
+                continue
+            share = v if hi_i == lo_i else v * max(overlap, 0) / span
+            vols[i] = vols.get(i, 0.0) + share
+        total += v
+    if not vols or total <= 0:
+        return None
+    idx = sorted(vols)
+    poc_i = max(idx, key=lambda i: vols[i])
+    # 70% value area: expand from POC toward the larger neighbor.
+    lo = hi = poc_i
+    acc = vols[poc_i]
+    while acc < 0.70 * total and (lo > idx[0] or hi < idx[-1]):
+        below = vols.get(lo - 1, 0.0) if lo > idx[0] else -1
+        above = vols.get(hi + 1, 0.0) if hi < idx[-1] else -1
+        if above >= below:
+            hi += 1; acc += vols.get(hi, 0.0)
+        else:
+            lo -= 1; acc += vols.get(lo, 0.0)
+    poc_vol = vols[poc_i]
+    def node(i):
+        return {"price": round((i + 0.5) * bucket, 2),
+                "low": round(i * bucket, 2), "high": round((i + 1) * bucket, 2),
+                "volume": round(vols[i]), "pctOfPoc": round(100 * vols[i] / poc_vol)}
+    # HVN: local maxima >=60% of POC (POC itself excluded); LVN: local
+    # minima <=30% of POC strictly inside the traded range.
+    hvn, lvn = [], []
+    for i in idx:
+        left, right = vols.get(i - 1, 0.0), vols.get(i + 1, 0.0)
+        if i != poc_i and vols[i] >= 0.6 * poc_vol and vols[i] >= left and vols[i] >= right:
+            hvn.append(node(i))
+        if idx[0] < i < idx[-1] and vols[i] <= 0.3 * poc_vol \
+                and vols[i] <= left and vols[i] <= right:
+            lvn.append(node(i))
+    hvn = sorted(hvn, key=lambda x: -x["volume"])[:5]
+    lvn = sorted(lvn, key=lambda x: x["volume"])[:5]
+    def nearest(nodes):
+        if last is None or not nodes:
+            return {"above": None, "below": None}
+        above = [n for n in nodes if n["price"] > last]
+        below = [n for n in nodes if n["price"] < last]
+        return {"above": min(above, key=lambda n: n["price"]) if above else None,
+                "below": max(below, key=lambda n: n["price"]) if below else None}
+    dec = 1 if symbol == "ES" else 0
+    return {
+        "bucketPts": bucket, "totalVolume": round(total),
+        "poc": round((poc_i + 0.5) * bucket, dec),
+        "pocVolume": round(poc_vol),
+        "valueAreaHigh": round((hi + 1) * bucket, dec),
+        "valueAreaLow": round(lo * bucket, dec),
+        "valueAreaPct": round(100 * acc / total, 1),
+        "sessionHigh": round(max(b[2] for b in bars), dec),
+        "sessionLow": round(min(b[3] for b in bars), dec),
+        "candleCount": len(bars),
+        "sessionStartMs": bars[0][0] if bars else None,
+        "highVolumeNodes": hvn, "lowVolumeNodes": lvn,
+        "nearestHvn": nearest(hvn), "nearestLvn": nearest(lvn),
+        "method": ("OHLCV approximation: each exact 1m candle's volume "
+                   "spread uniformly across buckets in its range; NOT "
+                   "trade-at-price"),
+        "source": "exact-cme-candles",
+    }
+
+
+def _ema_last(vals, n):
+    if not vals:
+        return None
+    k = 2 / (n + 1); e = vals[0]
+    for v in vals[1:]:
+        e = v * k + e * (1 - k)
+    return e
+
+
+def shadow_signal(symbol, bars, px, vwap, orb, now_ms):
+    """Shadow exact main-signal mirror (display/archive only, ungraded).
+
+    Mirrors core regime weights/thresholds (5m stack 30, 1m stack 20,
+    structure 25, VWAP side 15, efficiency<0.12 damp; TREND >=45,
+    CHOP <=20) and core signal/grade branches, with trigger = FVG/BOS/
+    sweep/ORB-confirmed simplified to BOS/sweep/streak and location =
+    within loc pts of VWAP/ORB edge/session extreme/round. Environment
+    gates are NOT applied (pre-environment shadow). Never feeds the
+    live signal, grade, sizing, or alerts."""
+    P = {"ES": {"loc": 15, "stopPad": 3, "target": 10, "bounce": 10, "round": 25},
+         "NQ": {"loc": 40, "stopPad": 8, "target": 25, "bounce": 25, "round": 100}}[symbol]
+    closed = [b for b in bars if b[0] + 60000 <= now_ms + 5000]
+    if px is None or len(closed) < 30:
+        return {"state": "UNAVAILABLE", "signal": None, "grade": None,
+                "regime": None, "regimeScore": None,
+                "reason": "insufficient exact candles (%d closed)" % len(closed),
+                "source": "exact-cme-shadow", "ungraded": True}
+    closes = [b[4] for b in closed]
+    c5 = {}
+    for b in closed:
+        k = b[0] - b[0] % 300000
+        a = c5.setdefault(k, [k, b[1], b[2], b[3], b[4], 0])
+        a[2] = max(a[2], b[2]); a[3] = min(a[3], b[3]); a[4] = b[4]
+        a[5] += b[5] or 0
+    bars5 = [c5[k] for k in sorted(c5)]
+    closes5 = [b[4] for b in bars5]
+    def stack(vals):
+        if any(v is None for v in vals):
+            return "insufficient data"
+        a, b_, c = vals
+        if px > a > b_ > c: return "bullish stack"
+        if px < a < b_ < c: return "bearish stack"
+        if a > b_ > c: return "EMAs bullish, price pulled back"
+        if a < b_ < c: return "EMAs bearish, price bouncing"
+        return "EMAs tangled"
+    s1 = stack([_ema_last(closes, n) for n in (9, 21, 50)]) \
+        if len(closes) >= 50 else "insufficient data"
+    s5 = stack([_ema_last(closes5, n) for n in (9, 21, 50)]) \
+        if len(closes5) >= 20 else "insufficient data"
+    def dir_of(s):
+        return 1 if s.startswith("bullish") else -1 if s.startswith("bearish") \
+            else 0.5 if "EMAs bullish" in s else -0.5 if "EMAs bearish" in s else 0
+    swings_h, swings_l = [], []
+    for i in range(2, len(bars5) - 2):
+        c = bars5[i]
+        if c[2] > bars5[i-1][2] and c[2] > bars5[i-2][2] and c[2] >= bars5[i+1][2] and c[2] >= bars5[i+2][2]:
+            swings_h.append(c[2])
+        if c[3] < bars5[i-1][3] and c[3] < bars5[i-2][3] and c[3] <= bars5[i+1][3] and c[3] <= bars5[i+2][3]:
+            swings_l.append(c[3])
+    struct = 0
+    if len(swings_h) >= 2 and len(swings_l) >= 2:
+        if swings_h[-1] > swings_h[-2] and swings_l[-1] > swings_l[-2]: struct = 1
+        elif swings_h[-1] < swings_h[-2] and swings_l[-1] < swings_l[-2]: struct = -1
+    win = closed[-60:]; eff = None
+    if len(win) >= 20:
+        path = sum(abs(win[i][4] - win[i-1][4]) for i in range(1, len(win)))
+        eff = abs(win[-1][4] - win[0][4]) / path if path else None
+    score = dir_of(s5) * 30 + dir_of(s1) * 20 + struct * 25
+    if vwap is not None:
+        score += (1 if px > vwap else -1) * 15
+    if eff is not None and eff < 0.12:
+        score *= 0.45
+    score = max(-100, min(100, round(score)))
+    regime = ("TREND UP" if score >= 45 else "TREND DOWN" if score <= -45
+              else "CHOP" if abs(score) <= 20 else "TRANSITION")
+    # Trigger: BOS / sweep on last closed candle (core rules), else
+    # 3-candle streak in regime direction.
+    trig, trig_name = 0, "no structure trigger yet"
+    lc = closed[-1]
+    if len(closed) > 21:
+        prior = closed[-21:-1]
+        ph = max(b[2] for b in prior); pl = min(b[3] for b in prior)
+        body_pct = abs(lc[4] - lc[1]) / (lc[2] - lc[3]) if lc[2] > lc[3] else 0
+        if lc[4] > ph and body_pct >= 0.6:
+            trig, trig_name = 1, "bullish BOS"
+        elif lc[4] < pl and body_pct >= 0.6:
+            trig, trig_name = -1, "bearish BOS"
+    if trig == 0:
+        for i in range(max(30, len(closed) - 5), len(closed)):
+            c = closed[i]
+            if i < 30:
+                continue
+            prior = closed[i-30:i]
+            ph = max(b[2] for b in prior); pl = min(b[3] for b in prior)
+            if c[2] > ph and c[4] < ph:
+                trig, trig_name = -1, "liquidity sweep above"
+            elif c[3] < pl and c[4] > pl:
+                trig, trig_name = 1, "liquidity sweep below"
+    levels = [v for v in (vwap, (orb or {}).get("high"), (orb or {}).get("low"),
+                          max(b[2] for b in bars), min(b[3] for b in bars))
+              if v is not None]
+    rnd = P["round"]
+    levels += [math.ceil(px / rnd) * rnd, math.floor(px / rnd) * rnd]
+    nearest = min(levels, key=lambda v: abs(v - px)) if levels else None
+    location_ok = nearest is not None and abs(nearest - px) <= P["loc"]
+    strong = regime in ("TREND UP", "TREND DOWN")
+    tdir = 1 if regime == "TREND UP" else -1 if regime == "TREND DOWN" else 0
+    et = datetime.fromtimestamp(now_ms / 1000, tz=ET)
+    rth = 570 <= et.hour * 60 + et.minute < 960
+    signal, grade = "WAIT", None
+    if strong and trig and trig != tdir and location_ok:
+        signal = "NO TRADE"
+    elif strong and trig == tdir and location_ok:
+        signal = "LONG SCALP OK" if tdir > 0 else "SHORT SCALP OK"
+        grade = "A" if rth else "B"
+    elif strong:
+        signal = "TREND LONG" if tdir > 0 else "TREND SHORT"
+        grade = "A" if abs(score) >= 65 else "B"
+    elif location_ok and trig and not (regime == "TRANSITION"
+                                      and abs(score) >= 35
+                                      and trig != (1 if score > 0 else -1)):
+        signal = "LONG SCALP OK" if trig > 0 else "SHORT SCALP OK"
+        grade = "C"
+    elif not location_ok and not trig:
+        signal = "NO TRADE"
+    direction = 1 if "LONG" in signal else -1 if "SHORT" in signal else 0
+    dec = 1 if symbol == "ES" else 0
+    target = round(px + direction * (P["target"] if strong else P["bounce"]), dec) \
+        if direction else None
+    inv = round(nearest - direction * P["stopPad"], dec) \
+        if direction and nearest is not None else None
+    return {"state": "OK", "signal": signal, "grade": grade,
+            "regime": regime, "regimeScore": score, "direction": direction,
+            "trigger": trig_name, "triggerDir": trig,
+            "locationOk": location_ok, "nearestLevel": nearest,
+            "price": px, "target": target, "invalidation": inv,
+            "stack1m": s1, "stack5m": s5, "efficiency": eff,
+            "asOfMs": now_ms, "source": "exact-cme-shadow",
+            "ungraded": True,
+            "note": ("shadow mirror of core thresholds on exact candles; "
+                     "pre-environment; display/archive only, never votes")}
+
+
+def _load_json(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def _write_json_atomic(path, obj):
+    tmp = path + ".tmp-%d" % os.getpid()
+    with open(tmp, "w") as f:
+        json.dump(obj, f)
+    os.replace(tmp, path)
+
+
+def session_date_et(now_ms):
+    return datetime.fromtimestamp(now_ms / 1000, tz=ET).strftime("%Y-%m-%d")
+
+
+def update_cumulative_delta(snapshot, state):
+    """Accumulate sampled exact tape into durable session state.
+
+    Dedupe: a window overlapping an already-counted window for the same
+    symbol/date/contract is skipped whole (never double-counted).
+    Reset: new ET session date or contract roll starts fresh. Gaps
+    between sampled windows are NOT filled; coverage is reported."""
+    now_ms = snapshot["asOfMs"]
+    date = session_date_et(now_ms)
+    if not isinstance(state, dict) or state.get("dateET") != date:
+        state = {"version": 1, "dateET": date, "symbols": {}}
+    rth_start = datetime.fromtimestamp(now_ms / 1000, tz=ET).replace(
+        hour=9, minute=30, second=0, microsecond=0)
+    elapsed_rth_s = max(0.0, now_ms / 1000 - rth_start.timestamp())
+    for sym in PRODUCTS:
+        inst = snapshot["instruments"][sym]
+        tape = inst.get("tape") or {}
+        contract = inst.get("contract")
+        cur = state["symbols"].get(sym)
+        if not cur or cur.get("contract") != contract:
+            cur = {"contract": contract, "windows": [], "buyVolume": 0,
+                   "sellVolume": 0, "unknownVolume": 0, "tradeCount": 0,
+                   "sampledSeconds": 0.0, "methodVolume": {},
+                   "firstWindowStartMs": None, "lastWindowEndMs": None}
+            state["symbols"][sym] = cur
+        ws, we = tape.get("windowStartMs"), tape.get("windowEndMs")
+        deduped = False
+        if ws and we and tape.get("tradeCount") is not None:
+            overlap = any(ws < e - 1000 and we > s + 1000
+                          for s, e in cur["windows"])
+            if overlap:
+                deduped = True
+            else:
+                cur["windows"] = (cur["windows"] + [[ws, we]])[-2000:]
+                cur["buyVolume"] += tape.get("buyVolume") or 0
+                cur["sellVolume"] += tape.get("sellVolume") or 0
+                cur["unknownVolume"] += tape.get("unknownVolume") or 0
+                cur["tradeCount"] += tape.get("tradeCount") or 0
+                cur["sampledSeconds"] += tape.get("windowSeconds") or 0
+                for m, v in (tape.get("methodVolume") or {}).items():
+                    cur["methodVolume"][m] = cur["methodVolume"].get(m, 0) + v
+                if cur["firstWindowStartMs"] is None:
+                    cur["firstWindowStartMs"] = ws
+                cur["lastWindowEndMs"] = we
+        buy, sell, unk = cur["buyVolume"], cur["sellVolume"], cur["unknownVolume"]
+        classified, total = buy + sell, buy + sell + unk
+        inst["cumDelta"] = {
+            "delta": buy - sell, "buyVolume": buy, "sellVolume": sell,
+            "unknownVolume": unk, "totalVolume": total,
+            "tradeCount": cur["tradeCount"],
+            "deltaPct": round(100.0 * (buy - sell) / classified, 1) if classified else None,
+            "classifiedPct": round(100.0 * classified / total, 1) if total else None,
+            "quoteRulePct": (round(100.0 * cur["methodVolume"].get("quote", 0) / total, 1)
+                             if total else None),
+            "sampledSeconds": round(cur["sampledSeconds"]),
+            "windowCount": len(cur["windows"]),
+            "coveragePctOfRth": (round(min(100.0, 100.0 * cur["sampledSeconds"]
+                                           / elapsed_rth_s), 1)
+                                 if elapsed_rth_s > 60 else None),
+            "firstWindowStartMs": cur["firstWindowStartMs"],
+            "lastWindowEndMs": cur["lastWindowEndMs"],
+            "dateET": date, "contract": contract, "deduped": deduped,
+            "sampled": True,
+            "note": ("SAMPLED cumulative delta: only collector windows "
+                     "counted, gaps excluded; quote-rule inferred "
+                     "aggressor; display-only"),
+            "source": "exact-cme-tape-sampled",
+        }
+    state["updatedAtMs"] = now_ms
+    return state
+
+
+def update_shadow_log(snapshot, log):
+    """Append shadow state-change episodes (report-card-ready)."""
+    if not isinstance(log, dict) or not isinstance(log.get("episodes"), list):
+        log = {"version": 1, "episodes": []}
+    date = session_date_et(snapshot["asOfMs"])
+    for sym in PRODUCTS:
+        inst = snapshot["instruments"][sym]
+        sh = inst.get("shadow") or {}
+        if sh.get("state") != "OK":
+            continue
+        key = "|".join(str(sh.get(k)) for k in ("signal", "grade", "regime"))
+        prev = [e for e in reversed(log["episodes"])
+                if e.get("symbol") == sym and e.get("dateET") == date]
+        if prev and prev[0].get("key") == key:
+            continue
+        if any(e.get("symbol") == sym and e.get("atMs") == snapshot["asOfMs"]
+               for e in log["episodes"][-10:]):
+            continue
+        log["episodes"].append({
+            "dateET": date, "symbol": sym, "contract": inst.get("contract"),
+            "atMs": snapshot["asOfMs"], "key": key,
+            "signal": sh.get("signal"), "grade": sh.get("grade"),
+            "regime": sh.get("regime"), "regimeScore": sh.get("regimeScore"),
+            "direction": sh.get("direction"), "price": sh.get("price"),
+            "target": sh.get("target"), "invalidation": sh.get("invalidation"),
+            "trigger": sh.get("trigger"),
+            "proxySignal": None, "source": "exact-cme-shadow",
+            "ungraded": True})
+    log["episodes"] = log["episodes"][-5000:]
+    log["updatedAtMs"] = snapshot["asOfMs"]
+    return log
+
+
 def build_snapshot(contracts, counts, latest, candles, snapshot_done,
                    candle_symbols, level, from_ms, tapes=None, window=None):
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
@@ -515,6 +872,13 @@ def build_snapshot(contracts, counts, latest, candles, snapshot_done,
             "eventCounts": {et: counts.get((et, sym), 0)
                             for et in ("Quote", "Trade", "Summary")},
             "tape": tape_block,
+            "volumeProfile": volume_profile(rth, p, _num(t.get("price"))),
+            "shadow": shadow_signal(
+                p, bars, _num(t.get("price")) or _num(q.get("bidPrice")),
+                round(vwap_num / vwap_den, 2) if vwap_den else None,
+                ({"high": max(b[2] for b in orb_bars),
+                  "low": min(b[3] for b in orb_bars)} if orb_bars else None),
+                now_ms),
         }
     return {
         "asOfMs": now_ms,
@@ -554,6 +918,17 @@ def main():
         print("No quote/trade events; keeping prior exact_cme.json "
               "(dashboard will age it out as STALE).")
         return 2
+    try:
+        delta_state = update_cumulative_delta(
+            snapshot, _load_json(DELTA_STATE, {}))
+        _write_json_atomic(DELTA_STATE, delta_state)
+    except Exception as exc:
+        print("cumDelta state degraded: %s" % _sanitize(exc))
+    try:
+        shadow_log = update_shadow_log(snapshot, _load_json(SHADOW_LOG, {}))
+        _write_json_atomic(SHADOW_LOG, shadow_log)
+    except Exception as exc:
+        print("shadow log degraded: %s" % _sanitize(exc))
     tmp = OUT + ".tmp-%d" % os.getpid()
     with open(tmp, "w") as f:
         json.dump(snapshot, f)

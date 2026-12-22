@@ -1939,6 +1939,23 @@ def merge_exact_cme(data):
     data["payload"]["exactCmeMeta"] = {
         "asOfMs": snap.get("asOfMs"), "source": snap.get("source"),
         "freshWindowMs": EXACT_FRESH_MS}
+    # Shadow exact-signal episode archive (collector-appended state
+    # changes, report-card-ready; ungraded, display only).
+    for path in [os.environ.get("MV_EXACT_SHADOW_LOG"),
+                 os.path.join(BASE, "exact_shadow_log.json"),
+                 os.path.join(SITE, "exact_shadow_log.json")]:
+        if path and os.path.exists(path):
+            try:
+                log = json.load(open(path))
+                eps = log.get("episodes") or []
+                data["payload"]["shadowArchive"] = {
+                    "episodes": eps[-200:], "totalEpisodes": len(eps),
+                    "updatedAtMs": log.get("updatedAtMs"),
+                    "note": ("exact-candle shadow signal state changes; "
+                             "ungraded, never votes")}
+                break
+            except Exception:
+                pass
     return data
 
 def _tradier(*args):

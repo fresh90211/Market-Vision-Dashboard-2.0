@@ -125,3 +125,48 @@ uncalibrated priors.
   Pages lag; exact age shown). Score cannot flip faster than 1m candle
   closes / new exact snapshots — no tick-level flipping. Signal/grade/
   regime label remain proxy-engine (separate decision, not yet graded).
+
+## Volume profile, sampled cumulative delta, shadow signal (2026-12-22)
+
+Fresh-approved, display-only. No vote/grade/gate/sizing/alert change.
+
+- **Exact volume profile** (`volumeProfile` in `exact_cme.json`):
+  session RTH profile from exact 1m candles, ES 1pt / NQ 5pt buckets.
+  **OHLCV approximation**: each candle's volume is spread uniformly
+  (overlap-weighted) across buckets in its [low, high] range — this is
+  NOT a trade-at-price profile and POC/value area are estimates.
+  POC, 70% value area (expand from POC toward larger neighbor),
+  HVN (local maxima ≥60% POC volume), LVN (local minima ≤30% POC,
+  interior), nearest HVN/LVN above/below last, total volume, coverage.
+  These are **futures volume nodes (HVN/POC)** — never label them
+  "dark pool": dark pools are off-exchange equity (TRF) prints for
+  SPY/QQQ/stocks, not ES/NQ CME tape. No TRF/off-exchange source
+  exists in this repo (Finnhub quotes/WS sampled prints carry no
+  venue/condition flags we capture; Tradier is chains/timesales).
+  True SPY/QQQ dark-pool levels would need a licensed equity tape
+  with exchange/condition codes (e.g. SIP CTA/UTP via a vendor, or
+  FINRA TRF aggregates — delayed/aggregated, not print-level levels),
+  filtering TRF prints (exchange codes D/F etc. per vendor) and
+  clustering by price; redistribution rights would need confirming.
+  Not built; nothing invented.
+- **Sampled session cumulative delta** (`cumDelta`): classified exact
+  tape accumulated across collector passes in durable
+  `exact_delta_state.json` (committed by the refresh workflow each
+  pass). Dedupe: any window overlapping an already-counted window
+  (same symbol/date/contract) is skipped whole. Reset on new ET
+  session date or contract roll. **Sampled, not complete**: gaps
+  between passes/jobs are excluded and coverage (% of elapsed RTH),
+  window count, classified %, quote-rule %, unknown volume are
+  reported on every snapshot. Quote-rule aggressor is inferred.
+- **Shadow exact main signal** (`shadow` + `exact_shadow_log.json`):
+  mirror of core regime weights/thresholds and signal/grade branches
+  on exact candles (trigger simplified to BOS/sweep; location within
+  loc pts of VWAP/ORB edge/extreme/round; **pre-environment**, env
+  gates not applied). Displayed beside the live proxy signal with
+  agree/one-sided/DISAGREE. State changes append to
+  `exact_shadow_log.json` (committed by workflow; seed embeds tail
+  200 as `payload.shadowArchive`, report-card-ready). Ungraded;
+  promotion requires forward grading + Fresh's call. Live proxy
+  signal/grade/sizing/alerts untouched.
+- Stale exact (>7m): profile/delta/shadow block renders STALE-hidden,
+  never estimated from proxy.
