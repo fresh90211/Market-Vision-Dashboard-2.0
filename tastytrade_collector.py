@@ -1566,6 +1566,17 @@ def build_snapshot(contracts, counts, latest, candles, snapshot_done,
                 continue
             bars.append([int(ts), o, h, l, cl, _num(e.get("volume")) or 0,
                          _num(e.get("vwap"))])
+        # Merge prior snapshot candles: DXLink history snapshot streams
+        # slowly and a 45s collect cuts it (snapshotComplete=false), so
+        # accumulate bars across loop passes by timestamp.
+        try:
+            prior = _load_json(OUT, {})
+            for b in ((prior.get("instruments") or {}).get(p) or {}).get("candles1m") or []:
+                if b and b[0] not in {x[0] for x in bars}:
+                    bars.append(b)
+            bars.sort(key=lambda b: b[0])
+        except Exception:
+            pass
         # RTH session VWAP + ORB from exact 1m candles (display/reference;
         # signal engine still runs on proxy candles until rewired+graded).
         win = session_windows(now_ms)
