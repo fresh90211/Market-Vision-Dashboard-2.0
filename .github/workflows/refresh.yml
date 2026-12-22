@@ -3,7 +3,7 @@ name: Market Vision data refresh
 # per-minute approval tap is needed. Live signals recompute in-page.
 on:
   schedule:
-    - cron: "*/5 13-21 * * 1-5"   # ~8 AM-4 PM ET weekdays (UTC; gate in job)
+    - cron: "2-57/5 13-21 * * 1-5"   # ~8 AM-4 PM ET weekdays (UTC; gate in job)
   workflow_dispatch:
 permissions:
   contents: write
@@ -89,6 +89,9 @@ jobs:
           git add data.json exact_cme.json exact_delta_state.json exact_shadow_log.json exact_area_warning_log.json 2>/dev/null || git add data.json
           if git diff --cached --quiet; then echo "unchanged"; exit 0; fi
           git commit -m "Market Vision data refresh (Actions)"
+          # Seed build leaves unstaged cache/site changes; discard them
+          # or git pull --rebase refuses (Dec 22 exit-1 failure).
+          git restore --worktree -- . 2>/dev/null || git checkout -- .
           for i in 1 2 3; do
             git pull --rebase origin main && git push && exit 0
             sleep 5
