@@ -6199,10 +6199,13 @@ const notes={'PREMARKET':'2.0: plan the day before the open — budget, stops, c
 const n=notes[phase];return n?`<div class="small" style="margin:4px 0;color:#22d3ee">${esc(n)}</div>`:''}
 function clockCard(p){if(mocCompute(p).morph)return mocMorphHtml(p);const c=p.sessionClock;if(!c)return'';
 const confirmed=(p.instruments||[]).some(i=>i.orb&&i.orb.phase==='confirmed'&&i.orb.isCurrentSession!==false);
+const orbDone=(p.instruments||[]).filter(i=>i.symbol==='ES'||i.symbol==='NQ').every(i=>i.orb&&['complete','failed'].includes(i.orb.phase));
+if(c.phase==='ORB HUNT'&&orbDone){c.phase='REACTION / COOL OFF';c.detail='ORB played out on ES and NQ — hunt window over early. Reaction/mean-reversion only at predefined levels, smaller; then cooldown.'}
 let planProtect=false;try{const st=JSON.parse(localStorage.getItem('mvTradingPlanV1')||'{}');planProtect=!!(st.alerts&&st.alerts.enabled&&st.sync&&st.sync.protect)}catch(e){}
 let light='yellow',label='SELECTIVE';
 if(planProtect||c.phase==='CLOSE'||c.phase==='POSTMARKET'){light='red';label='PROTECT'}
 else if(/SIT HANDS/.test(c.phase)){light='red';label='SIT HANDS'}
+else if(c.phase==='ORB HUNT'&&orbDone){light='yellow';label='SELECTIVE'}
 else if(c.phase==='ORB HUNT'){light='green';label='HUNT'}
 else if((c.phase==='POWER HOUR / MOC'||c.phase==='TURNAROUND WATCH')&&confirmed){light='green';label='HUNT'}
 const tone=light==='green'?'#4ade80':light==='red'?'#f87171':'#fbbf24';
