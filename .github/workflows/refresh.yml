@@ -1,7 +1,7 @@
 name: Market Vision data refresh
 # Fresh Dec 22, 2026: hourly-loop design. GitHub starts ONE job per hour;
 # inside it the collector loops every ~65-75s and commits exact_cme.json
-# each pass, seed rebuild every ~5 passes. No dependence on GitHub firing
+# each pass, seed rebuild every 2 passes. No dependence on GitHub firing
 # a 5-min cron on time. Live signals recompute in-page.
 on:
   schedule:
@@ -39,7 +39,7 @@ jobs:
             volume_state.json
           key: mv-caches-${{ github.run_id }}
           restore-keys: mv-caches-
-      - name: Hourly loop - exact CME passes + seed every 5
+      - name: Hourly loop - exact CME passes + seed every 2
         if: steps.gate.outputs.run == 'yes'
         env:
           TASTYTRADE_CLIENT_ID: ${{ secrets.TASTYTRADE_CLIENT_ID }}
@@ -64,8 +64,8 @@ jobs:
               git commit -m "Market Vision exact CME snapshot (Actions)" || true
               for j in 1 2 3; do git pull --rebase origin main && git push && break || sleep 5; done
             fi
-            # Seed rebuild every 5 passes (~5-6 min)
-            if [ $((PASS % 5)) -eq 0 ]; then
+            # Seed rebuild every 2 passes (~2-3 min)
+            if [ $((PASS % 2)) -eq 0 ]; then
               mkdir -p site
               cp index.html data.json README.md site/ 2>/dev/null || true
               python3 build_data.py || echo "seed build degraded"
