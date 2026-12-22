@@ -59,7 +59,11 @@ jobs:
           for i in 1 2 3 4; do
             MV_EXACT_COLLECT_SECONDS=45 python3 tastytrade_collector.py || echo "exact collector degraded; prior snapshot ages out as STALE"
             if [ -f exact_cme.json ]; then
-              git add exact_cme.json
+              # exact_delta_state.json / exact_shadow_log.json are the
+              # durable sampled-delta + shadow-episode state; committing
+              # them each pass is what makes accumulation survive the
+              # ephemeral runner (dedupe by window/date/contract).
+              git add exact_cme.json exact_delta_state.json exact_shadow_log.json exact_area_warning_log.json 2>/dev/null || git add exact_cme.json
               if ! git diff --cached --quiet; then
                 git commit -m "Market Vision exact CME snapshot (Actions)" || true
                 for j in 1 2 3; do git pull --rebase origin main && git push && break || sleep 5; done
@@ -82,7 +86,7 @@ jobs:
         run: |
           git config user.name "market-vision-bot"
           git config user.email "actions@github.com"
-          git add data.json exact_cme.json 2>/dev/null || git add data.json
+          git add data.json exact_cme.json exact_delta_state.json exact_shadow_log.json exact_area_warning_log.json 2>/dev/null || git add data.json
           if git diff --cached --quiet; then echo "unchanged"; exit 0; fi
           git commit -m "Market Vision data refresh (Actions)"
           for i in 1 2 3; do
