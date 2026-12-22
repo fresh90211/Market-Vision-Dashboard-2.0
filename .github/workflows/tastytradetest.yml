@@ -1,0 +1,27 @@
+name: tastytrade exact CME test
+
+# Manual, read-only connectivity test: OAuth (read scope) -> active ES/NQ
+# contracts -> DXLink Quote/Trade/Summary sample. No trading, no commits.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tastytrade-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install websockets
+        run: pip install websockets
+      - name: Run read-only tastytrade CME test
+        env:
+          TASTYTRADE_CLIENT_ID: ${{ secrets.TASTYTRADE_CLIENT_ID }}
+          TASTYTRADE_CLIENT_SECRET: ${{ secrets.TASTYTRADE_CLIENT_SECRET }}
+          TASTYTRADE_REFRESH_TOKEN: ${{ secrets.TASTYTRADE_REFRESH_TOKEN }}
+        run: python tastytrade_test.py
