@@ -6572,6 +6572,107 @@ ${p.btcSeed.alerts.map(a=>`<p class="small" style="margin:4px 0"><span class="ch
 ${btcDetail(i)}
 ${btcNewsCard(p)}`}
 
+/* Market Status strip (Fresh, Dec 23 2026): day-type read above the signal
+ * cards, always present like regime. Display-only — no vote, no grade, no
+ * sizing effect. Thresholds are uncalibrated priors from the Dec 23 chop
+ * study (chop_day_study_2026-12-23.md), graded before any locking.
+ * Computed in-page from the live proxy 5m candles: 30-min windows from the
+ * 9:30 ET open, window efficiency = |net| / path (window efficiency, not
+ * the lagging trailing engine field). Evaluate after the first 30 minutes:
+ * opening push retraced >=60% on both ES+NQ -> CHOP WATCH; a later window
+ * with efficiency <0.15 on both -> CHOP CONFIRMED; 3 straight same-sign
+ * windows on both -> GRIND; a solid window (eff >=0.35 and |net| >=0.5x
+ * ORB range, both) -> TRENDING. No clock clear. */
+function msEtMins(t){const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(t));const g=k=>+p.find(x=>x.type===k).value;return g('hour')*60+g('minute')}
+function msWindows(i){
+  const c=(i.candles5m||[]).filter(x=>x&&x[0]&&msEtMins(x[0])>=570);
+  const by={};
+  for(const x of c){const m=msEtMins(x[0]);const w=570+Math.floor((m-570)/30)*30;(by[w]=by[w]||[]).push(x)}
+  return Object.keys(by).map(Number).sort((a,b)=>a-b).map(w=>{
+    const a=by[w];let path=Math.abs(a[0][4]-a[0][1]);
+    for(let k=1;k<a.length;k++)path+=Math.abs(a[k][4]-a[k-1][4]);
+    const net=a[a.length-1][4]-a[0][1];
+    return{start:w,n:a.length,open:a[0][1],net,eff:path>0?Math.abs(net)/path:0,
+      range:Math.max(...a.map(x=>x[2]))-Math.min(...a.map(x=>x[3])),
+      vol:a.reduce((s,x)=>s+(x[5]||0),0),
+      worstCum:Math.min(...a.map(x=>Math.min(x[3],x[4])-a[0][1])),
+      bestCum:Math.max(...a.map(x=>Math.max(x[2],x[4])-a[0][1]))};
+  });
+}
+function marketStatus(p){
+  const es=p.instruments.find(i=>i.symbol==='ES'),nq=p.instruments.find(i=>i.symbol==='NQ');
+  const nowM=msEtMins(Date.now());
+  const base={state:'DEVELOPING',label:'DEVELOPING',color:'#8b98a9',bg:'rgba(139,152,169,.12)',
+    msg:'First 30 minutes — day type reads after 10:00 AM ET.',detail:''};
+  if(!es||!nq)return base;
+  const W={ES:msWindows(es),NQ:msWindows(nq)};
+  const orb={ES:(es.orb&&es.orb.range)||(W.ES[0]?W.ES[0].range:0),
+             NQ:(nq.orb&&nq.orb.range)||(W.NQ[0]?W.NQ[0].range:0)};
+  const done=s=>W[s].filter(w=>w.start+30<=nowM||w.n>=6);
+  const D={ES:done('ES'),NQ:done('NQ')};
+  if(nowM<600||!D.ES.length||!D.NQ.length)return base;
+  const at=(s,start)=>W[s].find(w=>w.start===start);
+  const dat=(s,start)=>D[s].find(w=>w.start===start);
+  /* opening-push retrace, checked live inside the 10:00 window */
+  let watch=false;
+  const oES=at('ES',570),oNQ=at('NQ',570);
+  if(oES&&oNQ&&oES.net&&oNQ.net){
+    const retr=(o,w)=>{if(!w)return 0;const cum=o.net>0?w.worstCum+(w.open-o.open):w.bestCum+(w.open-o.open);
+      return 1-cum/o.net};
+    watch=retr(oES,at('ES',600))>=0.6&&retr(oNQ,at('NQ',600))>=0.6;
+  }
+  let state=watch?'WATCH':'NORMAL',chopStreak=0,sameStreak=0,lastSign=0;
+  const starts=[...new Set([...D.ES.map(w=>w.start),...D.NQ.map(w=>w.start)])].sort((a,b)=>a-b);
+  for(const s of starts){
+    if(s<600)continue;
+    const a=dat('ES',s),b=dat('NQ',s);if(!a||!b)continue;
+    const solid=a.eff>=0.35&&b.eff>=0.35&&Math.abs(a.net)>=0.5*orb.ES&&Math.abs(b.net)>=0.5*orb.NQ;
+    const chop=a.eff<0.15&&b.eff<0.15;
+    const sign=Math.sign(a.net)===Math.sign(b.net)?Math.sign(a.net):0;
+    sameStreak=sign&&sign===lastSign?sameStreak+1:(sign?1:0);lastSign=sign;
+    chopStreak=chop?chopStreak+1:0;
+    if(solid){state='TRENDING';chopStreak=0}
+    else if(chop&&(watch||chopStreak>=2||state==='CONFIRMED'))state='CONFIRMED';
+    else if(state==='CONFIRMED'&&sameStreak>=3)state='GRIND';
+    else if(state==='TRENDING'&&chop)state='WATCH';
+  }
+  /* latch: late-day candle window drops the open; keep today's harder state */
+  try{
+    const key='mv-market-status-'+new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+    const rank={DEVELOPING:0,NORMAL:1,WATCH:2,GRIND:3,CONFIRMED:4,TRENDING:1};
+    const prev=localStorage.getItem(key);
+    if(prev&&rank[prev]>rank[state]&&state!=='TRENDING')state=prev;
+    if(rank[state]>=2)localStorage.setItem(key,state);
+  }catch(e){}
+  const last=s=>D[s][D[s].length-1];
+  const le=last('ES'),ln=last('NQ'),oe=at('ES',570),on=at('NQ',570);
+  const volPct=(l,o)=>o&&o.vol>0?Math.round(100*l.vol/o.vol)+'% of open vol':'';
+  const detail=le&&ln?`last 30m efficiency ES ${le.eff.toFixed(2)} · NQ ${ln.eff.toFixed(2)} · range ${orb.ES?(le.range/orb.ES).toFixed(2):'—'}×/${orb.NQ?(ln.range/orb.NQ).toFixed(2):'—'}× ORB · vol ES ${volPct(le,oe)} · NQ ${volPct(ln,on)}`:'';
+  const S={
+    WATCH:{label:'⚠ CHOP WATCH',color:'#fbbf24',bg:'rgba(251,191,36,.10)',
+      msg:'Opening push failed — chop risk. Watch whether moves hold.'},
+    CONFIRMED:{label:'⚠ CHOP CONFIRMED',color:'#f87171',bg:'rgba(248,113,113,.12)',
+      msg:'Choppy day — moves are not sustaining. Pushes get sold, dips get bought. Smaller size, quicker targets, or sit hands.'},
+    GRIND:{label:'GRIND',color:'#fbbf24',bg:'rgba(251,191,36,.08)',
+      msg:'Direction is holding but travel is small and volume light. Patience pays; momentum entries and wide targets don\'t.'},
+    TRENDING:{label:'TRENDING — trader-friendly',color:'#4ade80',bg:'rgba(74,222,128,.10)',
+      msg:'Big range, heavy volume, momentum — moves are sustaining. The fruitful kind of day.'},
+    NORMAL:{label:'NORMAL',color:'#8b98a9',bg:'rgba(139,152,169,.10)',
+      msg:'No chop signal — moves are holding so far.'}
+  }[state]||base;
+  return{state,...S,detail};
+}
+function marketStatusStrip(p){
+  const ms=marketStatus(p);
+  return `<div class="card" id="market-status" style="background:${ms.bg};border:1.5px solid ${ms.color};padding:10px 14px">
+<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
+<span class="small mut" style="letter-spacing:.08em;font-weight:700">MARKET STATUS</span>
+<span style="font-size:17px;font-weight:900;color:${ms.color}">${ms.label}</span>
+<span class="small" style="flex:1;min-width:220px">${ms.msg}</span>
+<span class="mono mut small">${ms.detail}</span></div>
+<div class="mut" style="font-size:11px;margin-top:3px">Day-type read from 30-min windows after 10:00 AM ET · display-only, no vote or sizing effect · thresholds uncalibrated, still grading</div></div>`;
+}
+
 function refreshWindowOpen(now=new Date()){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);const get=t=>parts.find(x=>x.type===t)?.value;const mins=(+get('hour'))*60+(+get('minute'));return !['Sat','Sun'].includes(get('weekday'))&&mins>=510&&mins<975}
 function render(){const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const _etP=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _etG=t=>_etP.find(x=>x.type===t)?.value;const _etMins=(+_etG('hour'))*60+(+_etG('minute'));const _weekday=!['Sat','Sun'].includes(_etG('weekday'));const premarketBanner=mode!=='btc'&&_weekday&&_etMins<570;const closedSnapshot=mode!=='btc'&&!refreshWindowOpen()&&!premarketBanner;window._bannerKind=staleLive?'stale':closedSnapshot?'closed':premarketBanner?'premarket':'none';
 const ph=p.sessionClock?.phase;if(alertsOn&&window._prevPhase&&ph&&window._prevPhase!==ph){beep();setTimeout(beep,350);
@@ -6619,6 +6720,7 @@ ${magEnvCard(p)}
 ${goalCard(d)}
 ${magDetail(p.mag7.names.find(n=>n.symbol===selMag)||p.mag7.names[0],p)}
 ${tapeCard(p)}`:`
+${marketStatusStrip(p)}
 <div class="grid2" ${staleLive?'style="opacity:.55;filter:grayscale(.6)"':''}>${p.instruments.map(banner).join('')}</div>
 ${mocCard(p)}
 ${dayBriefCard(p)}
