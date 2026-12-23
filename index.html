@@ -6651,11 +6651,11 @@ function marketStatus(p){
   const S={
     WATCH:{label:'⚠ CHOP WATCH',color:'#fbbf24',bg:'rgba(251,191,36,.10)',
       msg:'Opening push failed — chop risk. Watch whether moves hold.'},
-    CONFIRMED:{label:'⚠ CHOP CONFIRMED',color:'#f87171',bg:'rgba(248,113,113,.12)',
+    CONFIRMED:{label:'🛑 CHOP MARKET — beware 🛑',color:'#ef4444',bg:'rgba(239,68,68,.16)',glow:true,
       msg:'Choppy day — moves are not sustaining. Pushes get sold, dips get bought. Smaller size, quicker targets, or sit hands.'},
     GRIND:{label:'GRIND',color:'#fbbf24',bg:'rgba(251,191,36,.08)',
       msg:'Direction is holding but travel is small and volume light. Patience pays; momentum entries and wide targets don\'t.'},
-    TRENDING:{label:'TRENDING — trader-friendly',color:'#4ade80',bg:'rgba(74,222,128,.10)',
+    TRENDING:{label:'TRADER FRIENDLY',color:'#4ade80',bg:'rgba(74,222,128,.10)',
       msg:'Big range, heavy volume, momentum — moves are sustaining. The fruitful kind of day.'},
     NORMAL:{label:'NORMAL',color:'#8b98a9',bg:'rgba(139,152,169,.10)',
       msg:'No chop signal — moves are holding so far.'}
@@ -6664,10 +6664,10 @@ function marketStatus(p){
 }
 function marketStatusStrip(p){
   const ms=marketStatus(p);
-  return `<div class="card" id="market-status" style="background:${ms.bg};border:1.5px solid ${ms.color};padding:10px 14px">
+  return `<div class="card" id="market-status" style="background:${ms.bg};border:${ms.glow?'3px':'1.5px'} solid ${ms.color};padding:10px 14px${ms.glow?';box-shadow:0 0 18px rgba(239,68,68,.85),0 0 42px rgba(239,68,68,.45)':''}">
 <div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
 <span class="small mut" style="letter-spacing:.08em;font-weight:700">MARKET STATUS</span>
-<span style="font-size:17px;font-weight:900;color:${ms.color}">${ms.label}</span>
+<span style="font-size:${ms.glow?'21px':'17px'};font-weight:900;color:${ms.color}${ms.glow?';text-shadow:0 0 10px rgba(239,68,68,.9)':''}">${ms.label}</span>
 <span class="small" style="flex:1;min-width:220px">${ms.msg}</span>
 <span class="mono mut small">${ms.detail}</span></div>
 <div class="mut" style="font-size:11px;margin-top:3px">Day-type read from 30-min windows after 10:00 AM ET · display-only, no vote or sizing effect · thresholds uncalibrated, still grading</div></div>`;
