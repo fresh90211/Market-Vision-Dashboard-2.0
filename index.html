@@ -6673,6 +6673,107 @@ function marketStatusStrip(p){
 <div class="mut" style="font-size:11px;margin-top:3px">Day-type read from 30-min windows after 10:00 AM ET · display-only, no vote or sizing effect · thresholds uncalibrated, still grading</div></div>`;
 }
 
+/* Cowboy Card (Fresh + PapaJu, Dec 23 2026): 5-minute VWAP-cross alert lane
+ * under the signal engines. Alert / early warning only — not a hard
+ * confirmed move, no vote, no grade or sizing effect. Consistency first.
+ * Spec: vwap_alert_lane_spec_v1_2026-12-23.md (PapaJu approved; money
+ * rules in his quick playbook are Carlos's suggestions, kept off this card).
+ * Priors pending PapaJu open slots: continuation = price still on cross
+ * side with distance travelled; session-swing Fib anchors; RSI 14 on 5m.
+ * Delta shown is sampled delta (quote-rule inferred), never footprint.
+ * Computed in-page each render from live proxy 5m candles + session VWAP
+ * rebuilt cumulatively from those candles. Missing/stale data shows a
+ * waiting label, never invented values. */
+function cowboyRead(p,i,ms){
+  const nowM=msEtMins(Date.now());
+  const c=(i.candles5m||[]).filter(x=>x&&x[0]&&msEtMins(x[0])>=570&&x[4]>0);
+  const base={sym:i.symbol,state:'WAITING',color:'#8b98a9',reason:'Waiting for session candles — no read yet.',detail:''};
+  if(c.length<3||!(i.price>0))return base;
+  /* cumulative session VWAP per candle (typical price x volume) */
+  let pv=0,vv=0;const vw=c.map(x=>{const tp=(x[2]+x[3]+x[4])/3,v=x[5]||0;pv+=tp*v;vv+=v;return vv>0?pv/vv:tp});
+  const vwapNow=i.vwap>0?i.vwap:vw[vw.length-1];
+  const dist=i.price-vwapNow,side=dist>=0?1:-1;
+  const dec=i.symbol==='ES'?1:0;
+  /* crosses: 5m close flips side of cumulative VWAP */
+  const crosses=[];
+  for(let k=1;k<c.length;k++){
+    const a=c[k-1][4]-vw[k-1],b=c[k][4]-vw[k];
+    if(a!==0&&b!==0&&Math.sign(a)!==Math.sign(b))
+      crosses.push({t:c[k][0],dir:b>0?1:-1,idx:k,vol:c[k][5]||0});
+  }
+  const last=crosses[crosses.length-1];
+  /* RSI 14 on 5m closes (simple Wilder smoothing) */
+  let rsi=null;
+  if(c.length>15){let g=0,l=0;
+    for(let k=1;k<=14;k++){const d=c[k][4]-c[k-1][4];if(d>0)g+=d;else l-=d}
+    g/=14;l/=14;
+    for(let k=15;k<c.length;k++){const d=c[k][4]-c[k-1][4];
+      g=(g*13+Math.max(d,0))/14;l=(l*13+Math.max(-d,0))/14}
+    rsi=l===0?100:100-100/(1+g/l);}
+  /* session Fib (swing anchors = session high/low, uncalibrated prior) */
+  const hi=Math.max(...c.map(x=>x[2])),lo=Math.min(...c.map(x=>x[3])),rng=hi-lo;
+  let fibTxt='Fib —',fibVeto=false;
+  if(rng>0){const lv=[0,.236,.382,.5,.618,.786,1].map(f=>({f,px:lo+f*rng}));
+    const near=lv.reduce((a,b)=>Math.abs(b.px-i.price)<Math.abs(a.px-i.price)?b:a);
+    fibTxt=`Fib ${near.f.toFixed(3)} ${near.px.toFixed(dec)} (${Math.abs(near.px-i.price).toFixed(dec)} away)`;
+    if(last&&rsi!=null){
+      if(last.dir>0&&near.f>=.618&&i.price<near.px&&near.px-i.price<=0.08*rng&&rsi>=70)fibVeto=true;
+      if(last.dir<0&&near.f<=.382&&i.price>near.px&&i.price-near.px<=0.08*rng&&rsi<=30)fibVeto=true;
+    }}
+  const rsiTxt=rsi==null?'RSI —':`RSI ${rsi.toFixed(0)}${rsi>=70?' overbought':rsi<=30?' oversold':''}`;
+  const dp=i.pressure&&typeof i.pressure.deltaPct==='number'?i.pressure.deltaPct:null;
+  const deltaTxt=dp==null?'sampled delta —':`sampled delta ${dp>15?'buyers':dp<-15?'sellers':'balanced'} (${dp>0?'+':''}${dp.toFixed(0)}%)`;
+  const crossTxt=last?`last cross ${last.dir>0?'▲ up':'▼ down'} ${etTime(last.t)} ET · ${crosses.length} cross${crosses.length===1?'':'es'} today`:'no VWAP cross yet today';
+  const detail=`${Math.abs(dist).toFixed(dec)} pts ${side>0?'above':'below'} VWAP ${vwapNow.toFixed(dec)} · ${crossTxt} · ${fibTxt} · ${rsiTxt} · ${deltaTxt}`;
+  const out=(state,color,reason)=>({sym:i.symbol,state,color,reason,detail});
+  if(nowM<570)return out('WAITING','#8b98a9','Before the open — the lane reads from 9:30 AM ET.');
+  if(crosses.length>=4)return out('VETOED','#f87171','Stand down — 4+ VWAP crosses today is the chop signature.');
+  if(!last)return out('WATCHING','#8b98a9','No cross yet — price is '+(side>0?'above':'below')+' VWAP, lane is watching.');
+  const ageMin=(Date.now()-last.t)/60000;
+  const minDist=i.symbol==='ES'?2:8;
+  const continuation=side===last.dir&&Math.abs(dist)>=minDist;
+  if(ageMin>45||side!==last.dir)
+    return out('WATCHING','#8b98a9',side!==last.dir?'Cross failed — price is back through VWAP. Watching for the next one.':'Last cross is old — watching for a fresh one.');
+  if(!continuation)
+    return out('ALERT','#fbbf24',`Cross ${last.dir>0?'up':'down'} — waiting on continuation past VWAP.`);
+  /* continuation present: gates decide candidate vs vetoed (spec section 3) */
+  const env=p.environment&&typeof p.environment.score==='number'?p.environment.score:null;
+  const envAgainst=env==null?0:-last.dir*env; /* >0 means environment fights the cross */
+  if(ms&&ms.state==='CONFIRMED')return out('VETOED','#f87171','Chop market — no long premium. Alert logged, hands off.');
+  const cnx=p.catalysts&&p.catalysts.next;
+  if(cnx&&cnx.impact==='High'&&Math.abs((cnx.at-Date.now())/60000)<=15)
+    return out('VETOED','#f87171','Major print window — stand aside until it passes.');
+  if(envAgainst>25)return out('VETOED','#f87171','Environment is against this cross — alert only.');
+  if(fibVeto)return out('VETOED','#f87171','Crossing into Fib resistance/support with RSI stretched — alert only.');
+  if(nowM>=690&&nowM<780)return out('VETOED','#f87171','Lunch chop window — the lane sits this out.');
+  if(envAgainst>15)return out('ALERT','#fbbf24','Cross with continuation, but environment leans against it — alert only.');
+  const vols=c.slice(0,last.idx).map(x=>x[5]||0).filter(v=>v>0).sort((a,b)=>a-b);
+  const medVol=vols.length?vols[Math.floor(vols.length/2)]:0;
+  const relVol=medVol>0?last.vol/medVol:null;
+  if(relVol!=null&&relVol<1)return out('ALERT','#fbbf24',`Cross with continuation, thin volume (${relVol.toFixed(1)}×) — alert only.`);
+  const grade=i.grade||null;
+  if(ms&&ms.state==='WATCH'&&grade!=='A')
+    return out('ALERT','#fbbf24','Chop watch — only a Grade A engine read upgrades this alert.');
+  if(grade!=='A'&&grade!=='B')
+    return out('ALERT','#fbbf24','Cross with continuation — engine grade below B, alert only.');
+  return out('CANDIDATE','#4ade80',`Cross ${last.dir>0?'up':'down'} with continuation, gates clear, Grade ${grade} engine — candidate, engines still decide.`);
+}
+function cowboyCard(p){
+  let ms=null;try{ms=marketStatus(p)}catch(e){}
+  const rows=(p.instruments||[]).filter(i=>i.symbol==='ES'||i.symbol==='NQ')
+    .map(i=>{try{return cowboyRead(p,i,ms)}catch(e){
+      return{sym:i.symbol,state:'WAITING',color:'#8b98a9',reason:'Waiting for session candles — no read yet.',detail:''}}});
+  return `<div class="card" id="cowboy-card" style="padding:10px 14px">
+<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
+<span class="small mut" style="letter-spacing:.08em;font-weight:700">🤠 COWBOY CARD</span>
+<span class="small mut">5-min VWAP cross alert lane — consistency first, not home runs</span></div>
+${rows.map(r=>`<div style="padding:6px 0;border-top:1px solid var(--border)">
+<span style="font-weight:900;color:${r.color}">${r.sym} · ${r.state}</span>
+<span class="small" style="margin-left:8px">${r.reason}</span>
+<div class="mono mut small">${r.detail}</div></div>`).join('')}
+<div class="mut" style="font-size:11px;margin-top:3px">Alert only — the engines decide. Display-only, no vote or sizing effect · Fib/RSI/continuation definitions are uncalibrated priors, still grading · sampled delta is inferred, not footprint</div></div>`;
+}
+
 function refreshWindowOpen(now=new Date()){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);const get=t=>parts.find(x=>x.type===t)?.value;const mins=(+get('hour'))*60+(+get('minute'));return !['Sat','Sun'].includes(get('weekday'))&&mins>=510&&mins<975}
 function render(){const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const _etP=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _etG=t=>_etP.find(x=>x.type===t)?.value;const _etMins=(+_etG('hour'))*60+(+_etG('minute'));const _weekday=!['Sat','Sun'].includes(_etG('weekday'));const premarketBanner=mode!=='btc'&&_weekday&&_etMins<570;const closedSnapshot=mode!=='btc'&&!refreshWindowOpen()&&!premarketBanner;window._bannerKind=staleLive?'stale':closedSnapshot?'closed':premarketBanner?'premarket':'none';
 const ph=p.sessionClock?.phase;if(alertsOn&&window._prevPhase&&ph&&window._prevPhase!==ph){beep();setTimeout(beep,350);
@@ -6722,6 +6823,7 @@ ${magDetail(p.mag7.names.find(n=>n.symbol===selMag)||p.mag7.names[0],p)}
 ${tapeCard(p)}`:`
 ${marketStatusStrip(p)}
 <div class="grid2" ${staleLive?'style="opacity:.55;filter:grayscale(.6)"':''}>${p.instruments.map(banner).join('')}</div>
+${cowboyCard(p)}
 ${mocCard(p)}
 ${dayBriefCard(p)}
 ${envCard(p)}
