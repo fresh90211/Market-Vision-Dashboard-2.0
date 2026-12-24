@@ -6688,18 +6688,37 @@ function marketStatusStrip(p){
  * close above .618." Invalidation: "5m close back below .618 invalidates."
  * Field timing (his words): "Trace it once, trade the fixed field."
  * "Once morning high/low established."
- * Trace timing general rule still open — prior used here: trace once from
- * the first-hour (9:30–10:30 AM ET) high/low, then freeze for the session.
- * Before trace time the card shows the field forming, not traced yet.
- * Puts mirror (field flipped from the high down) is a prior, still open
- * with PapaJu. POI/demand zones not built — definition open.
- * Mapping: upside level(r) = traceLow + r*(traceHigh-traceLow), so 1.0 is
- * the traced high and 1.618 extends above it; downside mirrors from the
- * traced high down. Delta shown is sampled delta (quote-rule inferred),
- * never footprint — PapaJu reads footprint delta ("delta spots trapped
- * traders") on TradingView. Computed in-page each render from live proxy
- * 5m candles + session VWAP rebuilt cumulatively from those candles.
- * Missing/stale data shows a waiting label, never invented values. */
+ * Direction (his words, Dec 23 evening): bullish field traced demand
+ * bottom to reversal high, continuation upside, demand zones are the
+ * floor; "reverse for a PUT" — bearish flips supply top to reversal low,
+ * field points down. What decides bullish vs bearish before tracing is
+ * Decider (his words): "What decides is the trend", "Both VWAP +
+ * structure"; reversal extreme: "Lower high after push." Prior here:
+ * field traces only when VWAP side and structure agree (morning halves
+ * HH/HL vs LH/LL; re-trace swing net move); disagreement = forming-wait.
+ * CONFLICT, labeled: PapaJu mid-day flip = NO re-trace — "Day's field
+ * is set." Auto-retrace below is Fresh's design extension, not PapaJu's
+ * rule.
+ *
+ * Fresh Dec 23 evening: ONE chart only, for the Q's, and a new Football
+ * Field auto-traces every time the old one completes (touchdown) or
+ * invalidates. Chart data truth: no real QQQ 5m candles exist in the
+ * page — the MAG-7 QQQ entry carries xyz:XYZ100 proxy candles scaled to
+ * the QQQ price (buildMag7), labeled as such; if those are absent the
+ * chart falls back to NQ proxy candles, labeled "Q's (NQ proxy)".
+ * Never fake QQQ prices. ES/NQ stay as compact text rows, no chart.
+ *
+ * Field lifecycle is a deterministic replay of session 5m candles each
+ * render (no localStorage), so a refresh reconstructs the same fields:
+ * Field #1 traced 10:30 AM ET (prior) from the morning high/low, fixed.
+ * Touchdown (1.618 touched) or invalidation (5m close back through .618
+ * after confirmation, or close beyond the far anchor before confirming)
+ * archives the field faded; the next field traces once a fresh swing
+ * forms (min 3 candles + min range guard, prior), max 6 fields/day.
+ * Delta shown is sampled delta (quote-rule inferred), never footprint —
+ * PapaJu reads footprint delta ("delta spots trapped traders") on
+ * TradingView. Missing/stale data shows a waiting label, never invented
+ * values. POI/demand zones not built — definition open. */
 /* COWBOY-START */
 function cowboyField(hi,lo,dir){
   const rng=hi-lo;
@@ -6716,17 +6735,72 @@ function cowboyZone(q){
   if(q>=.618)return{key:'crossed50',label:'crossed the 50 (.618–.786)',guide:'confirmation held, room to first down'};
   return{key:'own',label:'own territory (below .618)',guide:'no Fib confirmation yet'};
 }
-function cowboyRead(p,i,ms){
+function cowboyFields(c,vw,price){
+  const minRng=Math.max(price*0.0022,1e-9);
+  const maxFields=6,minPending=3;
+  const morning=c.filter(x=>msEtMins(x[0])<630);
+  const traceIdx=c.findIndex(x=>msEtMins(x[0])>=630);
+  if(traceIdx<0||morning.length<6)
+    return{fields:[],active:null,pending:null,forming:true,minRng};
+  const mHi=Math.max(...morning.map(x=>x[2])),mLo=Math.min(...morning.map(x=>x[3]));
+  if(mHi-mLo<minRng)
+    return{fields:[],active:null,pending:{hi:mHi,lo:mLo},forming:true,minRng};
+  const fields=[];let pending=null;
+  const mk=(hi,lo,dir,idx)=>{const f=cowboyField(hi,lo,dir);
+    return Object.assign(f,{n:fields.length+1,traceIdx:idx,traceT:c[idx][0],
+      status:'active',confirmed:false,endIdx:null,endT:null})};
+  /* Trend decider (PapaJu: "Both VWAP + structure"): structure = morning
+   * halves HH/HL (bullish) vs LH/LL (bearish; lower high after push).
+   * Field #1 traces at/after 10:30 only when VWAP side + structure agree;
+   * disagreement stays forming-wait (prior). */
+  const half=Math.floor(morning.length/2);
+  const h1=morning.slice(0,half),h2=morning.slice(half);
+  const structDir=(Math.max(...h2.map(x=>x[2]))>Math.max(...h1.map(x=>x[2]))&&
+      Math.min(...h2.map(x=>x[3]))>Math.min(...h1.map(x=>x[3])))?1:
+    (Math.max(...h2.map(x=>x[2]))<Math.max(...h1.map(x=>x[2]))&&
+      Math.min(...h2.map(x=>x[3]))<Math.min(...h1.map(x=>x[3])))?-1:0;
+  let active=null;
+  for(let k=traceIdx;k<c.length;k++){
+    const x=c[k];
+    if(!active&&fields.length===0){
+      const vDir=x[4]>vw[k]?1:x[4]<vw[k]?-1:0;
+      if(vDir!==0&&vDir===structDir){active=mk(mHi,mLo,vDir,k);fields.push(active)}
+      else continue; /* disagreement: forming-wait; traced field evaluates this candle */
+    }
+    if(!active){
+      if(fields.length>=maxFields)break;
+      if(!pending)pending={hi:x[2],lo:x[3],from:k};
+      else{pending.hi=Math.max(pending.hi,x[2]);pending.lo=Math.min(pending.lo,x[3])}
+      if(k-pending.from+1>=minPending&&pending.hi-pending.lo>=minRng){
+        const vDir=x[4]>vw[k]?1:x[4]<vw[k]?-1:0;
+        const sDir=x[4]>c[pending.from][4]?1:x[4]<c[pending.from][4]?-1:0;
+        if(vDir!==0&&vDir===sDir){
+          active=mk(pending.hi,pending.lo,vDir,k);fields.push(active);
+          pending=null;
+        } /* disagreement: swing keeps forming, no directional field */
+      }
+      continue;
+    }
+    if(k===active.traceIdx&&active.n>1)continue;
+    const f=active,beyond=px=>f.dir>0?px>f.l618:px<f.l618;
+    const touchedTD=f.dir>0?x[2]>=f.l1618:x[3]<=f.l1618;
+    if(touchedTD){f.status='complete';f.endIdx=k;f.endT=x[0];active=null;continue}
+    if(beyond(x[4]))f.confirmed=true;
+    else if(f.confirmed||(f.dir>0?x[4]<f.lo:x[4]>f.hi)){
+      f.status='invalidated';f.endIdx=k;f.endT=x[0];active=null;continue}
+  }
+  return{fields,active,pending:pending||(fields.length?null:{hi:mHi,lo:mLo}),forming:fields.length===0,minRng,
+    capped:!active&&fields.length>=maxFields};
+}
+function cowboyRead(p,i,ms,label){
   const nowM=msEtMins(Date.now());
   const c=(i.candles5m||[]).filter(x=>x&&x[0]&&msEtMins(x[0])>=570&&x[4]>0);
-  const base={sym:i.symbol,state:'WAITING',color:'#8b98a9',reason:'Waiting for session candles — no read yet.',detail:'',chart:null};
+  const base={sym:label||i.symbol,state:'WAITING',color:'#8b98a9',reason:'Waiting for session candles — no read yet.',detail:'',chart:null};
   if(c.length<3||!(i.price>0))return base;
-  /* cumulative session VWAP per candle (typical price x volume) */
   let pv=0,vv=0;const vw=c.map(x=>{const tp=(x[2]+x[3]+x[4])/3,v=x[5]||0;pv+=tp*v;vv+=v;return vv>0?pv/vv:tp});
   const vwapNow=i.vwap>0?i.vwap:vw[vw.length-1];
   const dist=i.price-vwapNow,side=dist>=0?1:-1;
-  const dec=i.symbol==='ES'?1:0;
-  /* crosses: 5m close flips side of cumulative VWAP */
+  const dec=i.symbol==='QQQ'?2:i.symbol==='ES'?1:0;
   const crosses=[];
   for(let k=1;k<c.length;k++){
     const a=c[k-1][4]-vw[k-1],b=c[k][4]-vw[k];
@@ -6735,7 +6809,6 @@ function cowboyRead(p,i,ms){
   }
   const last=crosses[crosses.length-1];
   const dir=last?last.dir:side;
-  /* RSI 14 on 5m closes (simple Wilder smoothing) */
   let rsi=null;
   if(c.length>15){let g=0,l=0;
     for(let k=1;k<=14;k++){const d=c[k][4]-c[k-1][4];if(d>0)g+=d;else l-=d}
@@ -6743,57 +6816,46 @@ function cowboyRead(p,i,ms){
     for(let k=15;k<c.length;k++){const d=c[k][4]-c[k-1][4];
       g=(g*13+Math.max(d,0))/14;l=(l*13+Math.max(-d,0))/14}
     rsi=l===0?100:100-100/(1+g/l);}
-  /* Football Field: traced ONCE from first-hour high/low, then fixed.
-   * Trace window 9:30–10:30 AM ET (prior; PapaJu trace timing still open).
-   * Before 10:30 the field is forming — no field lines, no confirmation. */
-  const trace=c.filter(x=>msEtMins(x[0])<630);
-  const traced=nowM>=630&&trace.length>=6;
-  const dayHi=Math.max(...c.map(x=>x[2])),dayLo=Math.min(...c.map(x=>x[3]));
-  let field=null,zone=null,confirmed=false,invalidated=false,fibVeto=false;
+  const life=cowboyFields(c,vw,i.price);
+  const field=life.active,lastField=life.fields[life.fields.length-1]||null;
+  const traced=life.fields.length>0;
+  let zone=null,confirmed=false,fibVeto=false;
   let fieldTxt='field forming — traced 10:30 AM ET, morning high/low (prior; PapaJu: once established), then fixed';
-  if(traced){
-    const tHi=Math.max(...trace.map(x=>x[2])),tLo=Math.min(...trace.map(x=>x[3]));
-    field=cowboyField(tHi,tLo,dir);
-    if(field){
-      zone=cowboyZone(field.progress(i.price));
-      const lastClose=c[c.length-1][4];
-      const beyond=px=>dir>0?px>field.l618:px<field.l618;
-      confirmed=beyond(lastClose);
-      invalidated=!confirmed&&c.some(x=>beyond(x[4]));
-      fieldTxt=`field ${dir>0?'▲':'▼'} ${zone.label} · .618 ${field.l618.toFixed(dec)} · .786 ${field.l786.toFixed(dec)} · 1.0 ${field.l100.toFixed(dec)} · 1.618 TD ${field.l1618.toFixed(dec)} · ${confirmed?'.618 close confirmed':invalidated?'.618 lost — invalidated':'awaiting 5m close '+(dir>0?'above':'below')+' .618'}`;
-      /* cross into .618 resistance/support with RSI stretched stays alert */
-      if(last&&rsi!=null&&!confirmed){
-        if(dir>0&&i.price<field.l618&&field.l618-i.price<=0.08*field.rng&&rsi>=70)fibVeto=true;
-        if(dir<0&&i.price>field.l618&&i.price-field.l618<=0.08*field.rng&&rsi<=30)fibVeto=true;
-      }
+  if(field){
+    zone=cowboyZone(field.progress(i.price));
+    confirmed=field.confirmed;
+    fieldTxt=`Field #${field.n} ${field.dir>0?'▲ calls':'▼ puts'} field · ${zone.label} · .618 ${field.l618.toFixed(dec)} · .786 ${field.l786.toFixed(dec)} · 1.0 ${field.l100.toFixed(dec)} · 1.618 TD ${field.l1618.toFixed(dec)} · ${confirmed?'.618 close confirmed':'awaiting 5m close '+(field.dir>0?'above':'below')+' .618'}`;
+    if(last&&rsi!=null&&!confirmed&&last.dir===field.dir){
+      if(field.dir>0&&i.price<field.l618&&field.l618-i.price<=0.08*field.rng&&rsi>=70)fibVeto=true;
+      if(field.dir<0&&i.price>field.l618&&i.price-field.l618<=0.08*field.rng&&rsi<=30)fibVeto=true;
     }
+  }else if(lastField){
+    fieldTxt=`Field #${lastField.n} ${lastField.status==='complete'?'🏈 complete':'invalidated'} ${etTime(lastField.endT)} ET · ${life.capped?'field cap reached for today (prior)':'next field forming — needs a fresh swing'}`;
   }
   const rsiTxt=rsi==null?'RSI —':`RSI ${rsi.toFixed(0)}${rsi>=70?' overbought':rsi<=30?' oversold':''}`;
   const dp=i.pressure&&typeof i.pressure.deltaPct==='number'?i.pressure.deltaPct:null;
   const deltaTxt=dp==null?'sampled delta —':`sampled delta ${dp>15?'buyers':dp<-15?'sellers':'balanced'} (${dp>0?'+':''}${dp.toFixed(0)}%)`;
   const crossTxt=last?`last cross ${last.dir>0?'▲ up':'▼ down'} ${etTime(last.t)} ET · ${crosses.length} cross${crosses.length===1?'':'es'} today`:'no VWAP cross yet today';
   const detail=`${Math.abs(dist).toFixed(dec)} pts ${side>0?'above':'below'} VWAP ${vwapNow.toFixed(dec)} · ${crossTxt} · ${fieldTxt} · ${rsiTxt} · ${deltaTxt}`;
-  const chart={sym:i.symbol,dec,dir,traced,field,zone,
-    candles:c.map(x=>[x[0],x[1],x[2],x[3],x[4]]),vw,price:i.price,
-    dayHi,dayLo,formHi:trace.length?Math.max(...trace.map(x=>x[2])):dayHi,
-    formLo:trace.length?Math.min(...trace.map(x=>x[3])):dayLo,
+  const dayHi=Math.max(...c.map(x=>x[2])),dayLo=Math.min(...c.map(x=>x[3]));
+  const chart={sym:i.symbol,dec,dir,life,field,zone,
+    candles:c.map(x=>[x[0],x[1],x[2],x[3],x[4]]),vw,price:i.price,dayHi,dayLo,
     cross:last?{idx:last.idx,dir:last.dir,t:last.t}:null};
-  const out=(state,color,reason)=>({sym:i.symbol,state,color,reason,detail,chart});
+  const out=(state,color,reason)=>({sym:label||i.symbol,state,color,reason,detail,chart});
   if(nowM<570)return out('WAITING','#8b98a9','Before the open — the lane reads from 9:30 AM ET.');
   if(crosses.length>=4)return out('VETOED','#f87171','Stand down — 4+ VWAP crosses today is the chop signature.');
-  if(zone&&zone.key==='touchdown')
-    return out('TOUCHDOWN','#f87171','🏈 Touchdown — price reached the 1.618 line. Play over, full-exit read.');
+  if(!field&&lastField&&lastField.status==='complete')
+    return out('TOUCHDOWN','#f87171',`🏈 Field #${lastField.n} touchdown — 1.618 reached ${etTime(lastField.endT)} ET. Play over, full-exit read. ${life.capped?'Field cap reached today.':'Next field traces once a fresh swing forms.'}`);
   if(!last)return out('WATCHING','#8b98a9','No cross yet — price is '+(side>0?'above':'below')+' VWAP'+(zone?', '+zone.label:'')+'. Lane is watching.');
   const ageMin=(Date.now()-last.t)/60000;
-  const minDist=i.symbol==='ES'?2:8;
+  const minDist=i.symbol==='ES'?2:i.symbol==='QQQ'?0.25:8;
   const continuation=side===last.dir&&Math.abs(dist)>=minDist;
   if(ageMin>45||side!==last.dir)
     return out('WATCHING','#8b98a9',side!==last.dir?'Cross failed — price is back through VWAP. Watching for the next one.':'Last cross is old — watching for a fresh one.');
   if(!continuation)
     return out('ALERT','#fbbf24',`Cross ${last.dir>0?'up':'down'} — waiting on continuation past VWAP.`);
-  /* continuation present: hard gates first (spec section 3) */
   const env=p.environment&&typeof p.environment.score==='number'?p.environment.score:null;
-  const envAgainst=env==null?0:-last.dir*env; /* >0 means environment fights the cross */
+  const envAgainst=env==null?0:-last.dir*env;
   if(ms&&ms.state==='CONFIRMED')return out('VETOED','#f87171','Chop market — no long premium. Alert logged, hands off.');
   const cnx=p.catalysts&&p.catalysts.next;
   if(cnx&&cnx.impact==='High'&&Math.abs((cnx.at-Date.now())/60000)<=15)
@@ -6801,13 +6863,14 @@ function cowboyRead(p,i,ms){
   if(envAgainst>25)return out('VETOED','#f87171','Environment is against this cross — alert only.');
   if(fibVeto)return out('VETOED','#f87171','Crossing into the .618 line with RSI stretched — alert only until a 5m close confirms.');
   if(nowM>=690&&nowM<780)return out('VETOED','#f87171','Lunch chop window — the lane sits this out.');
-  /* Football Field confirmation: 5m close beyond .618, held */
   if(!traced)
     return out('ALERT','#fbbf24','Cross with continuation — field still forming — traced 10:30 AM ET once morning high/low established. Alert only until then.');
-  if(invalidated)
-    return out('ALERT','#fbbf24','Cross with continuation, but the 5m close back through .618 invalidated Fib confirmation — alert only.');
+  if(!field)
+    return out('ALERT','#fbbf24',`Cross with continuation — Field #${lastField.n} ${lastField.status}, next field still forming. Alert only until it traces.`);
+  if(last.dir!==field.dir)
+    return out('ALERT','#fbbf24',`Cross ${last.dir>0?'up':'down'} fights the ${field.dir>0?'calls':'puts'} field (Field #${field.n}) — alert only.`);
   if(!confirmed)
-    return out('ALERT','#fbbf24',`Cross with continuation — awaiting 5m close ${dir>0?'above':'below'} .618 (${field.l618.toFixed(dec)}) to confirm. Wick through doesn't count.`);
+    return out('ALERT','#fbbf24',`Cross with continuation — awaiting 5m close ${field.dir>0?'above':'below'} .618 (${field.l618.toFixed(dec)}) to confirm Field #${field.n}. Wick through doesn't count.`);
   if(envAgainst>15)return out('ALERT','#fbbf24','Cross + .618 confirmed, but environment leans against it — alert only.');
   const vols=c.slice(0,last.idx).map(x=>x[5]||0).filter(v=>v>0).sort((a,b)=>a-b);
   const medVol=vols.length?vols[Math.floor(vols.length/2)]:0;
@@ -6818,35 +6881,45 @@ function cowboyRead(p,i,ms){
     return out('ALERT','#fbbf24','Chop watch — only a Grade A engine read upgrades this alert.');
   if(grade!=='A'&&grade!=='B')
     return out('ALERT','#fbbf24','Cross + .618 confirmed — engine grade below B, alert only.');
-  return out('CANDIDATE','#4ade80',`Cross ${last.dir>0?'up':'down'} with continuation, .618 close confirmed (${zone.label}), gates clear, Grade ${grade} engine — candidate, engines still decide.`);
+  return out('CANDIDATE','#4ade80',`Cross ${last.dir>0?'up':'down'} with continuation, Field #${field.n} .618 close confirmed (${zone.label}), gates clear, Grade ${grade} engine — candidate, engines still decide.`);
 }
-/* Live mini chart: session price + VWAP + fixed Football Field lines.
- * Canvas, redrawn on the existing render tick from page candle state —
- * no new data pulls. Missing data shows a waiting label, never fake lines. */
 function cowboyDrawChart(cv,ch){
   if(!cv||!ch||!ch.candles||ch.candles.length<3)return;
   const dpr=window.devicePixelRatio||1;
-  const W=cv.clientWidth||320,H=140;
+  const W=cv.clientWidth||320,H=200;
   cv.width=W*dpr;cv.height=H*dpr;
   const g=cv.getContext('2d');g.scale(dpr,dpr);
-  const gut=96,pad=6,pw=W-gut-pad;
-  const cs=ch.candles;
+  const gut=104,pad=6,pw=W-gut-pad;
+  const cs=ch.candles,life=ch.life||{fields:[]};
   let lo=Math.min(ch.dayLo,...ch.vw),hi=Math.max(ch.dayHi,...ch.vw);
-  if(ch.field){lo=Math.min(lo,ch.field.l1618,ch.field.lo);hi=Math.max(hi,ch.field.l1618,ch.field.hi);}
-  else{lo=Math.min(lo,ch.formLo);hi=Math.max(hi,ch.formHi);}
+  for(const f of life.fields.slice(-3)){
+    lo=Math.min(lo,f.l1618,f.lo);hi=Math.max(hi,f.l1618,f.hi);}
+  if(life.pending){lo=Math.min(lo,life.pending.lo);hi=Math.max(hi,life.pending.hi);}
   lo=Math.min(lo,ch.price);hi=Math.max(hi,ch.price);
   const span=(hi-lo)||1;lo-=span*.04;hi+=span*.04;
   const X=k=>pad+(cs.length===1?pw/2:k/(cs.length-1)*pw);
   const Y=v=>pad+(hi-v)/(hi-lo)*(H-2*pad);
   g.fillStyle='rgba(0,0,0,.25)';g.fillRect(0,0,W,H);
-  const hline=(v,color,label,dash)=>{
+  const hline=(v,color,label,dash,alpha)=>{
+    g.globalAlpha=alpha==null?1:alpha;
     g.strokeStyle=color;g.lineWidth=1;g.setLineDash(dash||[]);
     g.beginPath();g.moveTo(pad,Y(v));g.lineTo(pad+pw,Y(v));g.stroke();g.setLineDash([]);
-    g.fillStyle=color;g.font='10px monospace';
-    g.fillText(label+' '+v.toFixed(ch.dec),pad+pw+5,Y(v)+3);};
+    if(label){g.fillStyle=color;g.font='10px monospace';
+      g.fillText(label+' '+v.toFixed(ch.dec),pad+pw+5,Y(v)+3);}
+    g.globalAlpha=1;};
+  const archived=life.fields.filter(f=>f.status!=='active').slice(-2);
+  for(const f of archived){
+    hline(f.l618,'#4ade80',null,null,.28);
+    hline(f.l786,'#60a5fa',null,null,.28);
+    hline(f.l100,'#facc15',null,null,.28);
+    hline(f.l1618,'#f87171',null,null,.28);
+    g.globalAlpha=.75;g.fillStyle='#8b98a9';g.font='10px monospace';
+    g.fillText(`Field #${f.n} ${f.status==='complete'?'🏈 complete':'invalidated'} ${etTime(f.endT)}`,
+      pad+4,Math.max(12,Math.min(H-6,Y(f.l618)-4)));
+    g.globalAlpha=1;
+  }
   if(ch.field){
     const f=ch.field;
-    /* red zone shading beyond 1.0 toward touchdown */
     g.fillStyle='rgba(239,68,68,.13)';
     const y1=Y(f.l100),y2=Y(f.l1618);
     g.fillRect(pad,Math.min(y1,y2),pw,Math.abs(y2-y1));
@@ -6856,23 +6929,26 @@ function cowboyDrawChart(cv,ch){
     hline(f.l1618,'#f87171','1.618 TD');
     hline(f.hi,'#8b98a9','trace hi',[2,3]);
     hline(f.lo,'#8b98a9','trace lo',[2,3]);
-  }else{
-    hline(ch.formHi,'#8b98a9','forming hi',[2,3]);
-    hline(ch.formLo,'#8b98a9','forming lo',[2,3]);
+    g.fillStyle='#e6edf3';g.font='bold 11px sans-serif';
+    g.fillText(`Field #${f.n} ${f.dir>0?'▲ calls':'▼ puts'} field`,pad+4,16);
+  }else if(life.pending){
+    hline(life.pending.hi,'#8b98a9','forming hi',[2,3]);
+    hline(life.pending.lo,'#8b98a9','forming lo',[2,3]);
     g.fillStyle='#8b98a9';g.font='11px sans-serif';
-    g.fillText('field forming — traced 10:30 AM ET, morning high/low, then fixed',pad+4,16);
+    g.fillText(life.fields.length?'next field forming — needs a fresh swing'
+      :'field forming — traced 10:30 AM ET, morning high/low, then fixed',pad+4,16);
+  }else if(life.capped){
+    g.fillStyle='#8b98a9';g.font='11px sans-serif';
+    g.fillText('field cap reached for today (prior) — no new field',pad+4,16);
   }
-  /* VWAP */
   g.strokeStyle='#22d3ee';g.lineWidth=1;g.setLineDash([5,4]);g.beginPath();
   ch.vw.forEach((v,k)=>k?g.lineTo(X(k),Y(v)):g.moveTo(X(k),Y(v)));
   g.stroke();g.setLineDash([]);
   g.fillStyle='#22d3ee';g.font='10px monospace';
   g.fillText('VWAP',pad+4,Y(ch.vw[ch.vw.length-1])-4);
-  /* price line (5m closes, proxy) */
   g.strokeStyle='#e6edf3';g.lineWidth=1.6;g.beginPath();
   cs.forEach((x,k)=>k?g.lineTo(X(k),Y(x[4])):g.moveTo(X(k),Y(x[4])));
   g.stroke();
-  /* last VWAP cross marker */
   if(ch.cross&&cs[ch.cross.idx]){
     const cx=X(ch.cross.idx),cy=Y(cs[ch.cross.idx][4]);
     g.strokeStyle='rgba(251,191,36,.55)';g.lineWidth=1;g.setLineDash([3,3]);
@@ -6882,21 +6958,28 @@ function cowboyDrawChart(cv,ch){
     else{g.moveTo(cx,cy+9);g.lineTo(cx-4,cy+2);g.lineTo(cx+4,cy+2);}
     g.closePath();g.fill();
   }
-  /* current price dot */
   g.fillStyle='#fbbf24';g.beginPath();
   g.arc(X(cs.length-1),Y(ch.price),3.5,0,7);g.fill();
   g.strokeStyle='#000';g.lineWidth=1;g.stroke();
 }
 function cowboyCard(p){
   let ms=null;try{ms=marketStatus(p)}catch(e){}
-  const rows=(p.instruments||[]).filter(i=>i.symbol==='ES'||i.symbol==='NQ')
+  const insts=p.instruments||[];
+  const rows=['ES','NQ'].map(s=>insts.find(i=>i.symbol===s)).filter(Boolean)
     .map(i=>{try{return cowboyRead(p,i,ms)}catch(e){
       return{sym:i.symbol,state:'WAITING',color:'#8b98a9',reason:'Waiting for session candles — no read yet.',detail:'',chart:null}}});
-  if(typeof document!=='undefined'){
-    const data={};rows.forEach(r=>{if(r.chart)data[r.sym]=r.chart});
-    setTimeout(()=>{for(const s in data){
-      try{cowboyDrawChart(document.getElementById('cowboy-chart-'+s),data[s])}catch(e){}
-    }},0);
+  const qqq=(((p.mag7||{}).names)||[]).find(n=>n.symbol==='QQQ');
+  const qqqOk=qqq&&qqq.price>0&&(qqq.candles5m||[]).length>=3;
+  const chartInst=qqqOk?qqq:insts.find(i=>i.symbol==='NQ');
+  const chartLabel=qqqOk?"QQQ (the Q's)":"Q's (NQ proxy)";
+  const chartNote=qqqOk
+    ?"QQQ chart · XYZ100 proxy candles scaled to QQQ price — not QQQ prints"
+    :"Q's chart · NQ proxy candles — QQQ candles unavailable, never faked";
+  let q=null;
+  if(chartInst){try{q=cowboyRead(p,chartInst,ms,chartLabel)}catch(e){q=null}}
+  if(q&&q.chart&&typeof document!=='undefined'){
+    const ch=q.chart;
+    setTimeout(()=>{try{cowboyDrawChart(document.getElementById('cowboy-chart-qs'),ch)}catch(e){}},0);
   }
   return `<div class="card" id="cowboy-card" style="padding:10px 14px">
 <div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
@@ -6905,11 +6988,15 @@ function cowboyCard(p){
 ${rows.map(r=>`<div style="padding:6px 0;border-top:1px solid var(--border)">
 <span style="font-weight:900;color:${r.color}">${r.sym} · ${r.state}</span>
 <span class="small" style="margin-left:8px">${r.reason}</span>
-${r.chart?`<canvas id="cowboy-chart-${r.sym}" style="width:100%;height:140px;display:block;margin-top:6px;border-radius:8px"></canvas>
-<div class="mono mut" style="font-size:11px">live proxy 5m price · cyan VWAP · Football Field traced 10:30 AM ET — morning high/low (prior, PapaJu: once established), then fixed · ▲▼ last VWAP cross</div>`
-:`<div class="mut small" style="margin-top:6px">Chart waiting for session candles — never faked.</div>`}
 <div class="mono mut small">${r.detail}</div></div>`).join('')}
-<div class="mut" style="font-size:11px;margin-top:3px">Alert only — the engines decide. Display-only, no vote or sizing effect · .618 needs a 5m close beyond it to confirm, close back invalidates · 10:30 AM ET trace + puts mirror are uncalibrated priors, still grading · sampled delta is inferred, not footprint</div></div>`;
+<div style="padding:6px 0;border-top:1px solid var(--border)">
+<span style="font-weight:900;color:${q?q.color:'#8b98a9'}">${chartLabel} · ${q?q.state:'WAITING'}</span>
+<span class="small" style="margin-left:8px">${q?q.reason:'Waiting for session candles — no read yet.'}</span>
+${q&&q.chart?`<canvas id="cowboy-chart-qs" style="width:100%;height:200px;display:block;margin-top:6px;border-radius:8px"></canvas>
+<div class="mono mut" style="font-size:11px">${chartNote} · cyan VWAP · active field bright, finished fields faded · new field auto-traces after touchdown/invalidation (Fresh extension; PapaJu original: day's field is set) · ▲▼ last VWAP cross</div>`
+:`<div class="mut small" style="margin-top:6px">Chart waiting for session candles — never faked.</div>`}
+<div class="mono mut small">${q?q.detail:''}</div></div>
+<div class="mut" style="font-size:11px;margin-top:3px">Alert only — the engines decide. Display-only, no vote or sizing effect · .618 needs a 5m close beyond it to confirm, close back invalidates, 1.618 touchdown ends the play · auto-retrace = Fresh extension; PapaJu original: day's field is set · 10:30 AM ET trace, trend direction (VWAP + structure), re-trace swing and field cap are uncalibrated priors, still grading · sampled delta is inferred, not footprint</div></div>`;
 }
 /* COWBOY-END */
 
