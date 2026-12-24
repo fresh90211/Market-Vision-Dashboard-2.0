@@ -75,23 +75,23 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 #mvNavToggle{display:none;position:fixed;right:14px;bottom:14px;z-index:9001;width:52px;height:52px;border-radius:50%;border:2px solid var(--accent);background:#0d121c;color:var(--accent);font-size:22px;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.55)}
 .card{scroll-margin-top:14px}
 @media(min-width:1100px){body{padding-right:178px}}
-@media(max-width:1099px){#mvNavToggle{display:block}#mvSideNav{top:auto;bottom:76px;right:14px;width:190px;transform:translateX(calc(100% + 24px));transition:transform .25s ease}#mvSideNav.open{transform:translateX(0)}}
+@media(max-width:1099px){body{padding-right:58px}#mvNavToggle{display:block;right:8px;bottom:auto;top:10px;width:40px;height:40px;font-size:17px}#mvSideNav{top:58px;right:6px;width:44px;padding:6px 4px;transition:width .25s ease}#mvSideNav .mvNavTitle{display:none}#mvSideNav button,#mvSideNav a.mvNavLink{font-size:0;text-align:center;padding:7px 2px;min-height:36px}#mvSideNav button::before{content:attr(data-short);font-size:10px;font-weight:800;letter-spacing:.02em}#mvSideNav a.mvNavLink::before{content:"↗";font-size:13px}#mvSideNav.open{width:178px;padding:10px}#mvSideNav.open .mvNavTitle{display:block}#mvSideNav.open button,#mvSideNav.open a.mvNavLink{font-size:13px;text-align:left;padding:6px 9px}#mvSideNav.open button::before,#mvSideNav.open a.mvNavLink::before{content:""}}
 @media (prefers-reduced-motion:reduce){#mvSideNav{transition:none}}
 </style></head><body><nav id="mvSideNav" aria-label="Quick jump to section"><div class="mvNavTitle">Jump to</div>
-<button data-mvnav="market-status">Market Status</button>
-<button data-mvnav="signals">Signals</button>
-<button data-mvnav="cowboy-card">🤠 Cowboy Card</button>
-<button data-mvnav="environment">Environment</button>
-<button data-mvnav="stocks-on-watch">👀 Stocks on Watch</button>
-<button data-mvnav="daily-brief">Daily Brief</button>
-<button data-mvnav="moc">MOC</button>
-<button data-mvnav="orb">ORB</button>
-<button data-mvnav="goal">Goal &amp; Stops</button>
-<button data-mvnav="gamma">Gamma</button>
-<button data-mvnav="mag7">MAG-7</button>
-<button data-mvnav="tape">Tape</button>
-<button data-mvnav="details">Charts &amp; Detail</button>
-<button data-mvnav="report-card">Report Card</button>
+<button data-mvnav="market-status" data-short="MS" title="Market Status">Market Status</button>
+<button data-mvnav="signals" data-short="SIG" title="Signals">Signals</button>
+<button data-mvnav="cowboy-card" data-short="🤠" title="Cowboy Card">🤠 Cowboy Card</button>
+<button data-mvnav="environment" data-short="ENV" title="Environment">Environment</button>
+<button data-mvnav="stocks-on-watch" data-short="👀" title="Stocks On Watch">👀 Stocks on Watch</button>
+<button data-mvnav="daily-brief" data-short="📰" title="Daily Brief">Daily Brief</button>
+<button data-mvnav="moc" data-short="MOC" title="Moc">MOC</button>
+<button data-mvnav="orb" data-short="ORB" title="Orb">ORB</button>
+<button data-mvnav="goal" data-short="GOAL" title="Goal">Goal &amp; Stops</button>
+<button data-mvnav="gamma" data-short="Γ" title="Gamma">Gamma</button>
+<button data-mvnav="mag7" data-short="MAG" title="Mag7">MAG-7</button>
+<button data-mvnav="tape" data-short="TAPE" title="Tape">Tape</button>
+<button data-mvnav="details" data-short="CHT" title="Details">Charts &amp; Detail</button>
+<button data-mvnav="report-card" data-short="RC" title="Report Card">Report Card</button>
 <div class="mvNavSep"></div>
 <a class="mvNavLink" href="earnings.html">📅 Earnings</a>
 <a class="mvNavLink" href="trading-plan.html" target="_blank" rel="noopener">🧭 Trading Plan</a>
