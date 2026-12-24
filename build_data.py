@@ -227,6 +227,10 @@ def refresh_tape(data):
     build_day_brief(data)
     build_catalysts(data)
     try:
+        build_stocks_on_watch(data)
+    except Exception as e:
+        print("stocks on watch failed (keeping prior block):", e)
+    try:
         build_moc(data)
     except Exception as e:  # fail-open: keep prior moc block, never kill build
         print("moc build failed (keeping prior block):", e)
@@ -1147,6 +1151,29 @@ def build_session_clock(data):
         "note": "Refined session map Dec 22; live confirmation and plan state override the clock. Silver Bullet (3-4, 10-11, 14-15 ET) secondary."}
     return data["payload"]["sessionClock"]
 
+
+
+def build_stocks_on_watch(data):
+    """Stocks on Watch (Fresh Dec 23 2026): curated hot names from Daily
+    Brief / Earnings Playbook / Biotech dashboard / week narrative.
+    Source of truth is stocks_on_watch.json beside this builder; update that
+    file and the next seed refresh carries it into payload.stocksOnWatch.
+    Fail-open: missing/bad file keeps the prior block (page also has a dated
+    curated fallback). Display only, sentiment uncalibrated."""
+    p = data["payload"]
+    for path in (os.path.join(BASE, "stocks_on_watch.json"),
+                 os.path.join(SITE, "stocks_on_watch.json")):
+        try:
+            block = json.load(open(path))
+            if isinstance(block, dict) and block.get("names"):
+                p["stocksOnWatch"] = block
+                print("stocks on watch:", len(block["names"]), "names, as of",
+                      block.get("asOf"))
+                return p["stocksOnWatch"]
+        except Exception:
+            continue
+    print("stocks on watch: no readable stocks_on_watch.json; prior block kept")
+    return p.get("stocksOnWatch")
 
 def build_catalysts(data):
     """Catalyst heads-up strip (Fresh Dec 14 1:22 PM ET): scheduled movers

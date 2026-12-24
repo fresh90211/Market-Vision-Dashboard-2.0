@@ -5834,6 +5834,23 @@ ${(e.gateEffects||[]).length?`<ul>${e.gateEffects.map(g=>`<li>${esc(g)}</li>`).j
 ${sits.length?`<h2 class="ph" style="margin-top:10px">Overriding / capping votes right now</h2>${sits.map(r=>`<p class="small" style="margin:4px 0">✋ <b>${esc(r.title)}</b> — ${esc(r.effect||'')}</p>`).join('')}`:''}
 <p class="small mut">${esc(p.cross.agreement)} · ${esc(p.cross.riskRead||'')}</p></div></div></div>`}
 
+/* Stocks on Watch (Fresh, Dec 23 2026): hot names by sentiment/narrative from
+   Daily Brief + Earnings Playbook + Biotech dashboard + week narrative.
+   Seed-driven: payload.stocksOnWatch (builder loads stocks_on_watch.json);
+   dated curated fallback below if seed block absent. Display only, no vote,
+   sentiment uncalibrated, analysis only — not a buy/sell call. */
+const STOCKS_ON_WATCH_DEFAULT={"asOf":"2026-12-23","names":[{"catalyst":"China rare-earth / chip export headlines","sentiment":"bullish","source":"Daily Brief","sourceDate":"2026-12-23","ticker":"MP","why":"Rare-earth bid: China weighing export curbs in chip-bill retaliation; +5.6% premarket Dec 23"},{"catalyst":"China rare-earth / chip export headlines","sentiment":"bullish","source":"Daily Brief","sourceDate":"2026-12-23","ticker":"CRML","why":"Critical Metals +11% premarket Dec 23 on the same rare-earth retaliation narrative \u2014 highest beta of the group"},{"catalyst":"New home sales / rates","sentiment":"bearish","source":"Daily Brief","sourceDate":"2026-12-23","ticker":"KBH","why":"Q4 miss Dec 23: EPS $1.07 vs ~$1.21 expected, net orders -24%, cancellations 25% as 5%+ yields bite housing"},{"catalyst":"Chip export-control scope decision","sentiment":"neutral","source":"Week Narrative","sourceDate":"2026-12-23","ticker":"NVDA","why":"Two-way swing name: narrower Trump chip-curb stance + reported SpaceX demand vs S&P downgrade to AA- and export overhang; chips stabilizing after Tuesday rout"},{"catalyst":"Post-earnings reaction","sentiment":"neutral","source":"Earnings","sourceDate":"2026-12-22","ticker":"EPAC","why":"Only Tier-2 earnings name with a priced move this holiday week (reported Dec 22, IV ~42%, \u00b18.4% implied) \u2014 reaction/IV-crush watch; no Tier-1 names this week"},{"catalyst":"Phase 3 start Q1 2027 \u2014 nearest of the Phase 2\u21923 group","sentiment":"bullish","source":"Biotech","sourceDate":"2026-12-14","ticker":"ORKA","why":"ORKA-001 psoriasis Phase 2a Week 52: 71% PASI 100, durability with no dose since induction"},{"catalyst":"Phase 3 vs IVIg planned 2027","sentiment":"bullish","source":"Biotech","sourceDate":"2026-12-09","ticker":"DNTH","why":"Claseprubart MMN Phase 2 positive both doses p<0.0001; third positive neuromuscular readout in 15 months"},{"catalyst":"Global Phase 3 IH planned 2027","sentiment":"bullish","source":"Biotech","sourceDate":"2026-12-16","ticker":"ALKS","why":"Alixorexton Phase 2 Vibrance-3 met primary + secondary endpoints in idiopathic hypersomnia; already Phase 3 in narcolepsy"},{"catalyst":"Two Phase 3 trials by mid-2027","sentiment":"bullish","source":"Biotech","sourceDate":"2026-12-12","ticker":"IRON","why":"Selcodebart Phase 2 RALLY-MF strong at ASH; end-of-Phase-2 FDA meeting done, design aligned (single-arm data)"},{"catalyst":"Ulixacaltamide PDUFA Jan 29, 2027","sentiment":"neutral","source":"Biotech","sourceDate":"2026-12-16","ticker":"PRAX","why":"Ulixacaltamide essential-tremor decision ahead, but relutrigine CRL (Dec 16) is the overhang \u2014 binary both ways"}],"note":"Curated from D.O.S. Morning Brief Dec 23, 2026, Earnings Playbook week of Dec 21-25, 2026, and Biotech Pipeline Dashboard programs/catalysts. Sentiment is narrative read, uncalibrated. Analysis only \u2014 watch list, not a buy/sell call. Update this file (stocks_on_watch.json) and the seed builder carries it into payload.stocksOnWatch on the next refresh."};
+function stocksWatchCard(p){const w=(p&&p.stocksOnWatch&&Array.isArray(p.stocksOnWatch.names)&&p.stocksOnWatch.names.length)?p.stocksOnWatch:STOCKS_ON_WATCH_DEFAULT;
+const groups=['Daily Brief','Week Narrative','Earnings','Biotech'];
+const tone=s=>s==='bullish'?'#4ade80':s==='bearish'?'#f87171':'#a8a29e';
+const arrow=s=>s==='bullish'?'▲ bullish':s==='bearish'?'▼ bearish':'◆ neutral';
+const row=n=>`<div style="padding:6px 0;border-top:1px solid var(--border)"><div class="row spread" style="flex-wrap:nowrap;gap:8px"><span><b class="mono" style="font-size:16px">${esc(n.ticker)}</b> <span class="chip" style="border:1px solid ${tone(n.sentiment)};color:${tone(n.sentiment)}">${arrow(n.sentiment)}</span></span><span class="mut small" style="text-align:right">${esc(n.catalyst||'')}</span></div><div class="small" style="margin-top:2px">${esc(n.why||'')}</div><div class="mut small">${esc(n.source||'')} · ${esc(n.sourceDate||'')}</div></div>`;
+return `<div class="card" id="stocks-on-watch"><div class="row spread"><h2 class="ph" style="margin:0">👀 Stocks on Watch — hot names, sentiment &amp; narrative</h2><span class="mono mut small">as of ${esc(w.asOf||'')}</span></div>
+<p class="mut small" style="margin:4px 0">From the Daily Brief, Earnings Playbook, Biotech dashboard and the week's narrative. Sentiment is a narrative read, uncalibrated — watch list only, not a buy/sell call, no vote in the signals.</p>
+${groups.map(g=>{const rows=w.names.filter(n=>n.source===g);return rows.length?`<h2 class="ph" style="margin-top:10px">${g}</h2>${rows.map(row).join('')}`:''}).join('')}
+${w.names.some(n=>!groups.includes(n.source))?`<h2 class="ph" style="margin-top:10px">Other</h2>${w.names.filter(n=>!groups.includes(n.source)).map(row).join('')}`:''}
+<p class="mut small" style="margin-top:8px">${esc(w.note||'')}</p></div>`}
+
 function greeksAge(p){const g=p.greeks;if(!g||!g.asOf)return null;return Math.round((Date.now()-g.asOf)/60000);}
 function greeksCard(sym,p){const g=p.greeks,v=g?.symbols?.[sym];const age=greeksAge(p);
 if(!v)return `<div class="card"><h2 class="ph">${sym} dealer gamma — Tradier</h2><p class="mut small">No Tradier chain in this seed yet — next hourly refresh populates it. Nothing estimated.</p></div>`;
@@ -7065,6 +7082,7 @@ ${cowboyCard(p)}
 ${mocCard(p)}
 ${dayBriefCard(p)}
 ${envCard(p)}
+${stocksWatchCard(p)}
 ${goalCard(d)}
 <div class="grid2">${p.instruments.map(orbCard).join('')}</div>
 ${greeksGrid(p)}
