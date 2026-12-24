@@ -12,7 +12,7 @@ on:
     - cron: "2,17,32,47 13-21 * * 1-5"   # backup starts; gate + concurrency dedupe
   workflow_dispatch:
   push:
-  paths: [".github/restart.txt"]
+    paths: [".github/restart.txt"]
 permissions:
   contents: write
   actions: write
