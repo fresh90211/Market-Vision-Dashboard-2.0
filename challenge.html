@@ -1,0 +1,184 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
+<title>January Challenge — Market Vision</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0e14;--surface:#11161f;--tx:#e6edf3;--dim:#8b98a9;--border:#1e2735;--accent:#22d3ee;
+--grn:#4ade80;--red:#f87171;--amb:#fbbf24}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:12px 16px}
+.wrap{max-width:72rem;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+.card{background:linear-gradient(180deg,#131a26,#10151f);border:1px solid var(--border);border-radius:14px;padding:16px 18px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+h1{font-family:"Space Grotesk",Inter,sans-serif;font-size:26px;margin:0}
+h2.ph{font-family:"Space Grotesk",Inter,sans-serif;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.16em;color:var(--dim);margin:0 0 12px;padding-left:10px;border-left:3px solid var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.grid2{display:grid;grid-template-columns:1fr;gap:12px}@media(min-width:900px){.grid2{grid-template-columns:1fr 1fr}}
+.mut{color:var(--dim)}.small{font-size:12px}.pos{color:var(--grn)}.neg{color:var(--red)}.warn{color:var(--amb)}
+.big{font-family:"Space Grotesk",Inter,sans-serif;font-size:24px;font-weight:700}
+.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
+.inset{background:rgba(0,0,0,.35);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+button{min-height:34px;background:transparent;border:1px solid var(--border);color:var(--dim);border-radius:8px;padding:4px 12px;cursor:pointer;font:inherit;font-size:13px}
+button.cy{border-color:var(--accent);color:var(--accent);font-weight:600}
+input,select,textarea{width:100%;min-height:34px;background:rgba(0,0,0,.3);border:1px solid var(--border);color:var(--tx);border-radius:6px;padding:5px 8px;font:inherit}
+label{display:block;font-size:12px;color:var(--dim);margin:8px 0 3px}
+table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px 6px;text-align:right}td:first-child,th:first-child{text-align:left}
+tr+tr td{border-top:1px solid var(--border)}
+.bar{height:10px;background:rgba(0,0,0,.4);border:1px solid var(--border);border-radius:999px;overflow:hidden}
+.bar>div{height:100%;background:linear-gradient(90deg,var(--accent),var(--grn))}
+.chk{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--border)}
+.chk:first-of-type{border-top:none}
+a{color:var(--accent)}
+</style></head><body><div class="wrap" id="app"></div>
+<script>
+"use strict";
+const KEY="mv_january_challenge_v1";
+const START=200, GOAL=10000, DAYS=20, RATE=0.20;
+const PACE=Math.pow(GOAL/START,1/DAYS)-1; // ~21.6%
+const TYPES={"qualifying":"Qualifying day","skipped-chop":"Skipped — chop","skipped-no-setup":"Skipped — no setup","attempted-loss":"Attempted — loss (skipped)"};
+let state=load();
+let editingId=null;
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.entries))return s;}catch(e){}return{entries:[],check:{}};}
+function save(){localStorage.setItem(KEY,JSON.stringify(state));}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function money(n){return (n<0?"-$":"$")+Math.abs(n).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});}
+function sorted(){return [...state.entries].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);}
+function derive(){
+  let bal=START,q=0,peak=START,maxDD=0;const rows=[];
+  for(const e of sorted()){
+    const pnl=Number(e.pnl)||0;const before=bal;bal+=pnl;
+    const isQ=e.type==="qualifying";if(isQ)q++;
+    peak=Math.max(peak,bal);maxDD=Math.max(maxDD,peak-bal);
+    rows.push({...e,before,after:bal,qCount:isQ?q:null,pct:before?100*pnl/before:0});
+  }
+  const qRows=rows.filter(r=>r.type==="qualifying");
+  const wins=qRows.filter(r=>r.pnl>0),losses=qRows.filter(r=>r.pnl<0);
+  const first=rows.length?rows[0].date:null,last=rows.length?rows[rows.length-1].date:null;
+  const cal=first?Math.round((new Date(last)-new Date(first))/864e5)+1:0;
+  return{rows,bal,q,cal,maxDD,
+    green:wins.length,red:losses.length,
+    winRate:qRows.length?100*wins.length/qRows.length:null,
+    avgWin:wins.length?wins.reduce((s,r)=>s+r.pnl,0)/wins.length:null,
+    avgLoss:losses.length?losses.reduce((s,r)=>s+r.pnl,0)/losses.length:null,
+    best:rows.length?Math.max(...rows.map(r=>r.pnl)):null,
+    worst:rows.length?Math.min(...rows.map(r=>r.pnl)):null};
+}
+function targetAt(day,rate){return START*Math.pow(1+rate,day);}
+function render(){
+  const d=derive();
+  const prog=Math.min(100,Math.max(0,100*(d.bal-START)/(GOAL-START)));
+  const started=d.rows.length>0;
+  const curveRows=[];
+  for(let i=1;i<=DAYS;i++){
+    const actual=d.rows.find(r=>r.qCount===i);
+    curveRows.push(`<tr><td>Day ${i}</td><td class="mono">${money(targetAt(i,RATE))}</td><td class="mono">${money(targetAt(i,PACE))}</td><td class="mono">${actual?money(actual.after):'<span class="mut">—</span>'}</td><td>${actual?(actual.after>=targetAt(i,RATE)?'<span class="pos">on pace</span>':'<span class="warn">behind</span>'):''}</td></tr>`);
+  }
+  const checks=[["friendly","Market Status TRADER FRIENDLY?"],["candidate","Cowboy Card CANDIDATE (Grade B+, A = full size)?"],["env","Environment not hostile?"],["blackout","No major-print blackout?"],["spread","Spread small vs target?"]];
+  const allYes=checks.every(([k])=>state.check[k]==="yes");
+  document.getElementById("app").innerHTML=`
+  <div class="card">
+    <div class="lbl">Market Vision · separate challenge capital · aggressive with guardrails</div>
+    <h1>🏆 January Challenge — $200 → $10k</h1>
+    <p class="mut" style="margin:6px 0">Rolling <b>20 qualifying trading days</b>. +20% portfolio only on great-setup, trader-friendly days. Chop days are skipped and pushed to the end — however long it takes. ${started?"":"<b>Not started yet</b> — seed state, $200, 0 days."}</p>
+    <div class="bar"><div style="width:${prog}%"></div></div>
+    <div class="grid" style="margin-top:14px">
+      <div class="inset"><div class="lbl">Qualifying days</div><div class="big">${d.q} / ${DAYS}</div></div>
+      <div class="inset"><div class="lbl">Calendar days elapsed</div><div class="big">${d.cal}</div></div>
+      <div class="inset"><div class="lbl">Current balance</div><div class="big">${money(d.bal)}</div></div>
+      <div class="inset"><div class="lbl">Progress to $10k</div><div class="big">${prog.toFixed(1)}%</div></div>
+      <div class="inset"><div class="lbl">Next day target (+20%)</div><div class="big">${money(d.bal*1.2)}</div><div class="small mut">gain needed ${money(d.bal*0.2)}</div></div>
+    </div>
+    <p class="small mut">Honest math: 20 days at +20% = $7,668. $10k needs ~21.6% a day or extra qualifying days — rolling format absorbs it. A skipped day's loss stays in the balance. Analysis only; Fresh places every trade.</p>
+    <a href="index.html"><button class="cy">← Market Vision</button></a>
+    <a href="trading-plan.html"><button>🧭 Trading Plan</button></a>
+  </div>
+
+  <div class="grid2">
+    <div class="card"><h2 class="ph">Today — does it qualify?</h2>
+      ${checks.map(([k,label])=>`<div class="chk"><span>${label}</span><span>
+        <button class="${state.check[k]==="yes"?"cy":""}" onclick="setCheck('${k}','yes')">Yes</button>
+        <button class="${state.check[k]==="no"?"cy":""}" onclick="setCheck('${k}','no')">No</button></span></div>`).join("")}
+      <p style="margin:10px 0 0"><b class="${allYes?"pos":"warn"}">${allYes?"✅ Qualifying day — guardrails on, swing only at the candidate.":"⛔ Not qualifying yet — no swing. Chop day, no trades, $0 = green decision."}</b></p>
+      <p class="small mut">Guardrails: separate $200 only · hard premium stop 15–20% · daily loss ends the day · never size up after a loss · max 3 trades, 2 per direction · +20% hit = day done · QQQ flat before 3:55 PM ET. Pause at $100 balance or 3 straight red qualifying days.</p>
+    </div>
+    <div class="card"><h2 class="ph">Stats</h2>
+      <div class="grid">
+        <div><div class="lbl">Green qualifying</div><div class="big pos">${d.green}</div></div>
+        <div><div class="lbl">Red qualifying</div><div class="big neg">${d.red}</div></div>
+        <div><div class="lbl">Win rate (qualifying)</div><div class="big">${d.winRate==null?"—":d.winRate.toFixed(0)+"%"}</div></div>
+        <div><div class="lbl">Avg win / loss</div><div class="big" style="font-size:17px">${d.avgWin==null?"—":money(d.avgWin)} / ${d.avgLoss==null?"—":money(d.avgLoss)}</div></div>
+        <div><div class="lbl">Max drawdown</div><div class="big">${money(d.maxDD)}</div></div>
+        <div><div class="lbl">Best / worst day</div><div class="big" style="font-size:17px">${d.best==null?"—":money(d.best)} / ${d.worst==null?"—":money(d.worst)}</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card"><h2 class="ph">${editingId?"Edit entry":"Log a day"}</h2>
+    <div class="grid">
+      <div><label>Date</label><input type="date" id="f-date"></div>
+      <div><label>Day type</label><select id="f-type">${Object.entries(TYPES).map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select></div>
+      <div><label>Market Status</label><select id="f-status"><option>TRADER FRIENDLY</option><option>GRIND</option><option>NORMAL</option><option>CHOP WATCH</option><option>CHOP MARKET</option><option>DEVELOPING</option></select></div>
+      <div><label>Setup / grade</label><input id="f-setup" placeholder="Cowboy CANDIDATE · Grade A"></div>
+      <div><label>Ticker / contract</label><input id="f-ticker" placeholder="QQQ 0DTE call"></div>
+      <div><label>Entry</label><input id="f-entry" placeholder="1.20"></div>
+      <div><label>Exit</label><input id="f-exit" placeholder="1.44"></div>
+      <div><label>P&amp;L $ (skipped no-trade = 0)</label><input type="number" step="0.01" id="f-pnl" value="0"></div>
+    </div>
+    <label>Notes / skip reason</label><textarea id="f-notes" rows="2" placeholder="Why skipped, what the setup was, lesson"></textarea>
+    <p style="margin:12px 0 0"><button class="cy" onclick="submitEntry()">${editingId?"Save changes":"Add day"}</button>
+    ${editingId?'<button onclick="cancelEdit()">Cancel</button>':""}
+    <button onclick="exportJSON()">Export JSON</button>
+    <button onclick="document.getElementById('import-file').click()">Import JSON</button>
+    <input type="file" id="import-file" accept="application/json" style="display:none" onchange="importJSON(this)">
+    <button onclick="resetAll()">Reset challenge</button></p>
+    <p class="small mut">Saved on this device only (localStorage), like the Trading Plan. Export to move it.</p>
+  </div>
+
+  <div class="card"><h2 class="ph">Day log</h2>
+    ${d.rows.length?`<div style="overflow-x:auto"><table><tr><th>Date</th><th>Type</th><th>Status</th><th>Setup</th><th>Contract</th><th>P&amp;L</th><th>Day %</th><th>Balance</th><th>Notes</th><th></th></tr>
+    ${d.rows.map(r=>`<tr><td>${esc(r.date)}${r.qCount?` <span class="mut">#${r.qCount}</span>`:""}</td><td>${esc(TYPES[r.type]||r.type)}</td><td>${esc(r.status)}</td><td>${esc(r.setup)}</td><td>${esc(r.ticker)}${r.entry?` ${esc(r.entry)}→${esc(r.exit)}`:""}</td><td class="mono ${r.pnl>0?"pos":r.pnl<0?"neg":""}">${money(r.pnl)}</td><td class="mono">${r.pct.toFixed(1)}%</td><td class="mono">${money(r.after)}</td><td style="text-align:left">${esc(r.notes)}</td><td><button onclick="editEntry('${r.id}')">Edit</button> <button onclick="deleteEntry('${r.id}')">Delete</button></td></tr>`).join("")}
+    </table></div>`:'<p class="mut">No days logged. January start — first qualifying day begins the count.</p>'}
+  </div>
+
+  <div class="card"><h2 class="ph">Compound curve — actual vs target</h2>
+    <div style="overflow-x:auto"><table><tr><th>Qualifying day</th><th>+20% pace</th><th>$10k pace (~21.6%)</th><th>Actual balance</th><th></th></tr>${curveRows.join("")}</table></div>
+  </div>`;
+  const dateEl=document.getElementById("f-date");
+  if(dateEl&&!editingId)dateEl.value=new Date().toLocaleDateString("en-CA",{timeZone:"America/New_York"});
+}
+function setCheck(k,v){state.check[k]=v;save();render();}
+function val(id){return document.getElementById(id).value.trim();}
+function submitEntry(){
+  const e={id:editingId||("e"+Date.now()),date:val("f-date"),type:val("f-type"),status:val("f-status"),
+    setup:val("f-setup"),ticker:val("f-ticker"),entry:val("f-entry"),exit:val("f-exit"),
+    pnl:Number(val("f-pnl"))||0,notes:val("f-notes")};
+  if(!e.date){alert("Pick a date first.");return;}
+  if(editingId){state.entries=state.entries.map(x=>x.id===editingId?e:x);editingId=null;}
+  else state.entries.push(e);
+  save();render();
+}
+function editEntry(id){
+  const e=state.entries.find(x=>x.id===id);if(!e)return;editingId=id;render();
+  const set=(i,v)=>{document.getElementById(i).value=v==null?"":v;};
+  set("f-date",e.date);set("f-type",e.type);set("f-status",e.status);set("f-setup",e.setup);
+  set("f-ticker",e.ticker);set("f-entry",e.entry);set("f-exit",e.exit);set("f-pnl",e.pnl);set("f-notes",e.notes);
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+function cancelEdit(){editingId=null;render();}
+function deleteEntry(id){if(!confirm("Delete this day entry?"))return;state.entries=state.entries.filter(x=>x.id!==id);save();render();}
+function resetAll(){if(!confirm("Reset the whole challenge log on this device?"))return;state={entries:[],check:{}};editingId=null;save();render();}
+function exportJSON(){
+  const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+  a.download="january-challenge.json";a.click();URL.revokeObjectURL(a.href);
+}
+function importJSON(input){
+  const f=input.files[0];if(!f)return;
+  f.text().then(t=>{const s=JSON.parse(t);
+    if(!s||!Array.isArray(s.entries))throw new Error("bad file");
+    state={entries:s.entries,check:s.check||{}};editingId=null;save();render();
+  }).catch(()=>alert("That file doesn't look like a challenge export."));
+}
+render();
+</script></body></html>
