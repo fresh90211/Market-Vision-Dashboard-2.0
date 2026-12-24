@@ -1,6 +1,8 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Cache-Control" content="no-cache,no-store,must-revalidate">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <title>Market Vision Dashboard</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;600;700&display=swap" rel="stylesheet">
@@ -7200,7 +7202,7 @@ if('Notification'in window&&Notification.permission==='granted')new Notification
 if(alertsOn&&i.bounce&&prevBounce[i.symbol]&&prevBounce[i.symbol]!==i.bounce.state&&['ALERT','TRIGGERED','FAILED'].includes(i.bounce.state)){beep();setTimeout(beep,350);
 if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' '+i.bounce.label);}}
 const html=`
-<div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span> <span class="chip mono" style="border:1px solid var(--accent);color:var(--accent);vertical-align:middle" title="Build number — increments every data refresh push, like Smackers">Build ${d.build}</span></div>
+<div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span> <span class="chip mono" style="border:1px solid var(--accent);color:var(--accent);vertical-align:middle" title="Build number — increments every data refresh push, like Smackers">Build ${d.build}</span> <span class="chip mono" style="border:1px solid var(--border);color:var(--dim);vertical-align:middle" title="Page version — if you see this stamp, you have the latest page">page v2026-12-23.2</span></div>
 <div class="mut small">${mode==='btc'?'BTC mode · Bitcoin long/short scalp · 24/7 · dollar sizing · no ORB':mode==='mag7'?'MAG-7 + QQQ options-scalp mode · tap a name for its full detail':'ES/NQ scalping assistant · readings → translation → regime signal'}</div></div>
 <div style="text-align:right"><span class="mono" style="font-size:18px;font-weight:700">${new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})} ET</span>
 <div style="font-weight:600;color:${p.session.cmeOpen?'#4ade80':'#f87171'}">${esc(p.session.phase)}</div></div></div>
