@@ -6693,9 +6693,10 @@ function marketStatusStrip(p){
  * floor; "reverse for a PUT" — bearish flips supply top to reversal low,
  * field points down. What decides bullish vs bearish before tracing is
  * Decider (his words): "What decides is the trend", "Both VWAP +
- * structure"; reversal extreme: "Lower high after push." Prior here:
- * field traces only when VWAP side and structure agree (morning halves
- * HH/HL vs LH/LL; re-trace swing net move); disagreement = forming-wait.
+ * structure", "Structure wins tiebreak", "Structure on 5m."; reversal
+ * extreme: "Lower high after push." Prior here: 5m structure (HH/HL vs
+ * LH/LL) decides direction on disagreement; VWAP side decides only
+ * when structure is neutral; both neutral = forming-wait.
  * CONFLICT, labeled: PapaJu mid-day flip = NO re-trace — "Day's field
  * is set." Auto-retrace below is Fresh's design extension, not PapaJu's
  * rule.
@@ -6749,10 +6750,10 @@ function cowboyFields(c,vw,price){
   const mk=(hi,lo,dir,idx)=>{const f=cowboyField(hi,lo,dir);
     return Object.assign(f,{n:fields.length+1,traceIdx:idx,traceT:c[idx][0],
       status:'active',confirmed:false,endIdx:null,endT:null})};
-  /* Trend decider (PapaJu: "Both VWAP + structure"): structure = morning
-   * halves HH/HL (bullish) vs LH/LL (bearish; lower high after push).
-   * Field #1 traces at/after 10:30 only when VWAP side + structure agree;
-   * disagreement stays forming-wait (prior). */
+  /* Trend decider (PapaJu: "Both VWAP + structure", "Structure wins
+   * tiebreak", "Structure on 5m"): structure = morning 5m halves HH/HL
+   * (bullish) vs LH/LL (bearish; lower high after push). Structure
+   * decides on disagreement; VWAP side only when structure neutral. */
   const half=Math.floor(morning.length/2);
   const h1=morning.slice(0,half),h2=morning.slice(half);
   const structDir=(Math.max(...h2.map(x=>x[2]))>Math.max(...h1.map(x=>x[2]))&&
@@ -6764,8 +6765,9 @@ function cowboyFields(c,vw,price){
     const x=c[k];
     if(!active&&fields.length===0){
       const vDir=x[4]>vw[k]?1:x[4]<vw[k]?-1:0;
-      if(vDir!==0&&vDir===structDir){active=mk(mHi,mLo,vDir,k);fields.push(active)}
-      else continue; /* disagreement: forming-wait; traced field evaluates this candle */
+      const dir=structDir!==0?structDir:vDir; /* structure wins tiebreak */
+      if(dir!==0){active=mk(mHi,mLo,dir,k);fields.push(active)}
+      else continue; /* both neutral: forming-wait; traced field evaluates this candle */
     }
     if(!active){
       if(fields.length>=maxFields)break;
@@ -6773,11 +6775,20 @@ function cowboyFields(c,vw,price){
       else{pending.hi=Math.max(pending.hi,x[2]);pending.lo=Math.min(pending.lo,x[3])}
       if(k-pending.from+1>=minPending&&pending.hi-pending.lo>=minRng){
         const vDir=x[4]>vw[k]?1:x[4]<vw[k]?-1:0;
-        const sDir=x[4]>c[pending.from][4]?1:x[4]<c[pending.from][4]?-1:0;
-        if(vDir!==0&&vDir===sDir){
-          active=mk(pending.hi,pending.lo,vDir,k);fields.push(active);
+        /* 5m swing structure: pending-window halves HH/HL vs LH/LL,
+         * net move as fallback; structure wins tiebreak vs VWAP */
+        const win=c.slice(pending.from,k+1),wh=Math.floor(win.length/2);
+        const w1=win.slice(0,wh),w2=win.slice(wh);
+        let sDir=(Math.max(...w2.map(y=>y[2]))>Math.max(...w1.map(y=>y[2]))&&
+            Math.min(...w2.map(y=>y[3]))>Math.min(...w1.map(y=>y[3])))?1:
+          (Math.max(...w2.map(y=>y[2]))<Math.max(...w1.map(y=>y[2]))&&
+            Math.min(...w2.map(y=>y[3]))<Math.min(...w1.map(y=>y[3])))?-1:0;
+        if(sDir===0)sDir=x[4]>c[pending.from][4]?1:x[4]<c[pending.from][4]?-1:0;
+        const dir=sDir!==0?sDir:vDir;
+        if(dir!==0){
+          active=mk(pending.hi,pending.lo,dir,k);fields.push(active);
           pending=null;
-        } /* disagreement: swing keeps forming, no directional field */
+        } /* both neutral: swing keeps forming, no directional field */
       }
       continue;
     }
@@ -6996,7 +7007,7 @@ ${q&&q.chart?`<canvas id="cowboy-chart-qs" style="width:100%;height:200px;displa
 <div class="mono mut" style="font-size:11px">${chartNote} · cyan VWAP · active field bright, finished fields faded · new field auto-traces after touchdown/invalidation (Fresh extension; PapaJu original: day's field is set) · ▲▼ last VWAP cross</div>`
 :`<div class="mut small" style="margin-top:6px">Chart waiting for session candles — never faked.</div>`}
 <div class="mono mut small">${q?q.detail:''}</div></div>
-<div class="mut" style="font-size:11px;margin-top:3px">Alert only — the engines decide. Display-only, no vote or sizing effect · .618 needs a 5m close beyond it to confirm, close back invalidates, 1.618 touchdown ends the play · auto-retrace = Fresh extension; PapaJu original: day's field is set · 10:30 AM ET trace, trend direction (VWAP + structure), re-trace swing and field cap are uncalibrated priors, still grading · sampled delta is inferred, not footprint</div></div>`;
+<div class="mut" style="font-size:11px;margin-top:3px">Alert only — the engines decide. Display-only, no vote or sizing effect · .618 needs a 5m close beyond it to confirm, close back invalidates, 1.618 touchdown ends the play · auto-retrace = Fresh extension; PapaJu original: day's field is set · 10:30 AM ET trace, trend direction (VWAP + 5m structure, structure wins tiebreak), re-trace swing and field cap are uncalibrated priors, still grading · sampled delta is inferred, not footprint</div></div>`;
 }
 /* COWBOY-END */
 
