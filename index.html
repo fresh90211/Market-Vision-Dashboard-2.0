@@ -64,7 +64,40 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 @keyframes mvVolBurstText{50%{filter:brightness(1.5);text-shadow:0 0 12px var(--burst),0 0 34px var(--burst),0 0 64px var(--burst)}}
 @media (prefers-reduced-motion:reduce){.mvVolBurst,.mvVolBurstLabel{animation:none!important}.mvVolBurst{box-shadow:0 0 0 3px var(--burst),0 0 34px 6px var(--burst)}}
 #mvPlanChip b{color:var(--tx)}#mvPlanChip.protect{border-color:var(--red);color:#fecaca}#mvPlanChip.hunt{border-color:var(--grn)}
-</style></head><body><div class="wrap" id="app">
+
+/* Quick-jump side navigation (Fresh, Dec 23 2026) — right panel */
+#mvSideNav{position:fixed;right:12px;top:12px;width:150px;max-height:calc(100vh - 24px);overflow-y:auto;z-index:9000;background:rgba(13,18,28,.94);border:1px solid var(--border);border-radius:14px;padding:10px;box-shadow:0 10px 34px rgba(0,0,0,.5);backdrop-filter:blur(6px)}
+#mvSideNav .mvNavTitle{font-family:"Space Grotesk",Inter,sans-serif;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.16em;color:var(--dim);margin:2px 4px 8px}
+#mvSideNav button,#mvSideNav a.mvNavLink{display:block;width:100%;text-align:left;min-height:34px;margin:3px 0;padding:6px 9px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--tx);font:600 13px Inter,sans-serif;cursor:pointer;text-decoration:none;box-sizing:border-box}
+#mvSideNav button:hover,#mvSideNav a.mvNavLink:hover{border-color:var(--border);background:rgba(34,211,238,.08)}
+#mvSideNav button.active{border-color:var(--accent);color:var(--accent);background:rgba(34,211,238,.12)}
+#mvSideNav .mvNavSep{border-top:1px solid var(--border);margin:8px 2px}
+#mvNavToggle{display:none;position:fixed;right:14px;bottom:14px;z-index:9001;width:52px;height:52px;border-radius:50%;border:2px solid var(--accent);background:#0d121c;color:var(--accent);font-size:22px;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.55)}
+.card{scroll-margin-top:14px}
+@media(min-width:1100px){body{padding-right:178px}}
+@media(max-width:1099px){#mvNavToggle{display:block}#mvSideNav{top:auto;bottom:76px;right:14px;width:190px;transform:translateX(calc(100% + 24px));transition:transform .25s ease}#mvSideNav.open{transform:translateX(0)}}
+@media (prefers-reduced-motion:reduce){#mvSideNav{transition:none}}
+</style></head><body><nav id="mvSideNav" aria-label="Quick jump to section"><div class="mvNavTitle">Jump to</div>
+<button data-mvnav="market-status">Market Status</button>
+<button data-mvnav="signals">Signals</button>
+<button data-mvnav="cowboy-card">🤠 Cowboy Card</button>
+<button data-mvnav="environment">Environment</button>
+<button data-mvnav="stocks-on-watch">👀 Stocks on Watch</button>
+<button data-mvnav="daily-brief">Daily Brief</button>
+<button data-mvnav="moc">MOC</button>
+<button data-mvnav="orb">ORB</button>
+<button data-mvnav="goal">Goal &amp; Stops</button>
+<button data-mvnav="gamma">Gamma</button>
+<button data-mvnav="mag7">MAG-7</button>
+<button data-mvnav="tape">Tape</button>
+<button data-mvnav="details">Charts &amp; Detail</button>
+<button data-mvnav="report-card">Report Card</button>
+<div class="mvNavSep"></div>
+<a class="mvNavLink" href="earnings.html">📅 Earnings</a>
+<a class="mvNavLink" href="trading-plan.html" target="_blank" rel="noopener">🧭 Trading Plan</a>
+<a class="mvNavLink" href="challenge.html">🏆 Jan Challenge</a>
+</nav><button id="mvNavToggle" aria-label="Open section navigation" aria-expanded="false">☰</button>
+<div class="wrap" id="app">
 <div class="card"><b>Market Vision Dashboard</b><div class="mut small">Loading live snapshot…</div></div>
 </div>
 <!--MV-ENGINE-START-->
@@ -7108,4 +7141,35 @@ ${(d.log||[]).length?d.log.map(l=>`<div class="small" style="padding:5px 0;borde
 document.title='Market Vision Dashboard · Build '+d.build;$('#app').innerHTML=html;
 for(const i of p.instruments){prevState[i.symbol]=i.signal;prevBounce[i.symbol]=i.bounce?.state;}if(p.btc?.instrument){prevState.BTC=p.btc.instrument.signal;prevBounce.BTC=p.btc.instrument.bounce?.state;}}
 load();setInterval(load,30000);setInterval(liveTick,60000);setInterval(tick,5000);setInterval(pollExact,15000);setInterval(()=>{if(!D||!D.payload)return;for(const i of D.payload.instruments){const e=document.getElementById('exact-age-'+i.symbol);const xs=exactState(i);if(e&&xs)e.textContent=xs.ageLabel;}},1000);setInterval(()=>{const m=$('#meta');if(m&&D){const le=D.payload.liveEngine,age=Math.max(0,Math.round((Date.now()-(le?le.asOf:D.payload.asOf))/1000));const _p2=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _g2=t=>_p2.find(x=>x.type===t)?.value;const _pre=mode!=='btc'&&!['Sat','Sun'].includes(_g2('weekday'))&&((+_g2('hour'))*60+(+_g2('minute')))<570;const kind=age>180&&(mode==='btc'||refreshWindowOpen())?'stale':_pre?'premarket':mode!=='btc'&&!refreshWindowOpen()?'closed':'none';m.textContent=` · build ${D.build} · ${le?'live engine':'snapshot'} ${age}s old · auto-refresh 30s`;if(kind!==window._bannerKind)render();}},1000);
-</script></body></html>
+</script><script>
+/* Quick-jump side nav: assign anchors by heading (render-proof), smooth scroll, active highlight */
+(function(){
+var MAP=[['environment',/Environment composite/],['daily-brief',/Daily Brief|Day Brief — overnight/],['orb',/opening range · ORB/],['goal',/Daily goal & stops/],['gamma',/dealer gamma/],['mag7',/MAG-7 environment/],['tape',/Cross-confirmation/],['details',/chart — drawn from live proxy|BTC chart/],['report-card',/Signal report card/]];
+function assign(){
+  var live=document.getElementById('live-ES')||document.getElementById('live-BTC');
+  if(live){var g=live.closest('.grid2')||live.closest('.card');if(g&&!g.id)g.id='signals';}
+  var moc=document.getElementById('moc-card')||document.getElementById('moc-morph');if(moc)moc.id='moc';
+  document.querySelectorAll('#app .card').forEach(function(c){
+    if(c.id)return;var h=c.querySelector('h2');if(!h)return;var t=h.textContent||'';
+    for(var i=0;i<MAP.length;i++){if(MAP[i][1].test(t)&&!document.getElementById(MAP[i][0])){c.id=MAP[i][0];break;}}
+  });
+}
+var nav=document.getElementById('mvSideNav'),tog=document.getElementById('mvNavToggle');
+tog.addEventListener('click',function(){var o=nav.classList.toggle('open');tog.setAttribute('aria-expanded',o);tog.textContent=o?'✕':'☰';});
+nav.querySelectorAll('button[data-mvnav]').forEach(function(b){b.addEventListener('click',function(){
+  assign();var el=document.getElementById(b.getAttribute('data-mvnav'));
+  if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
+  nav.classList.remove('open');tog.textContent='☰';tog.setAttribute('aria-expanded','false');
+});});
+var ticking=false;
+function highlight(){ticking=false;assign();var best=null,bestTop=-1e9;
+  nav.querySelectorAll('button[data-mvnav]').forEach(function(b){var el=document.getElementById(b.getAttribute('data-mvnav'));b.style.display=el?'':'none';
+    if(el){var top=el.getBoundingClientRect().top;if(top<=140&&top>bestTop){bestTop=top;best=b;}}});
+  nav.querySelectorAll('button[data-mvnav]').forEach(function(b){b.classList.toggle('active',b===best);});
+}
+window.addEventListener('scroll',function(){if(!ticking){ticking=true;requestAnimationFrame(highlight);}},{passive:true});
+new MutationObserver(function(){assign();highlight();}).observe(document.getElementById('app'),{childList:true});
+assign();highlight();
+})();
+</script>
+</body></html>
