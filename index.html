@@ -75,13 +75,13 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 #mvNavToggle{display:none;position:fixed;right:14px;bottom:14px;z-index:9001;width:52px;height:52px;border-radius:50%;border:2px solid var(--accent);background:#0d121c;color:var(--accent);font-size:22px;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.55)}
 .card{scroll-margin-top:14px}
 @media(min-width:1100px){body{padding-right:178px}}
-@media(max-width:1099px){body{padding-right:16px}#mvNavToggle{display:block;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));top:auto;width:52px;height:52px;font-size:22px}#mvSideNav{display:none;left:auto;right:14px;top:auto;bottom:calc(76px + env(safe-area-inset-bottom));width:190px;max-height:70vh;padding:10px}#mvSideNav.open{display:block}}
+@media(max-width:1099px){#mvNavToggle{display:block}#mvSideNav{top:auto;bottom:76px;right:14px;width:190px;transform:translateX(calc(100% + 24px));transition:transform .25s ease}#mvSideNav.open{transform:translateX(0)}}
 @media (prefers-reduced-motion:reduce){#mvSideNav{transition:none}}
 </style></head><body><nav id="mvSideNav" aria-label="Quick jump to section"><div class="mvNavTitle">Jump to</div>
 <button data-mvnav="market-status" data-short="MS" title="Market Status">Market Status</button>
 <button data-mvnav="signals" data-short="SIG" title="Signals">Signals</button>
-<button data-mvnav="cowboy-card" data-short="🤠" title="Cowboy Card">🤠 Cowboy Card</button>
 <button data-mvnav="environment" data-short="ENV" title="Environment">Environment</button>
+<button data-mvnav="cowboy-card" data-short="🤠" title="Cowboy Card">🤠 Cowboy Card</button>
 <button data-mvnav="stocks-on-watch" data-short="👀" title="Stocks On Watch">👀 Stocks on Watch</button>
 <button data-mvnav="daily-brief" data-short="📰" title="Daily Brief">Daily Brief</button>
 <button data-mvnav="moc" data-short="MOC" title="Moc">MOC</button>
@@ -7234,8 +7234,8 @@ ${magDetail(p.mag7.names.find(n=>n.symbol===selMag)||p.mag7.names[0],p)}
 ${tapeCard(p)}`:`
 ${marketStatusStrip(p)}
 <div class="grid2" ${staleLive?'style="opacity:.55;filter:grayscale(.6)"':''}>${p.instruments.map(banner).join('')}</div>
-${cowboyCard(p)}
 ${envCard(p)}
+${cowboyCard(p)}
 ${stocksWatchCard(p)}
 ${dayBriefCard(p)}
 ${mocCard(p)}
