@@ -75,7 +75,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 #mvNavToggle{display:none;position:fixed;right:14px;bottom:14px;z-index:9001;width:52px;height:52px;border-radius:50%;border:2px solid var(--accent);background:#0d121c;color:var(--accent);font-size:22px;cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.55)}
 .card{scroll-margin-top:14px}
 @media(min-width:1100px){body{padding-right:178px}}
-@media(max-width:1099px){body{padding-right:58px}#mvNavToggle{display:block;right:8px;bottom:auto;top:10px;width:40px;height:40px;font-size:17px}#mvSideNav{top:58px;right:6px;width:44px;padding:6px 4px;transition:width .25s ease}#mvSideNav .mvNavTitle{display:none}#mvSideNav button,#mvSideNav a.mvNavLink{font-size:0;text-align:center;padding:7px 2px;min-height:36px}#mvSideNav button::before{content:attr(data-short);font-size:10px;font-weight:800;letter-spacing:.02em}#mvSideNav a.mvNavLink::before{content:"↗";font-size:13px}#mvSideNav.open{width:178px;padding:10px}#mvSideNav.open .mvNavTitle{display:block}#mvSideNav.open button,#mvSideNav.open a.mvNavLink{font-size:13px;text-align:left;padding:6px 9px}#mvSideNav.open button::before,#mvSideNav.open a.mvNavLink::before{content:""}}
+@media(max-width:1099px){body{padding-right:16px;padding-bottom:calc(88px + env(safe-area-inset-bottom))}#mvNavToggle{display:none}#mvSideNav{left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-height:none;display:flex;align-items:stretch;gap:4px;overflow-x:auto;overflow-y:hidden;padding:6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}#mvSideNav::-webkit-scrollbar{display:none}#mvSideNav .mvNavTitle{display:none}#mvSideNav .mvNavSep{flex:none;border-top:none;border-left:1px solid var(--border);margin:4px 2px}#mvSideNav button,#mvSideNav a.mvNavLink{flex:0 0 auto;width:auto;min-width:52px;min-height:48px;margin:0;padding:6px 8px;font-size:0;text-align:center;display:flex;align-items:center;justify-content:center}#mvSideNav button::before{content:attr(data-short);font-size:11px;font-weight:800;letter-spacing:.02em}#mvSideNav a.mvNavLink::before{content:attr(data-short);font-size:11px;font-weight:800;letter-spacing:.02em}}
 @media (prefers-reduced-motion:reduce){#mvSideNav{transition:none}}
 </style></head><body><nav id="mvSideNav" aria-label="Quick jump to section"><div class="mvNavTitle">Jump to</div>
 <button data-mvnav="market-status" data-short="MS" title="Market Status">Market Status</button>
@@ -93,9 +93,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 <button data-mvnav="details" data-short="CHT" title="Details">Charts &amp; Detail</button>
 <button data-mvnav="report-card" data-short="RC" title="Report Card">Report Card</button>
 <div class="mvNavSep"></div>
-<a class="mvNavLink" href="earnings.html">📅 Earnings</a>
-<a class="mvNavLink" href="trading-plan.html" target="_blank" rel="noopener">🧭 Trading Plan</a>
-<a class="mvNavLink" href="challenge.html">🏆 Jan Challenge</a>
+<a class="mvNavLink" data-short="EARN" href="earnings.html">📅 Earnings</a>
+<a class="mvNavLink" data-short="PLAN" href="trading-plan.html" target="_blank" rel="noopener">🧭 Trading Plan</a>
+<a class="mvNavLink" data-short="JAN" href="challenge.html">🏆 Jan Challenge</a>
 </nav><button id="mvNavToggle" aria-label="Open section navigation" aria-expanded="false">☰</button>
 <div class="wrap" id="app">
 <div class="card"><b>Market Vision Dashboard</b><div class="mut small">Loading live snapshot…</div></div>
