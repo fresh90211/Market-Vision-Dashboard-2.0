@@ -5872,12 +5872,13 @@ function stocksWatchCard(p){const w=(p&&p.stocksOnWatch&&Array.isArray(p.stocksO
 const groups=['Daily Brief','Sympathy','Week Narrative','Meme/Penny','Options Flow','Earnings','Biotech'];
 const tone=s=>s==='bullish'?'#4ade80':s==='bearish'?'#f87171':'#a8a29e';
 const arrow=s=>s==='bullish'?'▲ bullish':s==='bearish'?'▼ bearish':'◆ neutral';
-const row=n=>`<div style="padding:6px 0;border-top:1px solid var(--border)"><div class="row spread" style="flex-wrap:nowrap;gap:8px"><span><b class="mono" style="font-size:16px">${esc(n.ticker)}</b> <span title="heat ${n.heat||1}/3">${'🔥'.repeat(Math.max(1,Math.min(3,n.heat||1)))}</span> <span class="chip" style="border:1px solid ${tone(n.sentiment)};color:${tone(n.sentiment)}">${arrow(n.sentiment)}</span></span><span class="mut small" style="text-align:right">${esc(n.catalyst||'')}</span></div><div class="small" style="margin-top:2px">${esc(n.why||'')}</div><div class="mut small">${esc(n.source||'')} · ${esc(n.sourceDate||'')}</div></div>`;
-return `<div class="card" id="stocks-on-watch"><div class="row spread"><h2 class="ph" style="margin:0">👀 Stocks on Watch — hot names, sentiment &amp; narrative</h2><span class="mono mut small">as of ${esc(w.asOf||'')}</span></div>
+const row=n=>`<div style="padding:6px 0;border-top:1px solid var(--border)"><div class="row spread" style="flex-wrap:nowrap;gap:8px"><span><b class="mono" style="font-size:16px">${esc(n.ticker)}</b> <span title="heat ${n.heat||1}/3">${'🔥'.repeat(Math.max(1,Math.min(3,n.heat||1)))}</span> <span class="chip" style="border:1px solid ${tone(n.sentiment)};color:${tone(n.sentiment)}">${arrow(n.sentiment)}</span>${n.source==='Meme/Penny'?' <span class="chip" style="border:1px solid #f87171;color:#f87171">⚠ pump risk</span>':''}</span><span class="mut small" style="text-align:right">${esc(n.catalyst||'')}</span></div><div class="small" style="margin-top:2px">${esc(n.why||'')}</div><div class="mut small">${esc(n.source||'')} · ${esc(n.sourceDate||'')}</div></div>`;
+const asOfLbl=/^\d{4}-\d{2}-\d{2}$/.test(w.asOf||'')?new Date(w.asOf+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):(w.asOf||'');
+return `<div class="card" id="stocks-on-watch"><div class="row spread"><h2 class="ph" style="margin:0">👀 Stocks on Watch — hot names, sentiment &amp; narrative</h2><span class="mono mut small">updated ${esc(asOfLbl)}</span></div>
 <p class="mut small" style="margin:4px 0">From the Daily Brief, Earnings Playbook, Biotech dashboard and the week's narrative. Sentiment/heat is a narrative read, uncalibrated — watch list only, not a buy/sell call, no vote in the signals. 🔥 = how in-the-moment it is today. Meme/penny names carry pump risk and can reverse violently.</p>
 ${groups.map(g=>{const rows=w.names.filter(n=>n.source===g);return rows.length?`<h2 class="ph" style="margin-top:10px">${g}</h2>${rows.map(row).join('')}`:''}).join('')}
 ${w.names.some(n=>!groups.includes(n.source))?`<h2 class="ph" style="margin-top:10px">Other</h2>${w.names.filter(n=>!groups.includes(n.source)).map(row).join('')}`:''}
-<p class="mut small" style="margin-top:8px">${esc(w.note||'')}</p></div>`}
+</div>`}
 
 function greeksAge(p){const g=p.greeks;if(!g||!g.asOf)return null;return Math.round((Date.now()-g.asOf)/60000);}
 function greeksCard(sym,p){const g=p.greeks,v=g?.symbols?.[sym];const age=greeksAge(p);
@@ -6921,7 +6922,21 @@ function cowboyFields(c,vw,price){
 }
 function cowboyRead(p,i,ms,label){
   const nowM=msEtMins(Date.now());
-  const c=(i.candles5m||[]).filter(x=>x&&x[0]&&msEtMins(x[0])>=570&&x[4]>0);
+  /* Overnight (Fresh Dec 23 night: chart showed only a white line, no
+   * field): candles5m carries only the last ~72 bars (6h), so after the
+   * close there is no morning range to trace from and the RTH lifecycle
+   * returns forming/no-field. Overnight, draw the field from the Globex
+   * session range instead (6 PM ET reopen; post-close 4 PM+ before that;
+   * pre-open = last evening + overnight bars), labeled overnight. */
+  const overnight=nowM>=960||nowM<570;
+  const cAll=(i.candles5m||[]).filter(x=>x&&x[0]&&x[4]>0);
+  let c;
+  if(overnight){
+    c=nowM>=1080?cAll.filter(x=>msEtMins(x[0])>=1080)
+      :nowM>=960?cAll.filter(x=>msEtMins(x[0])>=960)
+      :cAll.filter(x=>{const m=msEtMins(x[0]);return m>=1080||m<570});
+    if(c.length<3)c=cAll.slice(-72);
+  }else c=cAll.filter(x=>msEtMins(x[0])>=570);
   const base={sym:label||i.symbol,state:'WAITING',color:'#8b98a9',reason:'Waiting for session candles — no read yet.',detail:'',chart:null};
   if(c.length<3||!(i.price>0))return base;
   let pv=0,vv=0;const vw=c.map(x=>{const tp=(x[2]+x[3]+x[4])/3,v=x[5]||0;pv+=tp*v;vv+=v;return vv>0?pv/vv:tp});
@@ -6943,15 +6958,37 @@ function cowboyRead(p,i,ms,label){
     for(let k=15;k<c.length;k++){const d=c[k][4]-c[k-1][4];
       g=(g*13+Math.max(d,0))/14;l=(l*13+Math.max(-d,0))/14}
     rsi=l===0?100:100-100/(1+g/l);}
-  const life=cowboyFields(c,vw,i.price);
+  let life=cowboyFields(c,vw,i.price);
+  if(overnight){
+    const oHi=Math.max(...c.map(x=>x[2])),oLo=Math.min(...c.map(x=>x[3]));
+    const oDir=(i.price>=vwapNow||c[c.length-1][4]>=c[0][4])?1:-1;
+    const of=cowboyField(oHi,oLo,oDir);
+    if(of){
+      Object.assign(of,{n:'ON',status:'active',overnight:true,
+        confirmed:oDir>0?i.price>of.l618:i.price<of.l618,traceT:c[0][0],endT:null});
+      life={fields:[of],active:of,pending:null,forming:false,minRng:life.minRng,capped:false};
+    }
+  }
   const field=life.active,lastField=life.fields[life.fields.length-1]||null;
+  /* Display field: the Football Field visual must be on the chart
+   * whenever the chart shows — if no active RTH field, draw the forming
+   * swing / last field / session range so far, labeled as such. */
+  let displayField=field,displayKind=field?(field.overnight?'overnight':'active'):null;
+  if(!displayField){
+    const src=life.pending||lastField||{hi:Math.max(...c.map(x=>x[2])),lo:Math.min(...c.map(x=>x[3]))};
+    const dDir=src.dir||(i.price>=vwapNow?1:-1);
+    displayField=cowboyField(src.hi,src.lo,dDir);
+    if(displayField)Object.assign(displayField,{n:src.n||'—',status:src.status||'forming',
+      endT:src.endT||null});
+    displayKind=life.pending?'forming':lastField?'last':'session';
+  }
   const traced=life.fields.length>0;
   let zone=null,confirmed=false,fibVeto=false;
   let fieldTxt='field forming — traced 10:30 AM ET, morning high/low (prior; PapaJu: once established), then fixed';
   if(field){
     zone=cowboyZone(field.progress(i.price));
     confirmed=field.confirmed;
-    fieldTxt=`Field #${field.n} ${field.dir>0?'▲ calls':'▼ puts'} field · ${zone.label} · .618 ${field.l618.toFixed(dec)} · .786 ${field.l786.toFixed(dec)} · 1.0 ${field.l100.toFixed(dec)} · 1.618 TD ${field.l1618.toFixed(dec)} · ${confirmed?'.618 close confirmed':'awaiting 5m close '+(field.dir>0?'above':'below')+' .618'}`;
+    fieldTxt=`${field.overnight?'Overnight field (Globex range)':'Field #'+field.n} ${field.dir>0?'▲ calls':'▼ puts'} field · ${zone.label} · .618 ${field.l618.toFixed(dec)} · .786 ${field.l786.toFixed(dec)} · 1.0 ${field.l100.toFixed(dec)} · 1.618 TD ${field.l1618.toFixed(dec)} · ${confirmed?'.618 close confirmed':'awaiting 5m close '+(field.dir>0?'above':'below')+' .618'}`;
     if(last&&rsi!=null&&!confirmed&&last.dir===field.dir){
       if(field.dir>0&&i.price<field.l618&&field.l618-i.price<=0.08*field.rng&&rsi>=70)fibVeto=true;
       if(field.dir<0&&i.price>field.l618&&i.price-field.l618<=0.08*field.rng&&rsi<=30)fibVeto=true;
@@ -6962,13 +6999,14 @@ function cowboyRead(p,i,ms,label){
   const rsiTxt=rsi==null?'RSI —':`RSI ${rsi.toFixed(0)}${rsi>=70?' overbought':rsi<=30?' oversold':''}`;
   const dp=i.pressure&&typeof i.pressure.deltaPct==='number'?i.pressure.deltaPct:null;
   const deltaTxt=dp==null?'sampled delta —':`sampled delta ${dp>15?'buyers':dp<-15?'sellers':'balanced'} (${dp>0?'+':''}${dp.toFixed(0)}%)`;
-  const crossTxt=last?`last cross ${last.dir>0?'▲ up':'▼ down'} ${etTime(last.t)} ET · ${crosses.length} cross${crosses.length===1?'':'es'} today`:'no VWAP cross yet today';
+  const crossTxt=last?`last cross ${last.dir>0?'▲ up':'▼ down'} ${etTime(last.t)} ET · ${crosses.length} cross${crosses.length===1?'':'es'} ${overnight?'overnight':'today'}`:'no VWAP cross yet '+(overnight?'overnight':'today');
   const detail=`${Math.abs(dist).toFixed(dec)} pts ${side>0?'above':'below'} VWAP ${vwapNow.toFixed(dec)} · ${crossTxt} · ${fieldTxt} · ${rsiTxt} · ${deltaTxt}`;
   const dayHi=Math.max(...c.map(x=>x[2])),dayLo=Math.min(...c.map(x=>x[3]));
-  const chart={sym:i.symbol,dec,dir,life,field,zone,
+  const chart={sym:i.symbol,dec,dir,life,field,displayField,displayKind,zone,overnight,
     candles:c.map(x=>[x[0],x[1],x[2],x[3],x[4]]),vw,price:i.price,dayHi,dayLo,
     cross:last?{idx:last.idx,dir:last.dir,t:last.t}:null};
   const out=(state,color,reason)=>({sym:label||i.symbol,state,color,reason,detail,chart});
+  if(overnight)return out('WATCHING','#8b98a9','Overnight futures — Football Field drawn from the Globex session range. The alert lane itself reads RTH from 9:30 AM ET; field re-traces 10:30 AM ET.');
   if(nowM<570)return out('WAITING','#8b98a9','Before the open — the lane reads from 9:30 AM ET.');
   if(crosses.length>=4)return out('VETOED','#f87171','Stand down — 4+ VWAP crosses today is the chop signature.');
   if(!field&&lastField&&lastField.status==='complete')
@@ -7021,6 +7059,8 @@ function cowboyDrawChart(cv,ch){
   let lo=Math.min(ch.dayLo,...ch.vw),hi=Math.max(ch.dayHi,...ch.vw);
   for(const f of life.fields.slice(-3)){
     lo=Math.min(lo,f.l1618,f.lo);hi=Math.max(hi,f.l1618,f.hi);}
+  const df=ch.displayField||ch.field;
+  if(df){lo=Math.min(lo,df.l1618,df.lo);hi=Math.max(hi,df.l1618,df.hi);}
   if(life.pending){lo=Math.min(lo,life.pending.lo);hi=Math.max(hi,life.pending.hi);}
   lo=Math.min(lo,ch.price);hi=Math.max(hi,ch.price);
   const span=(hi-lo)||1;lo-=span*.04;hi+=span*.04;
@@ -7034,7 +7074,8 @@ function cowboyDrawChart(cv,ch){
     if(label){g.fillStyle=color;g.font='10px monospace';
       g.fillText(label+' '+v.toFixed(ch.dec),pad+pw+5,Y(v)+3);}
     g.globalAlpha=1;};
-  const archived=life.fields.filter(f=>f.status!=='active').slice(-2);
+  const archived=life.fields.filter(f=>f.status!=='active'&&
+    !(df&&f.l618===df.l618&&f.l1618===df.l1618)).slice(-2);
   for(const f of archived){
     hline(f.l618,'#4ade80',null,null,.28);
     hline(f.l786,'#60a5fa',null,null,.28);
@@ -7045,8 +7086,8 @@ function cowboyDrawChart(cv,ch){
       pad+4,Math.max(12,Math.min(H-6,Y(f.l618)-4)));
     g.globalAlpha=1;
   }
-  if(ch.field){
-    const f=ch.field;
+  if(df){
+    const f=df;
     g.fillStyle='rgba(239,68,68,.13)';
     const y1=Y(f.l100),y2=Y(f.l1618);
     g.fillRect(pad,Math.min(y1,y2),pw,Math.abs(y2-y1));
@@ -7057,7 +7098,12 @@ function cowboyDrawChart(cv,ch){
     hline(f.hi,'#8b98a9','trace hi',[2,3]);
     hline(f.lo,'#8b98a9','trace lo',[2,3]);
     g.fillStyle='#e6edf3';g.font='bold 11px sans-serif';
-    g.fillText(`Field #${f.n} ${f.dir>0?'▲ calls':'▼ puts'} field`,pad+4,16);
+    const kindLbl=ch.displayKind==='overnight'?'🌙 Overnight field (Globex range)'
+      :ch.displayKind==='forming'?'Forming field preview (swing so far)'
+      :ch.displayKind==='last'?`Field #${f.n} ${f.status==='complete'?'🏈 complete':'invalidated'} — last field`
+      :ch.displayKind==='session'?'Field preview (session range so far)'
+      :`Field #${f.n}`;
+    g.fillText(`${kindLbl} ${f.dir>0?'▲ calls':'▼ puts'}`,pad+4,16);
   }else if(life.pending){
     hline(life.pending.hi,'#8b98a9','forming hi',[2,3]);
     hline(life.pending.lo,'#8b98a9','forming lo',[2,3]);
@@ -7073,7 +7119,18 @@ function cowboyDrawChart(cv,ch){
   g.stroke();g.setLineDash([]);
   g.fillStyle='#22d3ee';g.font='10px monospace';
   g.fillText('VWAP',pad+4,Y(ch.vw[ch.vw.length-1])-4);
-  g.strokeStyle='#e6edf3';g.lineWidth=1.6;g.beginPath();
+  /* real candles (wick + body), not just a close line */
+  const bw=Math.max(1,Math.min(7,pw/Math.max(cs.length,1)*.62));
+  cs.forEach((x,k)=>{
+    const up=x[4]>=x[1],col=up?'#4ade80':'#f87171',cx=X(k);
+    g.strokeStyle=col;g.lineWidth=1;g.globalAlpha=.85;
+    g.beginPath();g.moveTo(cx,Y(x[2]));g.lineTo(cx,Y(x[3]));g.stroke();
+    g.fillStyle=col;
+    const yO=Y(x[1]),yC=Y(x[4]);
+    g.fillRect(cx-bw/2,Math.min(yO,yC),bw,Math.max(1,Math.abs(yC-yO)));
+    g.globalAlpha=1;
+  });
+  g.strokeStyle='rgba(230,237,243,.75)';g.lineWidth=1.2;g.beginPath();
   cs.forEach((x,k)=>k?g.lineTo(X(k),Y(x[4])):g.moveTo(X(k),Y(x[4])));
   g.stroke();
   if(ch.cross&&cs[ch.cross.idx]){
@@ -7123,7 +7180,7 @@ ${q&&q.chart?`<canvas id="cowboy-chart-qs" style="width:100%;height:200px;displa
 <div class="mono mut" style="font-size:11px">${chartNote} · cyan VWAP · active field bright, finished fields faded · new field auto-traces after touchdown/invalidation (Fresh extension; PapaJu original: day's field is set) · ▲▼ last VWAP cross</div>`
 :`<div class="mut small" style="margin-top:6px">Chart waiting for session candles — never faked.</div>`}
 <div class="mono mut small">${q?q.detail:''}</div></div>
-<div class="mut" style="font-size:11px;margin-top:3px">Alert only — the engines decide. Display-only, no vote or sizing effect · .618 needs a 5m close beyond it to confirm, close back invalidates, 1.618 touchdown ends the play · auto-retrace = Fresh extension; PapaJu original: day's field is set · 10:30 AM ET trace, trend direction (VWAP + 5m structure, structure wins tiebreak), re-trace swing and field cap are uncalibrated priors, still grading · sampled delta is inferred, not footprint</div></div>`;
+</div>`;
 }
 /* COWBOY-END */
 
