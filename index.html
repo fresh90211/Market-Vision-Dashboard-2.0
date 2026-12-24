@@ -6644,18 +6644,88 @@ function msWindows(i){
       bestCum:Math.max(...a.map(x=>Math.max(x[2],x[4])-a[0][1]))};
   });
 }
-function marketStatus(p){
+function msEtDow(t){const w=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short'}).format(new Date(t));return['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(w)}
+function msClock(t){return new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(t))+' ET'}
+/* Overnight fluid read (Fresh, Dec 23 2026 evening): futures trade after
+ * the RTH close, so Market Status must keep moving with them — no latch,
+ * no stale GRIND. Rolling 30-min windows (last 6) from the live proxy 5m
+ * candles, both ES+NQ: efficiency/range/volume -> same states. If the
+ * newest candle is >20 min old (CME halt/weekend/feed down) the strip
+ * says STALE honestly instead of holding an old state. Display-only,
+ * thresholds uncalibrated priors, same as the RTH read. */
+function msOvernight(es,nq,now){
+  const stale=(why,lastT)=>({state:'STALE',label:'STALE — NO FRESH FUTURES READ',color:'#8b98a9',
+    bg:'rgba(139,152,169,.12)',detail:lastT?`last futures candle ${msClock(lastT)}`:'',
+    msg:`Overnight futures read unavailable — ${why}. Not holding an old state.`});
+  const bucket=i=>{
+    const by={};
+    for(const x of (i.candles5m||[])){if(!x||!x[0]||!(x[4]>0))continue;
+      const w=Math.floor(x[0]/1800000)*1800000;(by[w]=by[w]||[]).push(x)}
+    return Object.keys(by).map(Number).sort((a,b)=>a-b).map(w=>{
+      const a=by[w].slice().sort((u,v)=>u[0]-v[0]);
+      let path=Math.abs(a[0][4]-a[0][1]);
+      for(let k=1;k<a.length;k++)path+=Math.abs(a[k][4]-a[k-1][4]);
+      const net=a[a.length-1][4]-a[0][1];
+      return{start:w,n:a.length,lastT:a[a.length-1][0],net,
+        eff:path>0?Math.abs(net)/path:0,
+        range:Math.max(...a.map(x=>x[2]))-Math.min(...a.map(x=>x[3])),
+        vol:a.reduce((q,x)=>q+(x[5]||0),0)};});
+  };
+  const E=bucket(es),N=bucket(nq);
+  const lastT=Math.max(E.length?E[E.length-1].lastT:0,N.length?N[N.length-1].lastT:0);
+  if(!lastT)return stale('no futures candles in the feed',0);
+  if(now-(lastT+300000)>20*60000)return stale(`newest candle closed ${Math.round((now-lastT-300000)/60000)} min ago`,lastT+300000);
+  const nBy={};N.forEach(w=>nBy[w.start]=w);
+  const pairs=E.filter(w=>nBy[w.start]&&w.n>=3&&nBy[w.start].n>=3)
+    .map(w=>({start:w.start,es:w,nq:nBy[w.start]})).slice(-6);
+  if(pairs.length<2)return stale('not enough overnight windows yet',lastT);
+  const med=a=>{const b=a.slice().sort((u,v)=>u-v);return b.length?b[Math.floor(b.length/2)]:0};
+  const medRange={ES:med(pairs.map(p=>p.es.range)),NQ:med(pairs.map(p=>p.nq.range))};
+  const sign=p=>Math.sign(p.es.net)===Math.sign(p.nq.net)?Math.sign(p.es.net):0;
+  const chop=p=>p.es.eff<0.15&&p.nq.eff<0.15;
+  const solid=p=>p.es.eff>=0.4&&p.nq.eff>=0.4&&sign(p)!==0&&
+    p.es.range>=1.5*medRange.ES&&p.nq.range>=1.5*medRange.NQ;
+  const last=pairs[pairs.length-1],prev=pairs[pairs.length-2];
+  const last3=pairs.slice(-3);
+  let state='NORMAL';
+  if(solid(last)&&sign(prev)===sign(last))state='TRENDING';
+  else if(last3.filter(chop).length>=2)state='CONFIRMED';
+  else if(chop(last))state='WATCH';
+  else if(last3.length===3&&sign(last)!==0&&last3.every(p=>sign(p)===sign(last)))state='GRIND';
+  const S={
+    WATCH:{label:'⚠ CHOP WATCH',color:'#fbbf24',bg:'rgba(251,191,36,.10)',
+      msg:'Overnight moves are not holding — chop risk into the open.'},
+    CONFIRMED:{label:'🛑 CHOP MARKET — beware 🛑',color:'#ef4444',bg:'rgba(239,68,68,.16)',glow:true,
+      msg:'Overnight futures are chopping — pushes get sold, dips get bought. Smaller size or sit hands.'},
+    GRIND:{label:'GRIND',color:'#fbbf24',bg:'rgba(251,191,36,.08)',
+      msg:'Overnight direction is holding but travel is small. Patience pays; momentum entries don\'t.'},
+    TRENDING:{label:'TRADER FRIENDLY',color:'#4ade80',bg:'rgba(74,222,128,.10)',
+      msg:'Overnight futures are moving with range and momentum — moves are sustaining.'},
+    NORMAL:{label:'NORMAL',color:'#8b98a9',bg:'rgba(139,152,169,.10)',
+      msg:'No overnight chop signal — futures moves are holding so far.'}
+  }[state];
+  const detail=`last 30m efficiency ES ${last.es.eff.toFixed(2)} · NQ ${last.nq.eff.toFixed(2)} · range ES ${last.es.range.toFixed(1)} / NQ ${last.nq.range.toFixed(1)} pts · ${pairs.length} windows`;
+  return{state,...S,detail,
+    msg:`Overnight futures read as of ${msClock(lastT+300000)} — ${S.msg}`,
+    foot:'Overnight futures read · rolling 30-min windows, updates with Globex · display-only, no vote or sizing effect · thresholds uncalibrated, still grading'};
+}
+function marketStatus(p,nowOverride){
   const es=p.instruments.find(i=>i.symbol==='ES'),nq=p.instruments.find(i=>i.symbol==='NQ');
-  const nowM=msEtMins(Date.now());
+  const now=nowOverride||Date.now();
+  const nowM=msEtMins(now),dow=msEtDow(now),weekday=dow>=1&&dow<=5;
   const base={state:'DEVELOPING',label:'DEVELOPING',color:'#8b98a9',bg:'rgba(139,152,169,.12)',
     msg:'First 30 minutes — day type reads after 10:00 AM ET.',detail:''};
   if(!es||!nq)return base;
+  /* Outside RTH the read stays fluid on overnight futures (Fresh Dec 23);
+   * 9:30–10:00 AM is DEVELOPING, 10:00 AM–4:00 PM the RTH day-type. */
+  if(!weekday||nowM>=960||nowM<570)return msOvernight(es,nq,now);
+  if(nowM<600)return base;
   const W={ES:msWindows(es),NQ:msWindows(nq)};
   const orb={ES:(es.orb&&es.orb.range)||(W.ES[0]?W.ES[0].range:0),
              NQ:(nq.orb&&nq.orb.range)||(W.NQ[0]?W.NQ[0].range:0)};
-  const done=s=>W[s].filter(w=>w.start+30<=nowM||w.n>=6);
+  const done=s=>W[s].filter(w=>(w.start+30<=nowM||w.n>=6)&&w.start<960);
   const D={ES:done('ES'),NQ:done('NQ')};
-  if(nowM<600||!D.ES.length||!D.NQ.length)return base;
+  if(!D.ES.length||!D.NQ.length)return base;
   const at=(s,start)=>W[s].find(w=>w.start===start);
   const dat=(s,start)=>D[s].find(w=>w.start===start);
   /* opening-push retrace, checked live inside the 10:00 window */
@@ -6681,9 +6751,10 @@ function marketStatus(p){
     else if(state==='CONFIRMED'&&sameStreak>=3)state='GRIND';
     else if(state==='TRENDING'&&chop)state='WATCH';
   }
-  /* latch: late-day candle window drops the open; keep today's harder state */
+  /* latch within RTH only: late-day candle window drops the open; keep
+   * today's harder state until the close, then overnight takes over */
   try{
-    const key='mv-market-status-'+new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+    const key='mv-market-status-'+new Date(now).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
     const rank={DEVELOPING:0,NORMAL:1,WATCH:2,GRIND:3,CONFIRMED:4,TRENDING:1};
     const prev=localStorage.getItem(key);
     if(prev&&rank[prev]>rank[state]&&state!=='TRENDING')state=prev;
@@ -6715,7 +6786,7 @@ function marketStatusStrip(p){
 <span style="font-size:${ms.glow?'21px':'17px'};font-weight:900;color:${ms.color}${ms.glow?';text-shadow:0 0 10px rgba(239,68,68,.9)':''}">${ms.label}</span>
 <span class="small" style="flex:1;min-width:220px">${ms.msg}</span>
 <span class="mono mut small">${ms.detail}</span></div>
-<div class="mut" style="font-size:11px;margin-top:3px">Day-type read from 30-min windows after 10:00 AM ET · display-only, no vote or sizing effect · thresholds uncalibrated, still grading</div></div>`;
+<div class="mut" style="font-size:11px;margin-top:3px">${ms.foot||'Day-type read from 30-min windows after 10:00 AM ET · display-only, no vote or sizing effect · thresholds uncalibrated, still grading'}</div></div>`;
 }
 
 /* Cowboy Card (Fresh + PapaJu, Dec 23 2026): 5-minute VWAP-cross alert lane
