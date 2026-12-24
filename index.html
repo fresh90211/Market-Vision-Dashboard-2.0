@@ -6687,6 +6687,7 @@ function marketStatusStrip(p){
  * traced from the high of the day and the low of the day." Holds: "5m
  * close above .618." Invalidation: "5m close back below .618 invalidates."
  * Field timing (his words): "Trace it once, trade the fixed field."
+ * "Once morning high/low established."
  * Trace timing general rule still open — prior used here: trace once from
  * the first-hour (9:30–10:30 AM ET) high/low, then freeze for the session.
  * Before trace time the card shows the field forming, not traced yet.
@@ -6749,7 +6750,7 @@ function cowboyRead(p,i,ms){
   const traced=nowM>=630&&trace.length>=6;
   const dayHi=Math.max(...c.map(x=>x[2])),dayLo=Math.min(...c.map(x=>x[3]));
   let field=null,zone=null,confirmed=false,invalidated=false,fibVeto=false;
-  let fieldTxt='field forming — traced at 10:30 AM ET from first-hour high/low, then fixed';
+  let fieldTxt='field forming — traced 10:30 AM ET, morning high/low (prior; PapaJu: once established), then fixed';
   if(traced){
     const tHi=Math.max(...trace.map(x=>x[2])),tLo=Math.min(...trace.map(x=>x[3]));
     field=cowboyField(tHi,tLo,dir);
@@ -6802,7 +6803,7 @@ function cowboyRead(p,i,ms){
   if(nowM>=690&&nowM<780)return out('VETOED','#f87171','Lunch chop window — the lane sits this out.');
   /* Football Field confirmation: 5m close beyond .618, held */
   if(!traced)
-    return out('ALERT','#fbbf24','Cross with continuation — field still forming, traced 10:30 AM ET. Alert only until then.');
+    return out('ALERT','#fbbf24','Cross with continuation — field still forming — traced 10:30 AM ET once morning high/low established. Alert only until then.');
   if(invalidated)
     return out('ALERT','#fbbf24','Cross with continuation, but the 5m close back through .618 invalidated Fib confirmation — alert only.');
   if(!confirmed)
@@ -6859,7 +6860,7 @@ function cowboyDrawChart(cv,ch){
     hline(ch.formHi,'#8b98a9','forming hi',[2,3]);
     hline(ch.formLo,'#8b98a9','forming lo',[2,3]);
     g.fillStyle='#8b98a9';g.font='11px sans-serif';
-    g.fillText('field forming — traced 10:30 AM ET, then fixed',pad+4,16);
+    g.fillText('field forming — traced 10:30 AM ET, morning high/low, then fixed',pad+4,16);
   }
   /* VWAP */
   g.strokeStyle='#22d3ee';g.lineWidth=1;g.setLineDash([5,4]);g.beginPath();
@@ -6905,10 +6906,10 @@ ${rows.map(r=>`<div style="padding:6px 0;border-top:1px solid var(--border)">
 <span style="font-weight:900;color:${r.color}">${r.sym} · ${r.state}</span>
 <span class="small" style="margin-left:8px">${r.reason}</span>
 ${r.chart?`<canvas id="cowboy-chart-${r.sym}" style="width:100%;height:140px;display:block;margin-top:6px;border-radius:8px"></canvas>
-<div class="mono mut" style="font-size:11px">live proxy 5m price · cyan VWAP · Football Field traced once from first-hour high/low at 10:30 AM ET, then fixed · ▲▼ last VWAP cross</div>`
+<div class="mono mut" style="font-size:11px">live proxy 5m price · cyan VWAP · Football Field traced 10:30 AM ET — morning high/low (prior, PapaJu: once established), then fixed · ▲▼ last VWAP cross</div>`
 :`<div class="mut small" style="margin-top:6px">Chart waiting for session candles — never faked.</div>`}
 <div class="mono mut small">${r.detail}</div></div>`).join('')}
-<div class="mut" style="font-size:11px;margin-top:3px">Alert only — the engines decide. Display-only, no vote or sizing effect · .618 needs a 5m close beyond it to confirm, close back invalidates · trace timing + puts mirror are uncalibrated priors, still grading · sampled delta is inferred, not footprint</div></div>`;
+<div class="mut" style="font-size:11px;margin-top:3px">Alert only — the engines decide. Display-only, no vote or sizing effect · .618 needs a 5m close beyond it to confirm, close back invalidates · 10:30 AM ET trace + puts mirror are uncalibrated priors, still grading · sampled delta is inferred, not footprint</div></div>`;
 }
 /* COWBOY-END */
 
