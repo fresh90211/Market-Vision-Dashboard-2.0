@@ -6449,6 +6449,86 @@ if(!morph&&mode!=='btc')render();}
 setInterval(mocPoll,5000);
 
 const usdPts=s=>String(s??'').replace(/([\d][\d.,]*)\s?pts\b/g,'$$$1').replace(/([\d][\d.,]*)pt\b/g,'$$$1');
+
+function btcClockDyn(i,p){
+ const px=i?.price,ema=i?.ema?.m5||[],c5=(i?.candles5m||[]).filter(c=>Array.isArray(c)&&c.length>=5);
+ const closes=c5.map(c=>+c[4]).filter(isFinite);
+ let rsi=null;if(closes.length>=15){let g=0,l=0;for(let k=closes.length-14;k<closes.length;k++){const d=closes[k]-closes[k-1];if(d>0)g+=d;else l-=d;}rsi=l===0?100:Math.round(100-100/(1+g/l));}
+ const mom=closes.length>=7?((closes.at(-1)-closes.at(-7))/closes.at(-7)*100):null;
+ let score=0;const why=[];
+ const rs=i?.regimeScore;if(isFinite(rs)){score+=rs/2;why.push(`regime ${i.regime||''} ${rs>0?'+':''}${rs}`);}
+ const es=p?.btc?.environment?.score;if(isFinite(es)){score+=es/3;why.push(`env votes ${es>0?'+':''}${es}`);}
+ if(px&&i?.vwap){score+=px>=i.vwap?10:-10;why.push(px>=i.vwap?'above VWAP':'below VWAP');}
+ if(ema.length>=3&&ema.every(isFinite)){if(ema[0]>ema[1]&&ema[1]>ema[2]){score+=15;why.push('EMA 9>21>50');}else if(ema[0]<ema[1]&&ema[1]<ema[2]){score-=15;why.push('EMA 9<21<50');}else why.push('EMAs tangled');}
+ if(rsi!==null){score+=rsi>=55?8:rsi<=45?-8:0;why.push('RSI '+rsi);}
+ if(mom!==null){score+=Math.max(-12,Math.min(12,mom*30));why.push('30m momentum '+(mom>0?'+':'')+mom.toFixed(2)+'%');}
+ score=Math.round(score);
+ const formation=score>=25?'bullish':score<=-25?'bearish':'chop';
+ /* prior hours today from in-page 5m candles, grouped ET */
+ const fmtH=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',hour12:false});
+ const fmtD=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+ const today=fmtD.format(new Date()),curH=+fmtH.format(new Date())%24,byH={};
+ c5.forEach(c=>{const d=new Date(c[0]);if(fmtD.format(d)!==today)return;const h=+fmtH.format(d)%24;(byH[h]=byH[h]||[]).push(c);});
+ const hours=Object.keys(byH).map(Number).filter(h=>h<curH).sort((a,b)=>a-b).slice(-4).map(h=>{
+  const a=byH[h],o=+a[0][1],cl=+a.at(-1)[4],hi=Math.max(...a.map(c=>+c[2])),lo=Math.min(...a.map(c=>+c[3]));
+  return{h,dir:cl>o?'up':cl<o?'down':'flat',pct:o?(cl-o)/o*100:0,range:hi-lo,n:a.length};});
+ let rangeNote='';if(hours.length>=2){const a=hours.at(-1).range,b=hours.at(-2).range;rangeNote=a>b*1.15?'range expanding':a<b*0.85?'range contracting':'range steady';}
+ const downStreak=(()=>{let n=0;for(let k=hours.length-1;k>=0&&hours[k].dir==='down';k--)n++;return n;})();
+ const upStreak=(()=>{let n=0;for(let k=hours.length-1;k>=0&&hours[k].dir==='up';k--)n++;return n;})();
+ const ks=(p?.btcSeed?.kalshi||[]).filter(k=>k&&isFinite(k.mid)&&Date.parse(k.closeTime)>Date.now());
+ const dirShort=(i?.signal||'').indexOf('SHORT')>=0;
+ let kal=null;if(ks.length){const k=ks.slice().sort((a,b)=>Date.parse(a.closeTime)-Date.parse(b.closeTime))[0];
+  const entry=dirShort?1-k.mid:k.mid, model=dirShort?1-(k.modelP??k.mid):(k.modelP??k.mid);
+  kal={series:k.series,strike:k.strike,entry,model,edgePp:(model-entry)*100,tier:k.tier||''};}
+ const chase=!!(kal&&kal.entry>=0.90), expensive=!!(kal&&kal.entry>=0.80&&kal.entry<0.90);
+ const cheap=!!(kal&&kal.edgePp>=5&&kal.entry<=0.75);
+ return{formation,score,why,rsi,mom,hours,rangeNote,downStreak,upStreak,signal:i?.signal||'',grade:i?.grade||'C',kal,chase,expensive,cheap};
+}
+function btcClockState(dyn){
+ dyn=dyn||window._btcClockDyn||null;
+ const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'numeric',second:'numeric',hour12:false}).formatToParts(new Date());
+ const g=t=>+parts.find(x=>x.type===t).value;const h=g('hour')%24,m=g('minute'),sec=g('second');
+ const last5=m>=55,six=h===18;
+ let status,color,note;
+ const form=dyn?dyn.formation:null;
+ if(last5&&form==='bearish'&&dyn.score<=-45){status='SIT OUT — LONGS';color='#f87171';note='Last-5 window, but chart formation is strongly bearish — longs fight the tape. Short-side direction only, cheap entries only.';}
+ else if(last5&&form==='bearish'){status='CAUTION — BEARISH CHART';color='#fbbf24';note='Last-5 window downgraded: bearish formation fights long cheap entries. Wait for confirmation or sit out longs.';}
+ else if(last5&&form==='chop'){status='CAUTION — CHOP';color='#fbbf24';note='Last-5 window, but chart is chopping — no clean direction. Cheap entries only, smaller conviction.';}
+ else if(last5){status='ENCOURAGING'+(form==='bullish'?' — BULLISH CHART':'');color='#4ade80';note='Last-5 cheap-entry window — proven paper lesson'+(form==='bullish'?', and the chart formation agrees (bullish)':'')+'. Only cheap entries with grade support.';}
+ else if(form==='bearish'&&dyn.score<=-45){status='SIT OUT — LONGS';color='#f87171';note='Strongly bearish formation outside the last-5 window — longs sit out; short-side direction only.';}
+ else{status='CAUTION — SLOW DOWN'+(six?' (6 PM hour, unproven)':'');color='#fbbf24';note=(six?'6 PM caution is an unproven holiday-sample prior. ':'Early/mid hour — slow down. ')+(form?`Chart formation: ${form}. `:'')+'No proven sit-out zone by time alone; :06–:15 skip is unproven.';}
+ if(dyn&&dyn.chase){status='SIT OUT — CHASE CAP';color='#f87171';note='Entry price is '+Math.round(dyn.kal.entry*100)+'¢ — too expensive to chase, almost no room left if right, full loss if wrong. Wait for a cheaper price or sit out.';}
+ else if(dyn&&dyn.grade==='C'&&last5&&status.indexOf('ENCOURAGING')===0){status='CAUTION — GRADE C SHADOW';color='#fbbf24';note='Last-5 window, but grade is C — shadow only in paper, no entry. A/B grades only.';}
+ if(dyn&&dyn.cheap&&!dyn.chase)note+=' Cheap-entry filter: market '+Math.round(dyn.kal.entry*100)+'¢ vs model est. '+Math.round(dyn.kal.model*100)+'% for this direction — price is low vs what the chart implies (uncalibrated).';
+ if(dyn&&dyn.downStreak>=3&&form!=='bullish')note+=' Prior hours: '+dyn.downStreak+' down hours in a row today — downtrend context, do not catch longs early.';
+ if(dyn&&dyn.upStreak>=3&&form==='bullish')note+=' Prior hours: '+dyn.upStreak+' up hours in a row — trend context supports longs, watch extension.';
+ if(dyn&&dyn.rangeNote==='range contracting')note+=' Range is contracting hour to hour — moves are getting smaller, breakout risk both ways.';
+ if(dyn&&dyn.rangeNote==='range expanding')note+=' Range is expanding hour to hour — bigger swings, wider invalidation.';
+ const reason=dyn?`Why: ${dyn.formation} formation (score ${dyn.score>0?'+':''}${dyn.score}) — ${dyn.why.join(' · ')}. Dynamic modulation is uncalibrated; only the last-5 window is a proven paper lesson.`:'Why: time zone only — chart data unavailable this refresh. Uncalibrated.';
+ const prior=dyn&&dyn.hours.length?('Prior hours today (ET): '+dyn.hours.map(x=>`${String(x.h).padStart(2,'0')}:00 ${x.dir==='up'?'▲':x.dir==='down'?'▼':'■'} ${x.pct>0?'+':''}${x.pct.toFixed(2)}% · range $${Math.round(x.range)}`).join(' · ')+(dyn.rangeNote?' · '+dyn.rangeNote:'')):'Prior hours: insufficient in-page data';
+ return{h,m,sec,last5,six,status,color,note,reason,prior,count:last5?((60-m-1)*60+(60-sec)):((54-m)*60+(60-sec))};
+}
+function btcHourlyClock(i,p){
+ const dyn=btcClockDyn(i,p);window._btcClockDyn=dyn;
+ const c=btcClockState(dyn);const mm=String(c.m).padStart(2,'0'),ss=String(c.sec).padStart(2,'0');
+ const cd=Math.floor(c.count/60)+':'+String(c.count%60).padStart(2,'0');
+return `<div class="row" style="gap:16px;align-items:center;flex-wrap:wrap">
+<svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="BTC hourly clock">
+<circle cx="66" cy="66" r="54" fill="none" stroke="#fbbf24" stroke-width="14" stroke-dasharray="311 340" transform="rotate(-90 66 66)" opacity="0.85"/>
+<circle cx="66" cy="66" r="54" fill="none" stroke="#4ade80" stroke-width="14" stroke-dasharray="28 340" stroke-dashoffset="-311" transform="rotate(-90 66 66)"/>
+${[0,15,30,45].map(v=>{const a=(v*6-90)*Math.PI/180;return `<text x="${66+42*Math.cos(a)}" y="${70+42*Math.sin(a)}" fill="#e7e5e4" font-size="11" text-anchor="middle">:${String(v).padStart(2,'0')}</text>`}).join('')}
+<line id="btc-clock-hand" x1="66" y1="66" x2="66" y2="24" stroke="#fff" stroke-width="3" stroke-linecap="round" transform="rotate(${(c.m+c.sec/60)*6} 66 66)"/>
+<circle cx="66" cy="66" r="5" fill="#fff"/></svg>
+<div style="flex:1;min-width:220px"><div class="lbl">BTC hourly clock · ET · resets every hour · dynamic (uncalibrated)</div>
+<div id="btc-clock-status" style="font-size:22px;font-weight:800;color:${c.color}">${c.status}</div>
+<div id="btc-clock-time" class="mono">${String(c.h).padStart(2,'0')}:${mm}:${ss} ET · ${c.last5?'window closes in '+cd:'countdown to :55 — '+cd}</div>
+<div id="btc-clock-note" class="mut">${esc(c.note)}</div>
+<div id="btc-clock-reason" class="small">${esc(c.reason)}</div>
+<div id="btc-clock-prior" class="small mut">${esc(c.prior)}</div>
+<div class="small"><span style="color:#4ade80">■ :55–:00 ENCOURAGING base</span> · <span style="color:#fbbf24">■ :00–:55 CAUTION base</span> · chart formation + prior hours can downgrade to SIT OUT — LONGS (uncalibrated)</div>
+<div class="mut small">Time-of-day: no proven hour edge in paper sample yet — prior only, analysis only.</div></div></div>`;}
+setInterval(()=>{const hand=document.getElementById('btc-clock-hand');if(!hand)return;const c=btcClockState();hand.setAttribute('transform',`rotate(${(c.m+c.sec/60)*6} 66 66)`);const st=document.getElementById('btc-clock-status'),tm=document.getElementById('btc-clock-time'),nt=document.getElementById('btc-clock-note'),rs=document.getElementById('btc-clock-reason'),pr=document.getElementById('btc-clock-prior');const cd=Math.floor(c.count/60)+':'+String(c.count%60).padStart(2,'0');if(st){st.textContent=c.status;st.style.color=c.color;}if(tm)tm.textContent=`${String(c.h).padStart(2,'0')}:${String(c.m).padStart(2,'0')}:${String(c.sec).padStart(2,'0')} ET · ${c.last5?'window closes in '+cd:'countdown to :55 — '+cd}`;if(nt)nt.textContent=c.note;if(rs)rs.textContent=c.reason;if(pr)pr.textContent=c.prior;},1000);
+
 function btcBanner(i,p){const[bg,fg,ring]=stateStyle(i.signal),sz=i.sizing||{},ctx=i.ctx||{};
 const changed=prevState.BTC&&prevState.BTC!==i.signal;
 const px=livePx.BTC||i.price;
@@ -6469,12 +6549,31 @@ ${usdPts(zonesBlock(i))}
 <div class="inset"><div class="lbl">Invalidation · $ level</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">$${fmt(i.invalidation,0)}</div><div class="mut small">${i.invalidation!=null?'$'+fmt(Math.abs(i.invalidation-px),0)+' away ('+fmt(Math.abs(i.invalidation-px)/px*100,2)+'%)':''}</div></div>
 <div class="inset"><div class="lbl">Target · $ level</div><div class="mono" style="font-size:16px;font-weight:700;color:#4ade80">$${fmt(i.target,0)}</div><div class="mut small">${i.target!=null?'$'+fmt(Math.abs(i.target-px),0)+' away ('+fmt(Math.abs(i.target-px)/px*100,2)+'%)':''}</div>
 <div class="mut small">${esc(usdPts(i.targetNote||''))}</div></div></div>
-<div class="inset" style="margin-top:10px"><div class="lbl">Size · $${sz.dailyGoal||500} goal · dollar risk, not micros</div>
-<div class="mono" style="font-size:20px;font-weight:900;color:${fg}">${(()=>{const t=tagsFor(i,p.btc?p.btc.environment:null);if(t&&t.pumpFake&&(sz.riskNow||sz.plannedRisk))return `$${Math.ceil((sz.riskNow||0)/2)} risk now · plan $${Math.ceil((sz.plannedRisk??0)/2)} risk <s style="opacity:.65;font-size:14px">was $${sz.riskNow||0} now · plan $${sz.plannedRisk??0}</s> <span class="small" style="color:#f87171">2.0 pump-fake: size halved</span>`;return `${sz.riskNow>0?'$'+sz.riskNow+' risk now':'$0 now'} · plan $${sz.plannedRisk??0} risk${sz.qtyBtc?` = ${sz.qtyBtc} BTC (~$${fmt(sz.notional,0)} notional)`:''}`})()}</div>
-<div class="mono mut small">$${fmt(sz.invDist,0)} to invalidation (${sz.invDistPct??'—'}%) · $${fmt(sz.tgtDist,0)} to target (${sz.tgtDistPct??'—'}%) · target pays ~$${fmt(sz.targetPays,0)} · $${fmt(sz.moveToGoal,0)} move (${sz.moveToGoalPct??'—'}%) = goal at planned size</div>
-<div>${esc(sz.waitGuidance||'')}</div>
-${(()=>{const z=(sz.entryZones||[]).find(z=>z.favored);return z?`<div class="small" style="margin-top:4px">⭐ Best entry zone: <b>${esc(z.name)} $${fmt(z.price,0)}</b> <span class="mut">(${sgn(z.distPts,0)} $) — trigger: pullback there + confirmation candle/structure trigger; $${sz.plannedRisk} risk only on confirm, $0 until then</span></div>`:''})()}
-<div class="mut small" style="margin-top:4px">${esc(sz.assumption||'')}</div></div>
+<div class="inset" style="margin-top:10px"><div class="lbl">Key levels</div>
+<div class="grid2md small" style="gap:4px 16px">
+<div class="kv"><span>Nearest above</span><span class="v" style="color:#f87171;font-weight:700">${esc(i.nearestAbove?.name||'—')} $${fmt(i.nearestAbove?.price,0)} (${sgn(i.nearestAbove?.dist,0)})</span></div>
+<div class="kv"><span>Nearest below</span><span class="v" style="color:#4ade80;font-weight:700">${esc(i.nearestBelow?.name||'—')} $${fmt(i.nearestBelow?.price,0)} (${sgn(i.nearestBelow?.dist,0)})</span></div>
+<div class="kv"><span>VWAP (ET day)</span><span class="v">$${fmt(i.vwap,0)} · ${esc(usdPts(i.vwapSide||''))}</span></div>
+<div class="kv"><span>EMA 9/21/50 · 5m</span><span class="v">${(i.ema?.m5||[]).map(v=>'$'+fmt(v,0)).join(' / ')||'—'}</span></div>
+${p.btcSeed?.bounceFib?.active?`<div class="kv"><span>Fib 0.618 confirmation</span><span class="v" style="color:#4ade80;font-weight:700">$${fmt(p.btcSeed.bounceFib.confirmationLine,0)}</span></div>
+<div class="kv"><span>Swing high / low (Fib drop)</span><span class="v">$${fmt(p.btcSeed.bounceFib.high,0)} / $${fmt(p.btcSeed.bounceFib.low,0)}</span></div>`:''}
+</div>
+${(i.levels||[]).slice(0,6).map(l=>`<div class="kv small"><span>${esc(l.name)} <span class="mut">· ${esc(l.source)}</span></span><span class="v">$${fmt(l.price,0)} (${sgn(l.dist,0)})</span></div>`).join('')}
+<p class="small" style="color:${i.locationOk?'#4ade80':'#fbbf24'}">${esc(usdPts(i.locationNote||''))}</p></div>
+<div class="inset small" style="margin-top:10px">${btcHourlyClock(i,p)}<div class="lbl" style="margin-top:10px">Paper discipline — proven Kalshi lessons (analysis only)</div>
+${(()=>{const m=new Date().getMinutes();const last5=m>=55;return `<div>${last5?'<b style="color:#4ade80">⏱ LAST-5 WINDOW — cheap-entry zone:</b> final 5 minutes of the hour, only cheap entries with grade support.':'<span class="mut">Last-5 cheap-entry window opens at :55</span> ('+(55-m)+' min away) — core votes carry until then.'}</div>`})()}
+<div>Hard day stop: <b>−$75 paper</b> — stop means stop, no chasing past it.</div>
+<div>No same-strike re-entry in the same hour after an invalidation.</div>
+<div>Faster invalidation: exit on the first confirming failure candle / ~20% adverse move — do not wait for full settlement.</div>
+${(()=>{const d=window._btcClockDyn||{};const k=d.kal;
+ const chaseLine=k?(d.chase?'<b style="color:#f87171">🚫 CHASE CAP:</b> nearest Kalshi entry '+Math.round(k.entry*100)+'¢ — do not chase at this price (99¢-type entries leave no room).':d.expensive?'<b style="color:#fbbf24">⚠ Expensive entry:</b> '+Math.round(k.entry*100)+'¢ is near the chase cap (90¢) — slow down.':'<span class="mut">Chase cap:</span> entry '+Math.round(k.entry*100)+'¢ is under the 90¢ cap.')
+  :'<span class="mut">Chase cap:</span> no live Kalshi price in page — cap is 90¢; a 99¢ entry is always do-not-chase.';
+ const cheapLine=k?(d.cheap?'<b style="color:#4ade80">Cheap-entry filter: PASS</b> — market '+Math.round(k.entry*100)+'¢ vs model est. '+Math.round(k.model*100)+'% for this direction ('+(k.edgePp>=0?'+':'')+Math.round(k.edgePp)+'pp, uncalibrated), and formation is '+d.formation+'.':'<span class="mut">Cheap-entry filter: not cheap</span> — market '+Math.round(k.entry*100)+'¢ vs model est. '+Math.round(k.model*100)+'% ('+(k.edgePp>=0?'+':'')+Math.round(k.edgePp)+'pp); cheap means price well below what chart/price action implies (≥5pp and ≤75¢).')
+  :'<span class="mut">Cheap-entry filter:</span> no Kalshi price in page — judged vs formation only ('+(d.formation||'unknown')+'); cheap = entry price low relative to what the chart is doing.';
+ const gradeLine=(d.grade==='A'||d.grade==='B')?'<b>Grade '+d.grade+'</b> — A/B are the only paper-entry grades.':'<b style="color:#fbbf24">Grade C — shadow only.</b> Paper entries are Grade A/B only; C is watched, never entered.';
+ return '<div>'+chaseLine+'</div><div>'+cheapLine+'</div><div>'+gradeLine+'</div>';})()}
+<div class="mut">Paper sample so far (not live results): settlement exits 31 trades <b style="color:#4ade80">+$3,684</b> · target exits 102 <b style="color:#4ade80">+$1,770</b> · invalidation exits 123 <b style="color:#f87171">−$1,792</b> — most losses come from invalidation, which is why faster invalidation matters.</div>
+<div class="mut">⚠ Outlier warning: Grade B paper profit is mostly one +$2,475 trade — do not read B as proven edge without it.</div></div>
 <p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(k=>esc(usdPts(k))).join(' · ')}</span></p>
 <div class="inset small" style="font-weight:500">🌐 Environment effect: ${esc(usdPts(i.envEffect||''))}</div>
 <div class="mono mut small" style="margin-top:8px">Hyperliquid BTC perp live $${fmt(i.price,0)} (ticks 5s in your browser) · mark $${fmt(ctx.markPx,0)} · oracle $${fmt(ctx.oraclePx,0)} · funding ${ctx.fundingPct!=null?sgn(ctx.fundingPct,4)+'%\/h':'—'} · OI ${ctx.openInterest!=null?fmt(ctx.openInterest,0)+' BTC':'—'} · premium ${ctx.premiumPct!=null?sgn(ctx.premiumPct,3)+'%':'—'} · prior day $${fmt(i.prevDayPx,0)}</div>
