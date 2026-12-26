@@ -7006,7 +7006,7 @@ function btcSpringHtml(i,p){
 <div class="small">${esc(s.biasNote)}</div>
 <div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0"><div style="height:8px;width:${barW}%;background:${color};border-radius:4px"></div></div>
 <div>${esc(s.reason)}</div>
-<div class="small mut">Triggers: break &gt;$${fmt(s.trigUp,0)} = springing up · break &lt;$${fmt(s.trigDn,0)} = springing down</div>
+<div class="small" style="display:inline-block;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:5px 10px;margin:4px 0">Triggers: break &gt;<span style="color:#4ade80;background:rgba(74,222,128,.15);font-weight:800;padding:1px 6px;border-radius:5px">$${fmt(s.trigUp,0)}</span> = springing up · break &lt;<span style="color:#f87171;background:rgba(248,113,113,.15);font-weight:800;padding:1px 6px;border-radius:5px">$${fmt(s.trigDn,0)}</span> = springing down</div>
 ${springPatternHtml(s,0)}
 <div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'no volume — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
 <div class="small mut">Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
@@ -7947,7 +7947,7 @@ function indexSpringPanel(i,p){
 <div class="small">${esc(s.biasNote)}</div>
 <div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0"><div style="height:8px;width:${s.score}%;background:${color};border-radius:4px"></div></div>
 <div>${esc(s.reason)}</div>
-<div class="small mut">Triggers: break &gt;${fmt(s.trigUp,dec)} = springing up · break &lt;${fmt(s.trigDn,dec)} = springing down</div>
+<div class="small" style="display:inline-block;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:5px 10px;margin:4px 0">Triggers: break &gt;<span style="color:#4ade80;background:rgba(74,222,128,.15);font-weight:800;padding:1px 6px;border-radius:5px">${fmt(s.trigUp,dec)}</span> = springing up · break &lt;<span style="color:#f87171;background:rgba(248,113,113,.15);font-weight:800;padding:1px 6px;border-radius:5px">${fmt(s.trigDn,dec)}</span> = springing down</div>
 ${springPatternHtml(s,dec)}
 <div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'proxy vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'proxy vol thin — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
 <div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
