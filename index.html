@@ -6554,9 +6554,9 @@ function springPattern(candles,px,sym){
  /* Sharpened Dec 25 23:37 ET (Fresh catch): false double bottom off one
    flush — taps 16m/$45 apart inside 15bp band. Tighter tolBp, taps
    >=20m apart, cluster anchored to first tap (no mean drift). */
- const cfg={BTC:{tolBp:8,pullBp:8,depthBp:20,rejectBp:20,breakBp:8,approachBp:25},
-  ES:{tolBp:2.5,pullBp:2.5,depthBp:6,rejectBp:6,breakBp:2.5,approachBp:8},
-  NQ:{tolBp:4,pullBp:3.5,depthBp:10,rejectBp:9,breakBp:3.5,approachBp:12}}[sym]||{tolBp:10,pullBp:5,depthBp:12,rejectBp:12,breakBp:5,approachBp:15};
+ const cfg={BTC:{tolBp:8,fastTolBp:4,pullBp:8,depthBp:20,rejectBp:20,breakBp:8,approachBp:25},
+  ES:{tolBp:2.5,fastTolBp:1.25,pullBp:2.5,depthBp:6,rejectBp:6,breakBp:2.5,approachBp:8},
+  NQ:{tolBp:4,fastTolBp:2,pullBp:3.5,depthBp:10,rejectBp:9,breakBp:3.5,approachBp:12}}[sym]||{tolBp:10,fastTolBp:5,pullBp:5,depthBp:12,rejectBp:12,breakBp:5,approachBp:15};
  const c=(candles||[]).filter(x=>Array.isArray(x)&&isFinite(+x[4])).slice(-90);
  if(c.length<40||!px)return{name:'no pattern read',side:null,level:null,taps:0,state:'none',
   structure:'',note:'Not enough candles for a 90m pattern read.',dir:null,windowMins:c.length,tapPoints:[]};
@@ -6583,7 +6583,7 @@ function springPattern(candles,px,sym){
  }
  /* cluster same-side swings into tap levels: within tolBp of cluster mean,
     taps >=15m apart with a real pullback/bounce between them */
- function clusters(type){
+ function clusters(type,fast){
   const list=swings.filter(s=>s.type===type),out=[];
   for(const s of list){
    let placed=false;
@@ -6591,7 +6591,11 @@ function springPattern(candles,px,sym){
     const mean=cl.taps[0].px; /* anchor = first tap, no mean drift */
     if(Math.abs(bp(s.px-mean))>cfg.tolBp)continue;
     const prev=cl.taps.at(-1);
-    if(s.k-prev.k<20)continue;
+    const gap=s.k-prev.k;
+    /* Fast-retest warning tier (Fresh Dec 26): same level retested
+       10-19m later within tight fastTolBp of anchor, full depth
+       pullback still required. FORMING only, never confirmed. */
+    if(gap<20&&!(fast&&gap>=10&&Math.abs(bp(s.px-mean))<=(cfg.fastTolBp||cfg.tolBp/2)))continue;
     const between=c.slice(prev.k,s.k+1);
     const excursion=type==='H'?mean-Math.min(...between.map(x=>+x[3]))
                               :Math.max(...between.map(x=>+x[2]))-mean;
@@ -6617,12 +6621,15 @@ function springPattern(candles,px,sym){
     else if(bp(px-level)>=cfg.rejectBp||(neck&&px>neck))state='confirmed';
     else state='forming';
    }
-   return{type,level,taps:cl.taps.length,tapPoints:cl.taps.map(t=>({k:t.k,px:t.px})),lastTapK:lastTap.k,neck,state,
+   if(fast)state='forming'; /* fast tier warns, never confirms/breaks */
+   return{type,level,taps:cl.taps.length,fast:!!fast,tapPoints:cl.taps.map(t=>({k:t.k,px:t.px})),lastTapK:lastTap.k,neck,state,
     distBp:Math.abs(bp(px-level)),ageMins:c.length-1-lastTap.k};
   });
  }
- const cand=[...clusters('H'),...clusters('L')]
+ let cand=[...clusters('H'),...clusters('L')]
   .filter(cl=>cl.ageMins<=60&&cl.distBp<=90);
+ if(!cand.length)cand=[...clusters('H',true),...clusters('L',true)]
+  .filter(cl=>cl.ageMins<=60&&cl.distBp<=90); /* fast-retest warning only */
  if(!cand.length)return{name:'no double/triple pattern',side:null,level:null,taps:0,
   state:'none',structure,dir:null,windowMins:c.length,tapPoints:[],
   note:'No tap level in 90m — '+structure+'.'};
@@ -6642,10 +6649,13 @@ function springPattern(candles,px,sym){
  else if(p.taps>=3)note=top
    ?'⚠️ '+Base+' forming '+lvl+' — '+p.taps+' taps, back at supply. Fail = hard rejection.'
    :'⚠️ '+Base+' forming '+lvl+' — '+p.taps+' taps, back at demand. Hold = bounce.';
+ else if(p.fast)note=top
+   ?'⚠️ Supply fast-retested 2× ~'+lvl+' (10-19m, same level) — forming warning, needs 20m tap to confirm.'
+   :'⚠️ Demand fast-retested 2× ~'+lvl+' (10-19m, same level) — forming warning, needs 20m tap to confirm.';
  else note=top
    ?'⚠️ Supply tapped 2× ~'+lvl+' — 3rd fail = triple top.'
    :'⚠️ Demand tapped 2× ~'+lvl+' — 3rd hold = triple bottom.';
- return{name:base,side:top?'top':'bottom',level:p.level,taps:p.taps,tapPoints:p.tapPoints||[],state:p.state,
+ return{name:base,side:top?'top':'bottom',level:p.level,taps:p.taps,fast:!!p.fast,tapPoints:p.tapPoints||[],state:p.state,
   neck:p.neck,structure,note,windowMins:c.length,
   dir:p.state==='broken-through'?(top?'up':'down'):(top?'down':'up')};
 }
