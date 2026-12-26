@@ -6538,6 +6538,142 @@ setInterval(()=>{const hand=document.getElementById('btc-clock-hand');if(!hand)r
    Market Status 15, day-range position 10, volume POC 10, earlier coils
    today 10, time-of-day 10. Missing factors are omitted and the rest
    renormalize — never faked. Mirrored in spring_meter_logger.py. */
+
+/* Pattern Detector (Fresh Dec 25 2026, after BTC triple-top rejection at
+   ~50,050-50,100 supply: taps ~6:15/8:30/9:40 PM ET, hard rejection).
+   Shadow only, NO vote, does not change bias weights. Lookback 90m
+   (15/30m too short — tonight's taps were 30-70m apart). Swing highs/
+   lows from 1m candles, prominence-filtered, taps clustered within a
+   bp tolerance band per symbol (priors). States: FORMING (2 taps,
+   approaching a 3rd = warning), CONFIRMED (rejection after tap 2/3:
+   price moved away by rejectBp or broke the neckline between taps),
+   BROKEN-THROUGH (price pushed through the level = supply/demand
+   absorbed, opposite implication). Mirrored in spring_meter_logger.py. */
+function springPattern(candles,px,sym){
+ const cfg={BTC:{tolBp:15,pullBp:8,rejectBp:20,breakBp:8,approachBp:25},
+  ES:{tolBp:4,pullBp:2.5,rejectBp:6,breakBp:2.5,approachBp:8},
+  NQ:{tolBp:6,pullBp:3.5,rejectBp:9,breakBp:3.5,approachBp:12}}[sym]||{tolBp:10,pullBp:5,rejectBp:12,breakBp:5,approachBp:15};
+ const c=(candles||[]).filter(x=>Array.isArray(x)&&isFinite(+x[4])).slice(-90);
+ if(c.length<40||!px)return{name:'no pattern read',side:null,level:null,taps:0,state:'none',
+  structure:'',note:'Not enough candles for a 90m pattern read.',dir:null,windowMins:c.length,tapPoints:[]};
+ const bp=v=>v/px*10000;
+ const atr=c.reduce((s,x)=>s+(+x[2]-+x[3]),0)/c.length;
+ const prom=Math.max(px*cfg.pullBp/10000,atr*0.8);
+ /* swing highs/lows: fractal 3 each side + prominence vs nearby opposite extreme */
+ const swings=[];
+ for(let k=3;k<c.length-3;k++){
+  const h=+c[k][2],l=+c[k][3];let isH=true,isL=true;
+  for(let j=k-3;j<=k+3;j++){if(j===k)continue;if(+c[j][2]>h)isH=false;if(+c[j][3]<l)isL=false;}
+  if(isH){const nearLo=Math.min(...c.slice(Math.max(0,k-10),k+11).map(x=>+x[3]));
+   if(h-nearLo>=prom)swings.push({k,t:+c[k][0]||k,type:'H',px:h});}
+  if(isL){const nearHi=Math.max(...c.slice(Math.max(0,k-10),k+11).map(x=>+x[2]));
+   if(nearHi-l>=prom)swings.push({k,t:+c[k][0]||k,type:'L',px:l});}
+ }
+ /* structure read from last swings */
+ const hs=swings.filter(s=>s.type==='H'),ls=swings.filter(s=>s.type==='L');
+ let structure='range';
+ if(hs.length>=2&&ls.length>=2){
+  const hh=hs.at(-1).px>hs.at(-2).px,hl=ls.at(-1).px>ls.at(-2).px;
+  const lh=hs.at(-1).px<hs.at(-2).px,ll=ls.at(-1).px<ls.at(-2).px;
+  structure=hh&&hl?'HH+HL uptrend':lh&&ll?'LH+LL downtrend':'range';
+ }
+ /* cluster same-side swings into tap levels: within tolBp of cluster mean,
+    taps >=15m apart with a real pullback/bounce between them */
+ function clusters(type){
+  const list=swings.filter(s=>s.type===type),out=[];
+  for(const s of list){
+   let placed=false;
+   for(const cl of out){
+    const mean=cl.taps.reduce((a,x)=>a+x.px,0)/cl.taps.length;
+    if(Math.abs(bp(s.px-mean))>cfg.tolBp)continue;
+    const prev=cl.taps.at(-1);
+    if(s.k-prev.k<15)continue;
+    const between=c.slice(prev.k,s.k+1);
+    const excursion=type==='H'?mean-Math.min(...between.map(x=>+x[3]))
+                              :Math.max(...between.map(x=>+x[2]))-mean;
+    if(bp(excursion)<cfg.pullBp)continue;
+    cl.taps.push(s);placed=true;break;
+   }
+   if(!placed)out.push({type,taps:[s]});
+  }
+  return out.filter(cl=>cl.taps.length>=2).map(cl=>{
+   const level=cl.taps.reduce((a,x)=>a+x.px,0)/cl.taps.length;
+   const lastTap=cl.taps.at(-1);
+   const since=c.slice(lastTap.k);
+   const neck=cl.taps.length>=2?(type==='H'
+     ?Math.min(...c.slice(cl.taps[0].k,lastTap.k+1).map(x=>+x[3]))
+     :Math.max(...c.slice(cl.taps[0].k,lastTap.k+1).map(x=>+x[2]))):null;
+   let state;
+   if(type==='H'){
+    if(px>level+px*cfg.breakBp/10000)state='broken-through';
+    else if(bp(level-px)>=cfg.rejectBp||(neck&&px<neck))state='confirmed';
+    else state='forming';
+   }else{
+    if(px<level-px*cfg.breakBp/10000)state='broken-through';
+    else if(bp(px-level)>=cfg.rejectBp||(neck&&px>neck))state='confirmed';
+    else state='forming';
+   }
+   return{type,level,taps:cl.taps.length,tapPoints:cl.taps.map(t=>({k:t.k,px:t.px})),lastTapK:lastTap.k,neck,state,
+    distBp:Math.abs(bp(px-level)),ageMins:c.length-1-lastTap.k};
+  });
+ }
+ const cand=[...clusters('H'),...clusters('L')]
+  .filter(cl=>cl.ageMins<=60&&cl.distBp<=90);
+ if(!cand.length)return{name:'no double/triple pattern',side:null,level:null,taps:0,
+  state:'none',structure,dir:null,windowMins:c.length,tapPoints:[],
+  note:'No tap level in 90m — '+structure+'.'};
+ /* primary: confirmed first, then most taps, then nearest level */
+ const rank=cl=>-cl.taps*1000+(cl.state==='broken-through'?0:cl.state==='confirmed'?1:2)*100+cl.ageMins+cl.distBp;
+ cand.sort((a,b)=>rank(a)-rank(b));
+ const p=cand[0],top=p.type==='H';
+ const base=p.taps>=3?(top?'triple top':'triple bottom'):(top?'double top':'double bottom');
+ const lvl=sym==='BTC'?'$'+fmt(p.level,0):fmt(p.level,sym==='ES'?1:0);
+ let note;const Base=base[0].toUpperCase()+base.slice(1);
+ if(p.state==='broken-through')note=top
+   ?'⚠️ '+Base+' broken through '+lvl+' ('+p.taps+' taps) — supply absorbed, up risk.'
+   :'⚠️ '+Base+' broken through '+lvl+' ('+p.taps+' taps) — demand absorbed, down risk.';
+ else if(p.state==='confirmed')note=top
+   ?'🔻 '+Base+' confirmed '+lvl+' ('+p.taps+' taps) — supply held, down risk.'
+   :'🔺 '+Base+' confirmed '+lvl+' ('+p.taps+' taps) — demand held, up risk.';
+ else if(p.taps>=3)note=top
+   ?'⚠️ '+Base+' forming '+lvl+' — '+p.taps+' taps, back at supply. Fail = hard rejection.'
+   :'⚠️ '+Base+' forming '+lvl+' — '+p.taps+' taps, back at demand. Hold = bounce.';
+ else note=top
+   ?'⚠️ Supply tapped 2× ~'+lvl+' — 3rd fail = triple top.'
+   :'⚠️ Demand tapped 2× ~'+lvl+' — 3rd hold = triple bottom.';
+ return{name:base,side:top?'top':'bottom',level:p.level,taps:p.taps,tapPoints:p.tapPoints||[],state:p.state,
+  neck:p.neck,structure,note,windowMins:c.length,
+  dir:p.state==='broken-through'?(top?'up':'down'):(top?'down':'up')};
+}
+function springPatternSvg(s,dec){
+ const p=s&&s.pattern,closes=(s&&s.patternCandles)||[];
+ if(closes.length<2)return'';
+ const W=600,H=80,pad=6;
+ const vals=closes.slice();
+ if(p&&p.level)vals.push(p.level);
+ (p&&p.tapPoints||[]).forEach(t=>vals.push(t.px));
+ let mn=Math.min(...vals),mx=Math.max(...vals);
+ if(mx<=mn){mx+=1;mn-=1;}
+ const rg=mx-mn;mn-=rg*0.08;mx+=rg*0.08;
+ const X=k=>pad+(W-2*pad)*(closes.length===1?0.5:k/(closes.length-1));
+ const Y=v=>pad+(H-2*pad)*(1-(v-mn)/(mx-mn));
+ const pts=closes.map((v,k)=>X(k).toFixed(1)+','+Y(v).toFixed(1)).join(' ');
+ const lvlColor=p&&p.side==='bottom'?'#4ade80':'#f87171';
+ const lvlLine=p&&p.level?`<line x1="${pad}" x2="${W-pad}" y1="${Y(p.level).toFixed(1)}" y2="${Y(p.level).toFixed(1)}" stroke="${lvlColor}" stroke-width="1.5" stroke-dasharray="6 4"/>`:'';
+ const dots=(p&&p.tapPoints||[]).map(t=>`<circle cx="${X(Math.min(t.k,closes.length-1)).toFixed(1)}" cy="${Y(t.px).toFixed(1)}" r="4.5" fill="${lvlColor}" stroke="#0b0f14" stroke-width="1.5"/>`).join('');
+ const cur=`<circle cx="${X(closes.length-1).toFixed(1)}" cy="${Y(closes.at(-1)).toFixed(1)}" r="4.5" fill="#fbbf24" stroke="#0b0f14" stroke-width="1.5"/>`;
+ const mins=p&&p.windowMins?p.windowMins:closes.length;
+ const cap=p&&p.level?esc((dec===0&&s.sym==='BTC'?'$':'')+fmt(p.level,dec))+' · '+p.taps+' taps'+(mins<90?' · '+mins+'m shown':'')
+  :'no tap level · '+mins+'m';
+ return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block;width:100%;height:56px;margin-top:4px;background:rgba(255,255,255,.03);border-radius:6px" role="img" aria-label="Pattern visual, last ${mins} minutes">${lvlLine}<polyline points="${pts}" fill="none" stroke="#22d3ee" stroke-width="2"/>${dots}${cur}</svg><div class="small mut">${cap}</div>`;
+}
+function springPatternHtml(s,dec){
+ const p=s&&s.pattern;if(!p)return'';
+ const agree=p.dir&&s.dir&&s.dir!=='none'
+  ?(p.dir===s.dir?' Agrees with bias.':' ⚠️ Fights bias — careful.'):'';
+ return `<div class="small" style="margin-top:4px"><b>Pattern:</b> ${esc(p.note)}${esc(agree)}</div>${springPatternSvg(s,dec)}`;
+}
+
 function springBias(o){
  const dir=o.dir;if(dir!=='up'&&dir!=='down')
   return{bias:null,biasParts:[],biasNote:'shelf undecided — bias neutral',biasFactors:''};
@@ -6692,15 +6828,16 @@ function btcSpring(i,p){
  else if(score>=65&&dir!=='none')state='LOADED '+(dir==='up'?'↑':'↓');
  else if(score>=40)state='COILING';
  else state='NO COIL';
- const reason=state==='NO COIL'?'No quiet coil right now — range or volatility too wide for an absorption setup.'
-  :state==='FAILED'?'Broke the coil the wrong way vs the shelf — coil snapped, stand down.'
-  :state.indexOf('SPRINGING')===0?'Burst out of the coil range with volume expanding — the absorption released '+(state.endsWith('↑')?'up':'down')+'.'
-  :(dir==='up'?'Dip is hanging quiet on a shelf, not flushing — absorption building for a push up.'
-   :dir==='down'?'Price is pinned quiet under a ceiling, not bouncing — absorption building for a push down.'
-   :'Quiet coil forming, but the shelf has not picked a direction yet.');
+ const reason=state==='NO COIL'?'No quiet coil right now.'
+  :state==='FAILED'?'Broke the wrong way — stand down.'
+  :state.indexOf('SPRINGING')===0?'Burst out of the coil on volume — released '+(state.endsWith('↑')?'up':'down')+'.'
+  :(dir==='up'?'Quiet on shelf, not flushing — building up.'
+   :dir==='down'?'Pinned under ceiling, not bouncing — building down.'
+   :'Quiet coil, direction undecided.');
+ const pattern=springPattern(c1,px,'BTC');
  const biasR=springBias({sym:'BTC',dir,px,candles:c1,vwap:i.vwap,ema21:i.ema?.m5?.[1],ema50:i.ema?.m5?.[2],
   envScore:p?.btc?.environment?.score,priorEpisodes:springPriorEpisodes('mv-spring-log')});
- return{score,state,dir,shelf,coilHi,coilLo,coilRange,coilMins,px,volRatio,trigVolRatio,volBps,atrRatio,netPct,
+ return{sym:'BTC',score,state,dir,shelf,coilHi,coilLo,coilRange,coilMins,px,volRatio,trigVolRatio,volBps,atrRatio,netPct,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
   bias:biasR.bias,biasNote:biasR.biasNote,biasParts:biasR.biasParts,biasFactors:biasR.biasFactors,
   parts:{compression:compScore,quiet:quietScore,absorption:absScore,location:locScore,time:timeScore},
   shelfNotes,reason,hasVolume:volRatio!==null&&vol(coil)>0};
@@ -6718,7 +6855,7 @@ function btcSpringLog(s){
    if(!dup){log.push({ts:now,et:new Date(now).toLocaleString('en-US',{timeZone:'America/New_York'}),
     score:s.score,dir:s.dir,shelf:Math.round(s.shelf),coilLo:Math.round(s.coilLo),coilHi:Math.round(s.coilHi),
     spot:Math.round(s.px),volRatio:s.volRatio?+s.volRatio.toFixed(2):null,
-    volBps:+s.volBps.toFixed(1),atrRatio:+s.atrRatio.toFixed(2),coilMins:s.coilMins,bias:s.bias,biasParts:s.biasParts,
+    volBps:+s.volBps.toFixed(1),atrRatio:+s.atrRatio.toFixed(2),coilMins:s.coilMins,bias:s.bias,biasParts:s.biasParts,pattern:s.pattern?{name:s.pattern.name,side:s.pattern.side,level:Math.round(s.pattern.level||0)||null,taps:s.pattern.taps,state:s.pattern.state,dir:s.pattern.dir,structure:s.pattern.structure}:null,
     grade5:null,grade15:null});changed=true;}}
   if(log.length>200){log=log.slice(-200);changed=true;}
   if(changed)localStorage.setItem(KEY,JSON.stringify(log));
@@ -6727,21 +6864,22 @@ function btcSpringLog(s){
 }
 function btcSpringHtml(i,p){
  const s=btcSpring(i,p);window._btcSpring=s;
- if(!s)return `<div style="margin-top:10px"><div class="lbl">Absorption Meter · shadow — no vote</div><div class="mut">Not enough 1-minute candles in page yet to read a coil — nothing faked.</div></div>`;
+ if(!s)return `<div style="margin-top:10px"><div class="lbl">Absorption Meter · shadow, no vote</div><div class="mut">Not enough candles yet.</div></div>`;
  const log=btcSpringLog(s);
  const graded=log.filter(e=>e.grade15),hits=graded.filter(e=>e.grade15.hit).length;
  const color=s.state.indexOf('SPRINGING')===0?'#4ade80':s.state.indexOf('LOADED')===0?'#fbbf24'
   :s.state==='FAILED'?'#f87171':s.state==='COILING'?'#22d3ee':'#9ca3af';
  const barW=Math.max(0,Math.min(100,s.score));
- return `<div style="margin-top:10px"><div class="lbl">Absorption Meter · absorption coil · shadow only — no vote, uncalibrated</div>
+ return `<div style="margin-top:10px"><div class="lbl">Absorption Meter · shadow, no vote</div>
 <div class="row" style="align-items:baseline;gap:12px;flex-wrap:wrap"><span style="font-size:22px;font-weight:800;color:${color}">${esc(s.state)}</span>
 <span class="mono" style="font-weight:700">Coil ${s.score} · Bias ${s.bias==null?'—':s.bias}</span>
-<span class="mut">${s.dir==='none'?'direction: shelf undecided':'push '+(s.dir==='up'?'UP ↑':'DOWN ↓')} · shelf $${fmt(s.shelf,0)} · coil $${fmt(s.coilLo,0)}–$${fmt(s.coilHi,0)} · coiling ~${s.coilMins}m</span></div>
-<div class="small">${esc(s.biasNote)}${s.biasFactors?' <span class="mut">('+esc(s.biasFactors)+')</span>':''}</div>
+<span class="mut">${s.dir==='none'?'undecided':'push '+(s.dir==='up'?'UP ↑':'DOWN ↓')} · shelf $${fmt(s.shelf,0)} · $${fmt(s.coilLo,0)}–$${fmt(s.coilHi,0)} · ~${s.coilMins}m</span></div>
+<div class="small">${esc(s.biasNote)}</div>
 <div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0"><div style="height:8px;width:${barW}%;background:${color};border-radius:4px"></div></div>
 <div>${esc(s.reason)}</div>
-<div class="small mut">Compression ${s.parts.compression}/30 (range ${(s.atrRatio*100).toFixed(0)}% of prior hour) · Quiet ${s.parts.quiet}/20 (${s.volBps.toFixed(1)} bps/min) · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'volume '+(s.volRatio?s.volRatio.toFixed(2):'—')+'× prior, net move '+(s.netPct>0?'+':'')+s.netPct.toFixed(2)+'%':'volume unavailable in page — scored 0, not faked'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
-<div class="small mut">LOADED episodes logged on this device: ${log.length}${graded.length?' · +15m graded '+hits+'/'+graded.length+' direction hits (tiny sample, approx from page renders)':' · none graded +15m yet'} · shadow tracking only — does not change signal, grade, or size.</div></div>`;
+${springPatternHtml(s,0)}
+<div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'no volume — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
+<div class="small mut">Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
 }
 
 function btcBanner(i,p){const[bg,fg,ring]=stateStyle(i.signal),sz=i.sizing||{},ctx=i.ctx||{};
@@ -6775,20 +6913,7 @@ ${p.btcSeed?.bounceFib?.active?`<div class="kv"><span>Fib 0.618 confirmation</sp
 </div>
 ${(i.levels||[]).slice(0,6).map(l=>`<div class="kv small"><span>${esc(l.name)} <span class="mut">· ${esc(l.source)}</span></span><span class="v">$${fmt(l.price,0)} (${sgn(l.dist,0)})</span></div>`).join('')}
 <p class="small" style="color:${i.locationOk?'#4ade80':'#fbbf24'}">${esc(usdPts(i.locationNote||''))}</p></div>
-<div class="inset small" style="margin-top:10px">${btcHourlyClock(i,p)}${btcSpringHtml(i,p)}<div class="lbl" style="margin-top:10px">Paper discipline — proven Kalshi lessons (analysis only)</div>
-${(()=>{const m=new Date().getMinutes();const last5=m>=55;return `<div>${last5?'<b style="color:#4ade80">⏱ LAST-5 WINDOW — cheap-entry zone:</b> final 5 minutes of the hour, only cheap entries with grade support.':'<span class="mut">Last-5 cheap-entry window opens at :55</span> ('+(55-m)+' min away) — core votes carry until then.'}</div>`})()}
-<div>Hard day stop: <b>−$75 paper</b> — stop means stop, no chasing past it.</div>
-<div>No same-strike re-entry in the same hour after an invalidation.</div>
-<div>Faster invalidation: exit on the first confirming failure candle / ~20% adverse move — do not wait for full settlement.</div>
-${(()=>{const d=window._btcClockDyn||{};const k=d.kal;
- const chaseLine=k?(d.chase?'<b style="color:#f87171">🚫 CHASE CAP:</b> nearest Kalshi entry '+Math.round(k.entry*100)+'¢ — do not chase at this price (99¢-type entries leave no room).':d.expensive?'<b style="color:#fbbf24">⚠ Expensive entry:</b> '+Math.round(k.entry*100)+'¢ is near the chase cap (90¢) — slow down.':'<span class="mut">Chase cap:</span> entry '+Math.round(k.entry*100)+'¢ is under the 90¢ cap.')
-  :'<span class="mut">Chase cap:</span> no live Kalshi price in page — cap is 90¢; a 99¢ entry is always do-not-chase.';
- const cheapLine=k?(d.cheap?'<b style="color:#4ade80">Cheap-entry filter: PASS</b> — market '+Math.round(k.entry*100)+'¢ vs model est. '+Math.round(k.model*100)+'% for this direction ('+(k.edgePp>=0?'+':'')+Math.round(k.edgePp)+'pp, uncalibrated), and formation is '+d.formation+'.':'<span class="mut">Cheap-entry filter: not cheap</span> — market '+Math.round(k.entry*100)+'¢ vs model est. '+Math.round(k.model*100)+'% ('+(k.edgePp>=0?'+':'')+Math.round(k.edgePp)+'pp); cheap means price well below what chart/price action implies (≥5pp and ≤75¢).')
-  :'<span class="mut">Cheap-entry filter:</span> no Kalshi price in page — judged vs formation only ('+(d.formation||'unknown')+'); cheap = entry price low relative to what the chart is doing.';
- const gradeLine=(d.grade==='A'||d.grade==='B')?'<b>Grade '+d.grade+'</b> — A/B are the only paper-entry grades.':'<b style="color:#fbbf24">Grade C — shadow only.</b> Paper entries are Grade A/B only; C is watched, never entered.';
- return '<div>'+chaseLine+'</div><div>'+cheapLine+'</div><div>'+gradeLine+'</div>';})()}
-<div class="mut">Paper sample so far (not live results): settlement exits 31 trades <b style="color:#4ade80">+$3,684</b> · target exits 102 <b style="color:#4ade80">+$1,770</b> · invalidation exits 123 <b style="color:#f87171">−$1,792</b> — most losses come from invalidation, which is why faster invalidation matters.</div>
-<div class="mut">⚠ Outlier warning: Grade B paper profit is mostly one +$2,475 trade — do not read B as proven edge without it.</div></div>
+<div class="inset small" style="margin-top:10px">${btcHourlyClock(i,p)}${btcSpringHtml(i,p)}</div>
 <p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(k=>esc(usdPts(k))).join(' · ')}</span></p>
 <div class="inset small" style="font-weight:500">🌐 Environment effect: ${esc(usdPts(i.envEffect||''))}</div>
 <div class="mono mut small" style="margin-top:8px">Hyperliquid BTC perp live $${fmt(i.price,0)} (ticks 5s in your browser) · mark $${fmt(ctx.markPx,0)} · oracle $${fmt(ctx.oraclePx,0)} · funding ${ctx.fundingPct!=null?sgn(ctx.fundingPct,4)+'%\/h':'—'} · OI ${ctx.openInterest!=null?fmt(ctx.openInterest,0)+' BTC':'—'} · premium ${ctx.premiumPct!=null?sgn(ctx.premiumPct,3)+'%':'—'} · prior day $${fmt(i.prevDayPx,0)}</div>
@@ -7528,8 +7653,8 @@ function indexSpring(i,p,nowOverride){
  const base={sym,dec,session:sess,score:null,state:'NO DATA',dir:'none',
   shelf:null,coilHi:null,coilLo:null,coilMins:0,px:null,parts:null,bias:null,biasNote:'',biasParts:[],biasFactors:'',
   shelfNotes:[],hasVolume:false,volRatio:null,volBps:null,atrRatio:null,
-  netPct:null,ageMin:null,
-  reason:'Not enough 1-minute proxy candles in page yet to read a coil — nothing faked.'};
+  netPct:null,ageMin:null,pattern:null,
+  reason:'Not enough 1m proxy candles yet.'};
  if(!i||(sym!=='ES'&&sym!=='NQ'))return base;
  const c1=(i.candles1m||[]).map(c=>Array.isArray(c)?c:
    (c&&typeof c==='object'?[c.t,c.o,c.h,c.l,c.c,c.v||0]:null))
@@ -7541,7 +7666,7 @@ function indexSpring(i,p,nowOverride){
  base.ageMin=ageMin;base.px=livePx[sym]||i.price||+c1.at(-1)[4];
  /* Stale self-neutralizes: never show a live-looking score on old candles */
  if(ageMin>5){base.state='STALE';
-  base.reason='Last 1-minute proxy candle closed '+Math.round(ageMin)+'m ago — reading neutralized, no score shown on stale data.';
+  base.reason='Last candle '+Math.round(ageMin)+'m ago — no score on stale data.';
   return base;}
  const px=base.px;if(!px)return base;
  const trig=c1.slice(-3),coil=c1.slice(-18,-3),prior=c1.slice(-63,-18);
@@ -7618,17 +7743,18 @@ function indexSpring(i,p,nowOverride){
  else if(score>=65&&dir!=='none')state='LOADED '+(dir==='up'?'↑':'↓');
  else if(score>=40)state='COILING';
  else state='NO COIL';
- const reason=state==='NO COIL'?'No quiet coil right now — range or volatility too wide for an absorption setup.'
-  :state==='FAILED'?'Broke the coil the wrong way vs the shelf — coil snapped, stand down.'
-  :state.indexOf('SPRINGING')===0?'Burst out of the coil range with proxy volume expanding — the absorption released '+(state.endsWith('↑')?'up':'down')+'.'
-  :(dir==='up'?'Dip is hanging quiet on a shelf, not flushing — absorption building for a push up.'
-   :dir==='down'?'Price is pinned quiet under a ceiling, not bouncing — absorption building for a push down.'
-   :'Quiet coil forming, but the shelf has not picked a direction yet.');
+ const reason=state==='NO COIL'?'No quiet coil right now.'
+  :state==='FAILED'?'Broke the wrong way — stand down.'
+  :state.indexOf('SPRINGING')===0?'Burst out of the coil on volume — released '+(state.endsWith('↑')?'up':'down')+'.'
+  :(dir==='up'?'Quiet on shelf, not flushing — building up.'
+   :dir==='down'?'Pinned under ceiling, not bouncing — building down.'
+   :'Quiet coil, direction undecided.');
  let msState=null;try{msState=marketStatus(p,now).state;}catch(e){}
+ const pattern=springPattern(c1,px,sym);
  const biasR=springBias({sym,dir,px,candles:c1,vwap:i.vwap,ema21:i.ema?.m5?.[1],ema50:i.ema?.m5?.[2],
   orb:i.orb,envScore:p?.environment?.score,statusState:msState,now,
   priorEpisodes:springPriorEpisodes('mv-spring-log-esnq',sym)});
- return Object.assign(base,{score,state,dir,shelf,coilHi,coilLo,coilMins,px,
+ return Object.assign(base,{score,state,dir,shelf,coilHi,coilLo,coilMins,px,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
   bias:biasR.bias,biasNote:biasR.biasNote,biasParts:biasR.biasParts,biasFactors:biasR.biasFactors,
   volRatio,trigVolRatio,volBps,atrRatio,netPct,hasVolume,shelfNotes,reason,
   parts:{compression:compScore,quiet:quietScore,absorption:absScore,
@@ -7652,7 +7778,7 @@ function indexSpringLog(s){
     spot:+s.px.toFixed(s.dec),session:s.session.label,
     volRatio:s.volRatio?+s.volRatio.toFixed(2):null,
     volBps:+s.volBps.toFixed(2),atrRatio:+s.atrRatio.toFixed(2),
-    coilMins:s.coilMins,bias:s.bias,biasParts:s.biasParts,grade5:null,grade15:null});changed=true;}}
+    coilMins:s.coilMins,bias:s.bias,biasParts:s.biasParts,pattern:s.pattern?{name:s.pattern.name,side:s.pattern.side,level:s.pattern.level?+s.pattern.level.toFixed(s.dec):null,taps:s.pattern.taps,state:s.pattern.state,dir:s.pattern.dir,structure:s.pattern.structure}:null,grade5:null,grade15:null});changed=true;}}
   if(log.length>200){log=log.slice(-200);changed=true;}
   if(changed)localStorage.setItem(KEY,JSON.stringify(log));
   return log.filter(e=>e.sym===s.sym);
@@ -7670,7 +7796,7 @@ function indexSpringPanel(i,p){
 <span style="font-size:20px;font-weight:800;color:${color}">${esc(s.state)}</span>
 <span class="mono mut">—/100</span></div>
 <div class="mut">${esc(s.reason)}</div>
-<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · shadow only — no vote.</div></div>`;
+<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · shadow, no vote</div></div>`;
  const log=indexSpringLog(s);
  const graded=log.filter(e=>e.grade15),hits=graded.filter(e=>e.grade15.hit).length;
  return `<div class="inset" style="padding:10px 14px">
@@ -7678,24 +7804,25 @@ function indexSpringPanel(i,p){
 <span style="font-weight:900">${esc(s.sym)}</span>
 <span style="font-size:20px;font-weight:800;color:${color}">${esc(s.state)}</span>
 <span class="mono" style="font-weight:700">Coil ${s.score} · Bias ${s.bias==null?'—':s.bias}</span>
-<span class="mut">${s.dir==='none'?'direction: shelf undecided':'push '+(s.dir==='up'?'UP ↑':'DOWN ↓')} · shelf ${fmt(s.shelf,dec)} · coil ${fmt(s.coilLo,dec)}–${fmt(s.coilHi,dec)} · coiling ~${s.coilMins}m</span></div>
-<div class="small">${esc(s.biasNote)}${s.biasFactors?' <span class="mut">('+esc(s.biasFactors)+')</span>':''}</div>
+<span class="mut">${s.dir==='none'?'undecided':'push '+(s.dir==='up'?'UP ↑':'DOWN ↓')} · shelf ${fmt(s.shelf,dec)} · ${fmt(s.coilLo,dec)}–${fmt(s.coilHi,dec)} · ~${s.coilMins}m</span></div>
+<div class="small">${esc(s.biasNote)}</div>
 <div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0"><div style="height:8px;width:${s.score}%;background:${color};border-radius:4px"></div></div>
 <div>${esc(s.reason)}</div>
-<div class="small mut">Compression ${s.parts.compression}/30 (range ${(s.atrRatio*100).toFixed(0)}% of prior 45m) · Quiet ${s.parts.quiet}/20 (${s.volBps.toFixed(2)} bps/min) · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'proxy volume '+(s.volRatio?s.volRatio.toFixed(2):'—')+'× prior, net move '+(s.netPct>0?'+':'')+s.netPct.toFixed(3)+'%':'proxy volume thin/unavailable — scored 0, not faked'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
-<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · LOADED episodes logged on this device (${esc(s.sym)}): ${log.length}${graded.length?' · +15m graded '+hits+'/'+graded.length+' direction hits (tiny sample, approx from page renders)':' · none graded +15m yet'} · shadow tracking only — does not change signal, grade, or size.</div></div>`;
+${springPatternHtml(s,dec)}
+<div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'proxy vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'proxy vol thin — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
+<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
 }
 function springCard(p){
  const insts=p.instruments||[];
  const panels=['ES','NQ'].map(sym=>insts.find(i=>i.symbol===sym))
   .filter(Boolean).map(i=>{try{return indexSpringPanel(i,p)}catch(e){
-   return `<div class="inset" style="padding:10px 14px"><span style="font-weight:900">${esc(i.symbol)}</span> <span class="mut">Absorption read unavailable this refresh — nothing faked.</span></div>`}});
+   return `<div class="inset" style="padding:10px 14px"><span style="font-weight:900">${esc(i.symbol)}</span> <span class="mut">Absorption read unavailable.</span></div>`}});
  if(!panels.length)return '';
  return `<div class="card" id="spring-meter" style="padding:10px 14px">
 <div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
 <span class="small mut" style="letter-spacing:.08em;font-weight:700">🌀 ABSORPTION METER — ES/NQ COIL</span>
-<span class="small mut">shadow only — no vote, uncalibrated · proxy candles, not CME prints</span></div>
-<div class="small mut" style="margin:4px 0 8px">Quiet coil on a shelf, volume gathers, then it releases — the shelf (VWAP / ORB / prior levels) dictates direction. Chop with a direction and a trigger; episodes log for grading before it ever earns a vote.</div>
+<span class="small mut">shadow, no vote · proxy candles</span></div>
+<div class="small mut" style="margin:4px 0 8px">Quiet coil on a shelf — shelf sets direction.</div>
 <div class="grid2md" style="gap:10px">${panels.join('')}</div>
 </div>`;
 }
