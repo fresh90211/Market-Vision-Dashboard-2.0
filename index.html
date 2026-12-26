@@ -26,7 +26,7 @@ input,select{min-height:32px;background:rgba(0,0,0,.3);border:1px solid var(--bo
 table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px 6px;text-align:right}td:first-child,th:first-child{text-align:left}
 tr+tr td{border-top:1px solid var(--border)}
 .chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;font-family:ui-monospace,Menlo,monospace;white-space:nowrap}
-ul{margin:6px 0;padding-left:4px;list-style:none}li{margin:3px 0}li::before{content:"· ";color:var(--dim)}
+ul{margin:6px 0;padding-left:4px;list-style:none}li{margin:3px 0}li::before{content:"· ";color:var(--dim)}li.envReason::before{content:""}
 details{margin-top:8px}summary{cursor:pointer;color:var(--dim);font-size:13px}
 .flash{animation:glow 1.2s ease-in-out 3}@keyframes glow{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 3px var(--ring,#22d3ee)}}
 .tickup{color:var(--grn)!important}.tickdn{color:var(--red)!important}
@@ -5881,6 +5881,7 @@ msg:w.state+' · '+w.distancePts+' pts away. Confirm/invalidate: '+(w.confirmati
 kind:(w.class==='TRAP RISK'||w.class==='SWEPT'||w.class==='SWEPT/RECLAIM')?'danger':'warn',at:Date.now(),
 meta:'exact CME area warning · display-only, uncalibrated',source:'market-vision'});}}
 try{localStorage.setItem('mvAreaWarnSeenV1',JSON.stringify([...areaWarnSeen].slice(-200)))}catch(e){}}
+function envReasonLi(r){const m=String(r).match(/^Environment ([+-]?\d+(?:\.\d+)?)/);if(!m)return `<li>${esc(r)}</li>`;const v=parseFloat(m[1]);const col=v>0?'#4ade80':v<0?'#f87171':'#e5e7eb';const bg=v>0?'rgba(74,222,128,.15)':v<0?'rgba(248,113,113,.15)':'rgba(229,231,235,.10)';const html=esc(r).replace(/^Environment ([+-]?\d+(?:\.\d+)?)/,`Environment <span style="color:${col};background:${bg};font-weight:800;padding:1px 6px;border-radius:5px">$1</span>`);return `<li class="envReason" style="border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:5px 10px;margin:4px 0">${html}</li>`}
 function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=decOf(i),sz=i.sizing||{};
 const changed=prevState[i.symbol]&&prevState[i.symbol]!==i.signal;
 const xs=exactState(i),ex=xs?xs.ex:null,exactFresh=!!(xs&&xs.fresh);
@@ -5897,7 +5898,7 @@ ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGE
 ${shelfChip(i)}
 <div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
 ${tagBlock(i,D.payload.environment)}
-<ul>${(i.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>
+<ul>${(i.reasons||[]).map(r=>envReasonLi(r)).join('')}</ul>
 ${bounceBlock(i)}
 ${zonesBlock(i)}
 ${exactProfileBlock(i)}
@@ -7025,7 +7026,7 @@ ${gradeChip(i,p.btc?p.btc.environment:null,ring,fg)}
 ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGED</span>':''}</div>
 <div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
 ${tagBlock(i,p.btc?p.btc.environment:null)}
-<ul>${(i.reasons||[]).map(r=>`<li>${esc(usdPts(r))}</li>`).join('')}</ul>
+<ul>${(i.reasons||[]).map(r=>envReasonLi(usdPts(r))).join('')}</ul>
 ${usdPts(bounceBlock(i))}
 <div class="inset small" style="margin-top:10px">${btcHourlyClock(i,p)}${btcSpringHtml(i,p)}</div>
 ${usdPts(zonesBlock(i))}
