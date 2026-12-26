@@ -5822,21 +5822,27 @@ function alertFire(cat,key,title,sound){if(!alertCatOn(cat))return false;
  if('Notification'in window&&Notification.permission==='granted')new Notification(title);
  return true}
 function alertsMenuHtml(){const n=ALERT_CATS.filter(([k])=>alertPrefs[k]!==false).length;
- const row=(k,label,checked,fn)=>`<label style="display:flex;align-items:center;gap:10px;min-height:38px;padding:2px 4px;cursor:pointer;font-size:14px"><input type="checkbox" ${checked?'checked':''} onchange="${fn}" style="width:20px;height:20px;flex:none"> ${label}</label>`;
+ const row=(k,label,checked,fn)=>`<label style="display:flex;align-items:center;gap:10px;min-height:38px;padding:2px 6px;cursor:pointer;font-size:14px;border-radius:8px;${checked?'background:rgba(45,212,191,.16);color:#e6fff8':'opacity:.55'}"><input type="checkbox" ${checked?'checked':''} onchange="${fn}" style="width:20px;height:20px;flex:none;accent-color:#2dd4bf"> ${label}</label>`;
  return `<span id="mvAlertsWrap" style="position:relative;display:inline-block">
 <button class="${alertsOn?'on':''}" onclick="toggleAlertsMenu()" aria-haspopup="true" aria-expanded="${window._alertMenuOpen}">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'} · ${n}/${ALERT_CATS.length} ▾</button>
 ${window._alertMenuOpen?`<span style="position:absolute;right:0;top:calc(100% + 6px);z-index:9999;display:block;width:250px;max-width:82vw;background:#11161f;border:1px solid var(--border);border-radius:12px;padding:10px 12px;box-shadow:0 10px 34px rgba(0,0,0,.55);text-align:left">
-${row('master','<b>All alerts (master)</b>',alertsOn,'setAlertMaster(this.checked)')}
+${row('master','<b>All alerts</b>',alertsOn&&n===ALERT_CATS.length,'setAlertMaster(this.checked)')}
 <span style="display:block;border-top:1px solid var(--border);margin:6px 0"></span>
 ${ALERT_CATS.map(([k,label])=>row(k,label,alertPrefs[k]!==false,`setAlertPref('${k}',this.checked)`)).join('')}
 <span class="mut small" style="display:block;margin-top:6px">🐦 LOADED = chirp · SPRINGING = urgent double-beep · pattern broken = low buzz · confidence flip = soft tone. Absorption/Pattern/Confidence are shadow, uncalibrated.</span>
 </span>`:''}</span>`}
 window.toggleAlertsMenu=()=>{window._alertMenuOpen=!window._alertMenuOpen;render();};
-window.setAlertMaster=v=>{alertsOn=!!v;localStorage.setItem('mv-alerts',alertsOn?'1':'0');
+function saveAlertState(){try{localStorage.setItem('mv-alerts',alertsOn?'1':'0');
+ localStorage.setItem('mv-alert-prefs',JSON.stringify(alertPrefs))}catch(e){}}
+window.setAlertMaster=v=>{alertsOn=!!v;
+ for(const[k]of ALERT_CATS)alertPrefs[k]=!!v;
+ saveAlertState();
  if(alertsOn&&'Notification'in window)Notification.requestPermission();render();};
 window.setAlertPref=(k,v)=>{alertPrefs[k]=!!v;
- try{localStorage.setItem('mv-alert-prefs',JSON.stringify(alertPrefs))}catch(e){}
- if(v&&alertsOn&&'Notification'in window)Notification.requestPermission();render();};
+ if(v)alertsOn=true;
+ else if(!ALERT_CATS.some(([c])=>alertPrefs[c]!==false))alertsOn=false;
+ saveAlertState();
+ if(v&&'Notification'in window)Notification.requestPermission();render();};
 document.addEventListener('click',e=>{if(window._alertMenuOpen&&!e.target.closest('#mvAlertsWrap')){
  window._alertMenuOpen=false;render();}});
 let livePx={};
