@@ -83,6 +83,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 <button data-mvnav="market-status" data-short="MS" title="Market Status">Market Status</button>
 <button data-mvnav="signals" data-short="SIG" title="Signals">Signals</button>
 <button data-mvnav="environment" data-short="ENV" title="Environment">Environment</button>
+<button data-mvnav="spring-meter" data-short="🌀" title="Absorption Meter">🌀 Absorption Meter</button>
 <button data-mvnav="cowboy-card" data-short="🤠" title="Cowboy Card">🤠 Cowboy Card</button>
 <button data-mvnav="stocks-on-watch" data-short="👀" title="Stocks On Watch">👀 Stocks on Watch</button>
 <button data-mvnav="daily-brief" data-short="📰" title="Daily Brief">Daily Brief</button>
@@ -6529,6 +6530,220 @@ ${[0,15,30,45].map(v=>{const a=(v*6-90)*Math.PI/180;return `<text x="${66+42*Mat
 <div class="mut small">Time-of-day: no proven hour edge in paper sample yet — prior only, analysis only.</div></div></div>`;}
 setInterval(()=>{const hand=document.getElementById('btc-clock-hand');if(!hand)return;const c=btcClockState();hand.setAttribute('transform',`rotate(${(c.m+c.sec/60)*6} 66 66)`);const st=document.getElementById('btc-clock-status'),tm=document.getElementById('btc-clock-time'),nt=document.getElementById('btc-clock-note'),rs=document.getElementById('btc-clock-reason'),pr=document.getElementById('btc-clock-prior');const cd=Math.floor(c.count/60)+':'+String(c.count%60).padStart(2,'0');if(st){st.textContent=c.status;st.style.color=c.color;}if(tm)tm.textContent=`${String(c.h).padStart(2,'0')}:${String(c.m).padStart(2,'0')}:${String(c.sec).padStart(2,'0')} ET · ${c.last5?'window closes in '+cd:'countdown to :55 — '+cd}`;if(nt)nt.textContent=c.note;if(rs)rs.textContent=c.reason;if(pr)pr.textContent=c.prior;},1000);
 
+/* Absorption Meter BIAS score (Fresh Dec 25 2026: "build it out").
+   Coil score = how wound up. Bias score 0-100 = how much the DAY agrees
+   with the shelf direction (arrow carries direction; ~50 neutral/mixed;
+   undecided shelf = Bias —). Shadow only, NO vote. Factor weights are
+   uncalibrated priors: day trend 25, ORB/range-break 20, environment+
+   Market Status 15, day-range position 10, volume POC 10, earlier coils
+   today 10, time-of-day 10. Missing factors are omitted and the rest
+   renormalize — never faked. Mirrored in spring_meter_logger.py. */
+function springBias(o){
+ const dir=o.dir;if(dir!=='up'&&dir!=='down')
+  return{bias:null,biasParts:[],biasNote:'shelf undecided — bias neutral',biasFactors:''};
+ const sgn=dir==='up'?1:-1,px=o.px,c1=o.candles||[];
+ const clamp=x=>Math.max(-1,Math.min(1,x));
+ const F=[];const add=(name,w,val,note)=>{if(val!=null&&isFinite(val))F.push({name,w,val:clamp(val),note});};
+ /* day trend: EMA21/50 stack + price vs EMA21/VWAP + EMA21 slope */
+ const closes=c1.map(c=>+c[4]).filter(isFinite);
+ const ema=(a,n)=>{if(a.length<n)return null;const k=2/(n+1);let e=a.slice(0,n).reduce((s,x)=>s+x,0)/n;
+  for(let j=n;j<a.length;j++)e=a[j]*k+e*(1-k);return e;};
+ let e21=o.ema21!=null?+o.ema21:ema(closes,21),e50=o.ema50!=null?+o.ema50:ema(closes,50);
+ const tc=[];
+ if(e21)tc.push(Math.sign(px-e21));
+ if(e21&&e50)tc.push(Math.sign(e21-e50));
+ if(o.vwap)tc.push(Math.sign(px-o.vwap));
+ if(closes.length>=40){const eNow=ema(closes,21),ePrev=ema(closes.slice(0,-15),21);
+  if(eNow&&ePrev)tc.push(Math.sign(eNow-ePrev));}
+ if(tc.length)add('day trend',25,sgn*tc.reduce((s,x)=>s+x,0)/tc.length,
+  'EMA/VWAP '+(sgn*tc.reduce((s,x)=>s+x,0)>0?'with':'against')+' shelf');
+ /* ORB state (ES/NQ) or prior-hour range break (BTC) */
+ if(o.orb&&(o.orb.high!=null)){
+  const ph=o.orb.phase||'',od=+o.orb.direction||0;let v=null,note='';
+  if((ph==='confirmed'||ph==='complete')&&od){v=sgn*od;note='ORB '+(od>0?'up':'down')+' '+(v>0?'agrees':'fights shelf');}
+  else if(ph==='failed'&&od){v=-sgn*od;note='failed ORB '+(od>0?'up':'down')+' — fade bias '+(v>0?'agrees':'fights shelf');}
+  else if(o.orb.mid!=null){v=sgn*(px>=o.orb.mid?0.4:-0.4);note='inside ORB '+(px>=o.orb.mid?'upper':'lower')+' half';}
+  if(v!=null)add('ORB',20,v,note);
+ }else if(c1.length>=63){
+  const prior=c1.slice(-63,-18),pHi=Math.max(...prior.map(c=>+c[2])),pLo=Math.min(...prior.map(c=>+c[3]));
+  const coilPx=+c1.at(-4)[4];
+  const v=coilPx>pHi?sgn:coilPx<pLo?-sgn:0;
+  add('range break',20,v,coilPx>pHi?'coil above prior-hour high':coilPx<pLo?'coil below prior-hour low':'inside prior-hour range');
+ }
+ /* environment votes + Market Status (directionless day-type modifier) */
+ const ec=[];
+ if(o.envScore!=null&&isFinite(+o.envScore))ec.push({v:clamp(+o.envScore/50)*sgn,w:0.7});
+ const st={TRENDING:0.6,GRIND:0.2,NORMAL:0,DEVELOPING:0,WATCH:-0.3,CONFIRMED:-0.6}[o.statusState];
+ if(st!=null)ec.push({v:st,w:0.3});
+ if(ec.length)add('environment',15,ec.reduce((s,x)=>s+x.v*x.w,0)/ec.reduce((s,x)=>s+x.w,0),
+  (o.envScore!=null?'env '+(+o.envScore>=0?'+':'')+o.envScore:'')+(o.statusState?' · '+o.statusState:''));
+ /* position in day/window range: extended weakens continuation */
+ const day=o.dayCandles&&o.dayCandles.length>=20?o.dayCandles:c1;
+ if(day.length>=20){
+  const dHi=Math.max(...day.map(c=>+c[2])),dLo=Math.min(...day.map(c=>+c[3]));
+  if(dHi>dLo){const pos=(px-dLo)/(dHi-dLo),ext=dir==='up'?pos:1-pos;
+   const v=ext>0.85?-0.7:ext>0.65?0.1:ext>0.4?0.4:0.6;
+   add('range position',10,v,'at '+Math.round(pos*100)+'% of '+(o.dayCandles&&o.dayCandles.length>=20?'day':'window')+' range'+(ext>0.85?' — extended':''));}
+ }
+ /* volume POC proximity (window/day candles; omitted if no volume) */
+ const vd=day.filter(c=>(+c[5]||0)>0);
+ if(vd.length>=20){
+  const dHi=Math.max(...vd.map(c=>+c[2])),dLo=Math.min(...vd.map(c=>+c[3]));
+  if(dHi>dLo){const B=24,bw=(dHi-dLo)/B,buckets=new Array(B).fill(0);
+   vd.forEach(c=>{const tp=(+c[2]+ +c[3]+ +c[4])/3;
+    buckets[Math.min(B-1,Math.max(0,Math.floor((tp-dLo)/bw)))]+=+c[5]||0;});
+   const poc=dLo+(buckets.indexOf(Math.max(...buckets))+0.5)*bw;
+   const dist=(px-poc)/px*10000; /* bps from POC */
+   add('POC',10,sgn*clamp(dist/15),'POC '+(dist>=0?'+':'')+dist.toFixed(0)+'bp '+(sgn*dist>0?'behind shelf':'overhead/underfoot'));}
+ }
+ /* earlier coils today (episode log) */
+ const eps=(o.priorEpisodes||[]).filter(e=>e&&e.dir);
+ if(eps.length){const same=eps.filter(e=>e.dir===dir).length,opp=eps.length-same;
+  add('earlier coils',10,(same-opp)/eps.length,same+' same / '+opp+' opposite today');}
+ /* time-of-day prior */
+ const now=o.now||Date.now();
+ const et=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(now));
+ const mins=(+et.find(x=>x.type==='hour').value)*60+(+et.find(x=>x.type==='minute').value);
+ let tv=null,tnote='';
+ if(o.sym==='BTC'){const m=mins%60;tv=m>=55?0.4:0;tnote=m>=55?'last-5 window':'mid-hour';}
+ else if(mins>=690&&mins<780){tv=-0.6;tnote='lunch — coils fail more (prior)';}
+ else if(mins>=900&&mins<960){tv=0.7;tnote='power hour — follow-through (prior)';}
+ else if(mins>=570&&mins<630){tv=0.4;tnote='opening hour (prior)';}
+ else if(mins>=570&&mins<960){tv=0;tnote='mid-session';}
+ if(tv!=null)add('time of day',10,tv,tnote);
+ if(!F.length)return{bias:50,biasParts:[],biasNote:'no day-context factors available — neutral 50',biasFactors:''};
+ const wSum=F.reduce((s,f)=>s+f.w,0);
+ const bias=Math.round(50+50*F.reduce((s,f)=>s+f.w*f.val,0)/wSum);
+ const agree=F.filter(f=>f.val>0.25).map(f=>f.name),fight=F.filter(f=>f.val<-0.25).map(f=>f.name);
+ const biasNote=fight.length&&agree.length?agree.join(' + ')+' agree; '+fight.join(' + ')+' fight the shelf — careful'
+  :agree.length?agree.join(' + ')+' agree with the shelf'
+  :fight.length?fight.join(' + ')+' fight the shelf — careful':'day context mixed — neutral';
+ return{bias,biasNote,
+  biasParts:F.map(f=>({name:f.name,w:f.w,val:+f.val.toFixed(2),note:f.note})),
+  biasFactors:F.map(f=>f.name+' '+(f.val>0?'+':'')+f.val.toFixed(1)).join(' · ')};
+}
+function springPriorEpisodes(key,sym){
+ try{const log=JSON.parse(localStorage.getItem(key)||'[]');if(!Array.isArray(log))return[];
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+  return log.filter(e=>(!sym||e.sym===sym)&&
+   new Date(e.ts).toLocaleDateString('en-CA',{timeZone:'America/New_York'})===today);
+ }catch(e){return[];}
+}
+
+/* BTC Absorption Meter (named by Fresh Dec 25 2026; internal spring_* names kept). Shadow only: NO vote, NO grade/
+   sizing/signal impact. Watches for quiet absorption coils (dip hangs,
+   not flushing, volume gathers) that spring the other way. Shelf dictates
+   direction. Thresholds are uncalibrated priors; LOADED episodes log to
+   localStorage on this device and grade +5m/+15m from later renders.
+   Standalone grader/logger: spring_meter_logger.py -> spring_meter_log.json */
+function btcSpring(i,p){
+ const px=livePx.BTC||i?.price;
+ const c1=(i?.candles1m||[]).filter(c=>Array.isArray(c)&&c.length>=5&&isFinite(+c[4]));
+ if(!px||c1.length<40)return null;
+ const trig=c1.slice(-3), coil=c1.slice(-18,-3), prior=c1.slice(-63,-18);
+ if(coil.length<12||prior.length<20)return null;
+ const hi=a=>Math.max(...a.map(c=>+c[2])), lo=a=>Math.min(...a.map(c=>+c[3]));
+ const atr=a=>a.reduce((s,c)=>s+(+c[2]-+c[3]),0)/a.length;
+ const vol=a=>a.reduce((s,c)=>s+(+c[5]||0),0)/a.length;
+ const coilHi=hi(coil),coilLo=lo(coil),coilRange=coilHi-coilLo;
+ const atrRatio=atr(prior)>0?atr(coil)/atr(prior):1;
+ const lerp=(x,x0,y0,x1,y1)=>x<=x0?y0:x>=x1?y1:y0+(y1-y0)*(x-x0)/(x1-x0);
+ const compScore=Math.round(lerp(atrRatio,0.45,30,1.15,0));
+ const rets=[];for(let k=1;k<coil.length;k++)rets.push((+coil[k][4]-+coil[k-1][4])/(+coil[k-1][4])*10000);
+ const mean=rets.reduce((s,x)=>s+x,0)/rets.length;
+ const volBps=Math.sqrt(rets.reduce((s,x)=>s+(x-mean)*(x-mean),0)/rets.length);
+ const quietScore=Math.round(lerp(volBps,2.5,20,12,0));
+ const netPct=(+coil.at(-1)[4]-+coil[0][1])/(+coil[0][1])*100;
+ const volRatio=vol(prior)>0?vol(coil)/vol(prior):null;
+ let absScore=0;
+ if(volRatio!==null){absScore=lerp(volRatio,0.7,2,1.6,25);
+  if(Math.abs(netPct)>0.12)absScore*=0.45;else if(Math.abs(netPct)>0.07)absScore*=0.75;}
+ absScore=Math.round(absScore);
+ const half=Math.floor(coil.length/2),cA=coil.slice(0,half),cB=coil.slice(half);
+ const higherLows=lo(cB)>=lo(cA)-px*0.0002, lowerHighs=hi(cB)<=hi(cA)+px*0.0002;
+ const fib=p?.btcSeed?.bounceFib?.active?+p.btcSeed.bounceFib.confirmationLine:null;
+ const roundLvl=Math.round(px/500)*500;
+ /* direction from where the COIL sat, not live price — after a break the
+    live price would flip the read and a wrong-way break could never FAIL */
+ const coilPx=+coil.at(-1)[4];
+ let up=0,down=0;const shelfNotes=[];
+ if(i.vwap){if(coilPx>=i.vwap){up+=2;shelfNotes.push('coil above VWAP $'+fmt(i.vwap,0));}else{down+=2;shelfNotes.push('coil below VWAP $'+fmt(i.vwap,0));}}
+ if(fib&&isFinite(fib)){if(coilPx>=fib){up+=2;shelfNotes.push('coil above Fib .618 $'+fmt(fib,0));}else{down+=2;shelfNotes.push('coil below Fib .618 $'+fmt(fib,0));}}
+ if(Math.abs(coilPx-roundLvl)<=px*0.0015){if(coilPx>=roundLvl){up+=1;shelfNotes.push('holding $'+fmt(roundLvl,0));}else{down+=1;shelfNotes.push('under $'+fmt(roundLvl,0));}}
+ if(higherLows&&!lowerHighs){up+=2;shelfNotes.push('higher lows — shelf holding');}
+ if(lowerHighs&&!higherLows){down+=2;shelfNotes.push('lower highs — ceiling pressing');}
+ if(higherLows&&lowerHighs)shelfNotes.push('flat shelf, both edges holding');
+ const locScore=Math.round(Math.min(15,Math.max(up,down)*2.5));
+ let coilMins=coil.length;
+ for(let k=c1.length-19;k>=0&&coilMins<35;k--){const c=c1[k];
+  if(+c[2]<=coilHi+px*0.0005&&+c[3]>=coilLo-px*0.0005)coilMins++;else break;}
+ let timeScore=coilMins>=15?10:coilMins>=10?7:coilMins>=6?4:2;
+ if(atrRatio>=1)timeScore=Math.min(timeScore,2); /* wide band is not a coil, however long price sat in it */
+ const score=Math.max(0,Math.min(100,compScore+quietScore+absScore+locScore+timeScore));
+ const dir=up-down>=2?'up':down-up>=2?'down':'none';
+ const shelf=dir==='down'?coilHi:coilLo;
+ const trigVolRatio=vol(coil)>0?vol(trig)/vol(coil):null;
+ const buf=px*0.0003;
+ const brokeUp=px>coilHi+buf, brokeDown=px<coilLo-buf;
+ const volExpand=trigVolRatio!==null&&trigVolRatio>=1.25;
+ let state;
+ if(brokeUp&&volExpand)state=dir==='down'?'FAILED':'SPRINGING ↑';
+ else if(brokeDown&&volExpand)state=dir==='up'?'FAILED':'SPRINGING ↓';
+ else if(score>=65&&dir!=='none')state='LOADED '+(dir==='up'?'↑':'↓');
+ else if(score>=40)state='COILING';
+ else state='NO COIL';
+ const reason=state==='NO COIL'?'No quiet coil right now — range or volatility too wide for an absorption setup.'
+  :state==='FAILED'?'Broke the coil the wrong way vs the shelf — coil snapped, stand down.'
+  :state.indexOf('SPRINGING')===0?'Burst out of the coil range with volume expanding — the absorption released '+(state.endsWith('↑')?'up':'down')+'.'
+  :(dir==='up'?'Dip is hanging quiet on a shelf, not flushing — absorption building for a push up.'
+   :dir==='down'?'Price is pinned quiet under a ceiling, not bouncing — absorption building for a push down.'
+   :'Quiet coil forming, but the shelf has not picked a direction yet.');
+ const biasR=springBias({sym:'BTC',dir,px,candles:c1,vwap:i.vwap,ema21:i.ema?.m5?.[1],ema50:i.ema?.m5?.[2],
+  envScore:p?.btc?.environment?.score,priorEpisodes:springPriorEpisodes('mv-spring-log')});
+ return{score,state,dir,shelf,coilHi,coilLo,coilRange,coilMins,px,volRatio,trigVolRatio,volBps,atrRatio,netPct,
+  bias:biasR.bias,biasNote:biasR.biasNote,biasParts:biasR.biasParts,biasFactors:biasR.biasFactors,
+  parts:{compression:compScore,quiet:quietScore,absorption:absScore,location:locScore,time:timeScore},
+  shelfNotes,reason,hasVolume:volRatio!==null&&vol(coil)>0};
+}
+function btcSpringLog(s){
+ try{
+  const KEY='mv-spring-log';let log=JSON.parse(localStorage.getItem(KEY)||'[]');
+  if(!Array.isArray(log))log=[];
+  let changed=false;const now=Date.now();
+  log.forEach(e=>{['grade5','grade15'].forEach((g,ix)=>{const mins=ix?15:5;
+   if(e[g]==null&&now-e.ts>=mins*60000){e[g]={bps:Math.round((s.px-e.spot)/e.spot*10000),
+    hit:e.dir==='up'?s.px>e.spot:s.px<e.spot,gradedAt:now,approx:true};changed=true;}});});
+  if(s.state.indexOf('LOADED')===0){
+   const dup=log.some(e=>e.dir===s.dir&&now-e.ts<30*60000);
+   if(!dup){log.push({ts:now,et:new Date(now).toLocaleString('en-US',{timeZone:'America/New_York'}),
+    score:s.score,dir:s.dir,shelf:Math.round(s.shelf),coilLo:Math.round(s.coilLo),coilHi:Math.round(s.coilHi),
+    spot:Math.round(s.px),volRatio:s.volRatio?+s.volRatio.toFixed(2):null,
+    volBps:+s.volBps.toFixed(1),atrRatio:+s.atrRatio.toFixed(2),coilMins:s.coilMins,bias:s.bias,biasParts:s.biasParts,
+    grade5:null,grade15:null});changed=true;}}
+  if(log.length>200){log=log.slice(-200);changed=true;}
+  if(changed)localStorage.setItem(KEY,JSON.stringify(log));
+  return log;
+ }catch(e){return[];}
+}
+function btcSpringHtml(i,p){
+ const s=btcSpring(i,p);window._btcSpring=s;
+ if(!s)return `<div style="margin-top:10px"><div class="lbl">Absorption Meter · shadow — no vote</div><div class="mut">Not enough 1-minute candles in page yet to read a coil — nothing faked.</div></div>`;
+ const log=btcSpringLog(s);
+ const graded=log.filter(e=>e.grade15),hits=graded.filter(e=>e.grade15.hit).length;
+ const color=s.state.indexOf('SPRINGING')===0?'#4ade80':s.state.indexOf('LOADED')===0?'#fbbf24'
+  :s.state==='FAILED'?'#f87171':s.state==='COILING'?'#22d3ee':'#9ca3af';
+ const barW=Math.max(0,Math.min(100,s.score));
+ return `<div style="margin-top:10px"><div class="lbl">Absorption Meter · absorption coil · shadow only — no vote, uncalibrated</div>
+<div class="row" style="align-items:baseline;gap:12px;flex-wrap:wrap"><span style="font-size:22px;font-weight:800;color:${color}">${esc(s.state)}</span>
+<span class="mono" style="font-weight:700">Coil ${s.score} · Bias ${s.bias==null?'—':s.bias}</span>
+<span class="mut">${s.dir==='none'?'direction: shelf undecided':'push '+(s.dir==='up'?'UP ↑':'DOWN ↓')} · shelf $${fmt(s.shelf,0)} · coil $${fmt(s.coilLo,0)}–$${fmt(s.coilHi,0)} · coiling ~${s.coilMins}m</span></div>
+<div class="small">${esc(s.biasNote)}${s.biasFactors?' <span class="mut">('+esc(s.biasFactors)+')</span>':''}</div>
+<div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0"><div style="height:8px;width:${barW}%;background:${color};border-radius:4px"></div></div>
+<div>${esc(s.reason)}</div>
+<div class="small mut">Compression ${s.parts.compression}/30 (range ${(s.atrRatio*100).toFixed(0)}% of prior hour) · Quiet ${s.parts.quiet}/20 (${s.volBps.toFixed(1)} bps/min) · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'volume '+(s.volRatio?s.volRatio.toFixed(2):'—')+'× prior, net move '+(s.netPct>0?'+':'')+s.netPct.toFixed(2)+'%':'volume unavailable in page — scored 0, not faked'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
+<div class="small mut">LOADED episodes logged on this device: ${log.length}${graded.length?' · +15m graded '+hits+'/'+graded.length+' direction hits (tiny sample, approx from page renders)':' · none graded +15m yet'} · shadow tracking only — does not change signal, grade, or size.</div></div>`;
+}
+
 function btcBanner(i,p){const[bg,fg,ring]=stateStyle(i.signal),sz=i.sizing||{},ctx=i.ctx||{};
 const changed=prevState.BTC&&prevState.BTC!==i.signal;
 const px=livePx.BTC||i.price;
@@ -6560,7 +6775,7 @@ ${p.btcSeed?.bounceFib?.active?`<div class="kv"><span>Fib 0.618 confirmation</sp
 </div>
 ${(i.levels||[]).slice(0,6).map(l=>`<div class="kv small"><span>${esc(l.name)} <span class="mut">· ${esc(l.source)}</span></span><span class="v">$${fmt(l.price,0)} (${sgn(l.dist,0)})</span></div>`).join('')}
 <p class="small" style="color:${i.locationOk?'#4ade80':'#fbbf24'}">${esc(usdPts(i.locationNote||''))}</p></div>
-<div class="inset small" style="margin-top:10px">${btcHourlyClock(i,p)}<div class="lbl" style="margin-top:10px">Paper discipline — proven Kalshi lessons (analysis only)</div>
+<div class="inset small" style="margin-top:10px">${btcHourlyClock(i,p)}${btcSpringHtml(i,p)}<div class="lbl" style="margin-top:10px">Paper discipline — proven Kalshi lessons (analysis only)</div>
 ${(()=>{const m=new Date().getMinutes();const last5=m>=55;return `<div>${last5?'<b style="color:#4ade80">⏱ LAST-5 WINDOW — cheap-entry zone:</b> final 5 minutes of the hour, only cheap entries with grade support.':'<span class="mut">Last-5 cheap-entry window opens at :55</span> ('+(55-m)+' min away) — core votes carry until then.'}</div>`})()}
 <div>Hard day stop: <b>−$75 paper</b> — stop means stop, no chasing past it.</div>
 <div>No same-strike re-entry in the same hour after an invalidation.</div>
@@ -7286,6 +7501,206 @@ ${q&&q.chart?`<canvas id="cowboy-chart-qs" style="width:100%;height:200px;displa
 }
 /* COWBOY-END */
 
+/* ES/NQ Absorption Meter (named by Fresh Dec 25 2026; internal spring_* names kept), placement his words: right
+   above the Cowboy Card, underneath Environment. Shadow only: NO vote,
+   NO signal/grade/sizing/ORB/Market Status/Cowboy impact. Same
+   absorption-coil read as the BTC Absorption Meter (quiet coil on a shelf,
+   volume gathers, springs the other way; shelf dictates direction),
+   adapted to ES/NQ scale. Proxy candles (Hyperliquid xyz) — display/
+   shadow only, never a signal input. Thresholds uncalibrated priors.
+   LOADED episodes log to localStorage per symbol, grade +5m/+15m approx
+   from later renders. Standalone logger: spring_meter_logger.py. */
+function indexSpringSession(p,now){
+ const mins=msEtMins(now),dow=msEtDow(now),weekday=dow>=1&&dow<=5;
+ const phase=(p&&p.session&&p.session.phase)||'';
+ let label;
+ if(!weekday)label='weekend — CME closed';
+ else if(mins>=570&&mins<960)label='RTH';
+ else if(mins>=960&&mins<1020)label='post-close';
+ else if(mins>=1020&&mins<1080)label='CME daily halt window';
+ else label='overnight Globex';
+ return{label,phase,rth:weekday&&mins>=570&&mins<960,
+  cmeOpen:!!(p&&p.session&&p.session.cmeOpen)};
+}
+function indexSpring(i,p,nowOverride){
+ const now=nowOverride||Date.now(),sym=i&&i.symbol,dec=sym==='ES'?1:0;
+ const sess=indexSpringSession(p,now);
+ const base={sym,dec,session:sess,score:null,state:'NO DATA',dir:'none',
+  shelf:null,coilHi:null,coilLo:null,coilMins:0,px:null,parts:null,bias:null,biasNote:'',biasParts:[],biasFactors:'',
+  shelfNotes:[],hasVolume:false,volRatio:null,volBps:null,atrRatio:null,
+  netPct:null,ageMin:null,
+  reason:'Not enough 1-minute proxy candles in page yet to read a coil — nothing faked.'};
+ if(!i||(sym!=='ES'&&sym!=='NQ'))return base;
+ const c1=(i.candles1m||[]).map(c=>Array.isArray(c)?c:
+   (c&&typeof c==='object'?[c.t,c.o,c.h,c.l,c.c,c.v||0]:null))
+  .filter(c=>c&&isFinite(+c[0])&&isFinite(+c[4])&&+c[4]>0)
+  .sort((a,b)=>+a[0]-+b[0]);
+ if(c1.length<40)return base;
+ const lastT=+c1.at(-1)[0];
+ const ageMin=(now-(lastT+60000))/60000; /* minutes past last candle close */
+ base.ageMin=ageMin;base.px=livePx[sym]||i.price||+c1.at(-1)[4];
+ /* Stale self-neutralizes: never show a live-looking score on old candles */
+ if(ageMin>5){base.state='STALE';
+  base.reason='Last 1-minute proxy candle closed '+Math.round(ageMin)+'m ago — reading neutralized, no score shown on stale data.';
+  return base;}
+ const px=base.px;if(!px)return base;
+ const trig=c1.slice(-3),coil=c1.slice(-18,-3),prior=c1.slice(-63,-18);
+ if(coil.length<12||prior.length<20)return base;
+ const hi=a=>Math.max(...a.map(c=>+c[2])),lo=a=>Math.min(...a.map(c=>+c[3]));
+ const atr=a=>a.reduce((s,c)=>s+(+c[2]-+c[3]),0)/a.length;
+ const vol=a=>a.reduce((s,c)=>s+(+c[5]||0),0)/a.length;
+ const coilHi=hi(coil),coilLo=lo(coil);
+ const atrRatio=atr(prior)>0?atr(coil)/atr(prior):1;
+ const lerp=(x,x0,y0,x1,y1)=>x<=x0?y0:x>=x1?y1:y0+(y1-y0)*(x-x0)/(x1-x0);
+ const compScore=Math.round(lerp(atrRatio,0.45,30,1.15,0));
+ const rets=[];for(let k=1;k<coil.length;k++)rets.push((+coil[k][4]-+coil[k-1][4])/(+coil[k-1][4])*10000);
+ const mean=rets.reduce((s,x)=>s+x,0)/rets.length;
+ const volBps=Math.sqrt(rets.reduce((s,x)=>s+(x-mean)*(x-mean),0)/rets.length);
+ /* ES/NQ 1m returns run far quieter than BTC in bps — tighter quiet band */
+ const quietScore=Math.round(sym==='ES'?lerp(volBps,0.8,20,4,0):lerp(volBps,1.0,20,5,0));
+ const netPct=(+coil.at(-1)[4]-+coil[0][1])/(+coil[0][1])*100;
+ const volCandles=coil.concat(prior).filter(c=>(+c[5]||0)>0).length;
+ const hasVolume=vol(prior)>0&&vol(coil)>0&&volCandles>=(coil.length+prior.length)/2;
+ const volRatio=hasVolume?vol(coil)/vol(prior):null;
+ let absScore=0;
+ if(volRatio!==null){absScore=lerp(volRatio,0.7,2,1.6,25);
+  const soft=sym==='ES'?0.03:0.04,hard=sym==='ES'?0.06:0.08;
+  if(Math.abs(netPct)>hard)absScore*=0.45;else if(Math.abs(netPct)>soft)absScore*=0.75;}
+ absScore=Math.round(absScore);
+ const half=Math.floor(coil.length/2),cA=coil.slice(0,half),cB=coil.slice(half);
+ const tol=px*0.0001; /* 1bp shelf-edge tolerance */
+ const higherLows=lo(cB)>=lo(cA)-tol,lowerHighs=hi(cB)<=hi(cA)+tol;
+ /* direction from where the COIL sat, not live price — after a break the
+    live price would flip the read and a wrong-way break could never FAIL */
+ const coilPx=+coil.at(-1)[4];
+ let up=0,down=0;const shelfNotes=[];
+ const f=v=>fmt(v,dec);
+ if(i.vwap){if(coilPx>=i.vwap){up+=2;shelfNotes.push('coil above VWAP '+f(i.vwap));}
+  else{down+=2;shelfNotes.push('coil below VWAP '+f(i.vwap));}}
+ const o=i.orb||{};
+ if(o.high!=null&&o.low!=null){
+  const w=o.isCurrentSession?2:1,tag=o.isCurrentSession?'ORB':'prior-session ORB';
+  if(coilPx>=o.high){up+=w;shelfNotes.push('coil above '+tag+' high '+f(o.high));}
+  else if(coilPx<=o.low){down+=w;shelfNotes.push('coil below '+tag+' low '+f(o.low));}
+  else if(o.mid!=null&&coilPx>=o.mid){up+=1;shelfNotes.push('inside '+tag+', upper half — '+tag+' low '+f(o.low)+' is the shelf');}
+  else{down+=1;shelfNotes.push('inside '+tag+', lower half — '+tag+' high '+f(o.high)+' is the ceiling');}}
+ const lvl=n=>{const L=(i.levels||[]).find(x=>x&&x.name===n);return L&&isFinite(+L.price)?+L.price:null;};
+ const near=px*0.0004; /* within 4bp counts as at the level */
+ [['Prior day low','prior day low'],['Prior day close','prior day close'],
+  ['Overnight low','overnight low']].forEach(([n,lbl])=>{const v=lvl(n);
+   if(v!=null&&coilPx>=v&&coilPx-v<=near){up+=1;shelfNotes.push('holding '+lbl+' '+f(v));}});
+ [['Prior day high','prior day high'],['Overnight high','overnight high']]
+  .forEach(([n,lbl])=>{const v=lvl(n);
+   if(v!=null&&coilPx<=v&&v-coilPx<=near){down+=1;shelfNotes.push('under '+lbl+' '+f(v));}});
+ const roundStep=sym==='ES'?25:100,roundLvl=Math.round(coilPx/roundStep)*roundStep;
+ if(Math.abs(coilPx-roundLvl)<=roundStep*0.25){
+  if(coilPx>=roundLvl){up+=1;shelfNotes.push('holding round '+f(roundLvl));}
+  else{down+=1;shelfNotes.push('under round '+f(roundLvl));}}
+ if(higherLows&&!lowerHighs){up+=2;shelfNotes.push('higher lows — shelf holding');}
+ if(lowerHighs&&!higherLows){down+=2;shelfNotes.push('lower highs — ceiling pressing');}
+ if(higherLows&&lowerHighs)shelfNotes.push('flat shelf, both edges holding');
+ const locScore=Math.round(Math.min(15,Math.max(up,down)*2.5));
+ let coilMins=coil.length;
+ for(let k=c1.length-19;k>=0&&coilMins<35;k--){const c=c1[k];
+  if(+c[2]<=coilHi+px*0.0002&&+c[3]>=coilLo-px*0.0002)coilMins++;else break;}
+ let timeScore=coilMins>=15?10:coilMins>=10?7:coilMins>=6?4:2;
+ if(atrRatio>=1)timeScore=Math.min(timeScore,2);
+ const score=Math.max(0,Math.min(100,compScore+quietScore+absScore+locScore+timeScore));
+ const dir=up-down>=2?'up':down-up>=2?'down':'none';
+ const shelf=dir==='down'?coilHi:coilLo;
+ const trigVolRatio=hasVolume&&vol(coil)>0?vol(trig)/vol(coil):null;
+ const buf=Math.max(sym==='ES'?0.5:2,px*0.00007);
+ const brokeUp=px>coilHi+buf,brokeDown=px<coilLo-buf;
+ const volExpand=trigVolRatio!==null&&trigVolRatio>=1.25;
+ let state;
+ if(brokeUp&&volExpand)state=dir==='down'?'FAILED':'SPRINGING ↑';
+ else if(brokeDown&&volExpand)state=dir==='up'?'FAILED':'SPRINGING ↓';
+ else if(score>=65&&dir!=='none')state='LOADED '+(dir==='up'?'↑':'↓');
+ else if(score>=40)state='COILING';
+ else state='NO COIL';
+ const reason=state==='NO COIL'?'No quiet coil right now — range or volatility too wide for an absorption setup.'
+  :state==='FAILED'?'Broke the coil the wrong way vs the shelf — coil snapped, stand down.'
+  :state.indexOf('SPRINGING')===0?'Burst out of the coil range with proxy volume expanding — the absorption released '+(state.endsWith('↑')?'up':'down')+'.'
+  :(dir==='up'?'Dip is hanging quiet on a shelf, not flushing — absorption building for a push up.'
+   :dir==='down'?'Price is pinned quiet under a ceiling, not bouncing — absorption building for a push down.'
+   :'Quiet coil forming, but the shelf has not picked a direction yet.');
+ let msState=null;try{msState=marketStatus(p,now).state;}catch(e){}
+ const biasR=springBias({sym,dir,px,candles:c1,vwap:i.vwap,ema21:i.ema?.m5?.[1],ema50:i.ema?.m5?.[2],
+  orb:i.orb,envScore:p?.environment?.score,statusState:msState,now,
+  priorEpisodes:springPriorEpisodes('mv-spring-log-esnq',sym)});
+ return Object.assign(base,{score,state,dir,shelf,coilHi,coilLo,coilMins,px,
+  bias:biasR.bias,biasNote:biasR.biasNote,biasParts:biasR.biasParts,biasFactors:biasR.biasFactors,
+  volRatio,trigVolRatio,volBps,atrRatio,netPct,hasVolume,shelfNotes,reason,
+  parts:{compression:compScore,quiet:quietScore,absorption:absScore,
+   location:locScore,time:timeScore}});
+}
+function indexSpringLog(s){
+ try{
+  const KEY='mv-spring-log-esnq';let log=JSON.parse(localStorage.getItem(KEY)||'[]');
+  if(!Array.isArray(log))log=[];
+  let changed=false;const now=Date.now();
+  log.forEach(e=>{if(e.sym!==s.sym||!s.px)return;
+   ['grade5','grade15'].forEach((g,ix)=>{const mins=ix?15:5;
+    if(e[g]==null&&now-e.ts>=mins*60000){e[g]={bps:Math.round((s.px-e.spot)/e.spot*10000),
+     hit:e.dir==='up'?s.px>e.spot:s.px<e.spot,gradedAt:now,approx:true};changed=true;}});});
+  if(s.state.indexOf('LOADED')===0){
+   const dup=log.some(e=>e.sym===s.sym&&e.dir===s.dir&&now-e.ts<30*60000);
+   if(!dup){log.push({sym:s.sym,ts:now,
+    et:new Date(now).toLocaleString('en-US',{timeZone:'America/New_York'}),
+    score:s.score,dir:s.dir,shelf:+s.shelf.toFixed(s.dec),
+    coilLo:+s.coilLo.toFixed(s.dec),coilHi:+s.coilHi.toFixed(s.dec),
+    spot:+s.px.toFixed(s.dec),session:s.session.label,
+    volRatio:s.volRatio?+s.volRatio.toFixed(2):null,
+    volBps:+s.volBps.toFixed(2),atrRatio:+s.atrRatio.toFixed(2),
+    coilMins:s.coilMins,bias:s.bias,biasParts:s.biasParts,grade5:null,grade15:null});changed=true;}}
+  if(log.length>200){log=log.slice(-200);changed=true;}
+  if(changed)localStorage.setItem(KEY,JSON.stringify(log));
+  return log.filter(e=>e.sym===s.sym);
+ }catch(e){return[];}
+}
+function indexSpringPanel(i,p){
+ const s=indexSpring(i,p);(window._indexSpring=window._indexSpring||{})[s.sym]=s;
+ const dec=s.dec,color=s.state.indexOf('SPRINGING')===0?'#4ade80'
+  :s.state.indexOf('LOADED')===0?'#fbbf24'
+  :s.state==='FAILED'||s.state==='STALE'?'#f87171'
+  :s.state==='COILING'?'#22d3ee':'#9ca3af';
+ if(s.score===null)return `<div class="inset" style="padding:10px 14px">
+<div class="row" style="align-items:baseline;gap:12px;flex-wrap:wrap">
+<span style="font-weight:900">${esc(s.sym)}</span>
+<span style="font-size:20px;font-weight:800;color:${color}">${esc(s.state)}</span>
+<span class="mono mut">—/100</span></div>
+<div class="mut">${esc(s.reason)}</div>
+<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · shadow only — no vote.</div></div>`;
+ const log=indexSpringLog(s);
+ const graded=log.filter(e=>e.grade15),hits=graded.filter(e=>e.grade15.hit).length;
+ return `<div class="inset" style="padding:10px 14px">
+<div class="row" style="align-items:baseline;gap:12px;flex-wrap:wrap">
+<span style="font-weight:900">${esc(s.sym)}</span>
+<span style="font-size:20px;font-weight:800;color:${color}">${esc(s.state)}</span>
+<span class="mono" style="font-weight:700">Coil ${s.score} · Bias ${s.bias==null?'—':s.bias}</span>
+<span class="mut">${s.dir==='none'?'direction: shelf undecided':'push '+(s.dir==='up'?'UP ↑':'DOWN ↓')} · shelf ${fmt(s.shelf,dec)} · coil ${fmt(s.coilLo,dec)}–${fmt(s.coilHi,dec)} · coiling ~${s.coilMins}m</span></div>
+<div class="small">${esc(s.biasNote)}${s.biasFactors?' <span class="mut">('+esc(s.biasFactors)+')</span>':''}</div>
+<div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0"><div style="height:8px;width:${s.score}%;background:${color};border-radius:4px"></div></div>
+<div>${esc(s.reason)}</div>
+<div class="small mut">Compression ${s.parts.compression}/30 (range ${(s.atrRatio*100).toFixed(0)}% of prior 45m) · Quiet ${s.parts.quiet}/20 (${s.volBps.toFixed(2)} bps/min) · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'proxy volume '+(s.volRatio?s.volRatio.toFixed(2):'—')+'× prior, net move '+(s.netPct>0?'+':'')+s.netPct.toFixed(3)+'%':'proxy volume thin/unavailable — scored 0, not faked'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
+<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · LOADED episodes logged on this device (${esc(s.sym)}): ${log.length}${graded.length?' · +15m graded '+hits+'/'+graded.length+' direction hits (tiny sample, approx from page renders)':' · none graded +15m yet'} · shadow tracking only — does not change signal, grade, or size.</div></div>`;
+}
+function springCard(p){
+ const insts=p.instruments||[];
+ const panels=['ES','NQ'].map(sym=>insts.find(i=>i.symbol===sym))
+  .filter(Boolean).map(i=>{try{return indexSpringPanel(i,p)}catch(e){
+   return `<div class="inset" style="padding:10px 14px"><span style="font-weight:900">${esc(i.symbol)}</span> <span class="mut">Absorption read unavailable this refresh — nothing faked.</span></div>`}});
+ if(!panels.length)return '';
+ return `<div class="card" id="spring-meter" style="padding:10px 14px">
+<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
+<span class="small mut" style="letter-spacing:.08em;font-weight:700">🌀 ABSORPTION METER — ES/NQ COIL</span>
+<span class="small mut">shadow only — no vote, uncalibrated · proxy candles, not CME prints</span></div>
+<div class="small mut" style="margin:4px 0 8px">Quiet coil on a shelf, volume gathers, then it releases — the shelf (VWAP / ORB / prior levels) dictates direction. Chop with a direction and a trigger; episodes log for grading before it ever earns a vote.</div>
+<div class="grid2md" style="gap:10px">${panels.join('')}</div>
+</div>`;
+}
+
+
 function refreshWindowOpen(now=new Date()){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);const get=t=>parts.find(x=>x.type===t)?.value;const mins=(+get('hour'))*60+(+get('minute'));return !['Sat','Sun'].includes(get('weekday'))&&mins>=510&&mins<975}
 function render(){const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const _etP=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _etG=t=>_etP.find(x=>x.type===t)?.value;const _etMins=(+_etG('hour'))*60+(+_etG('minute'));const _weekday=!['Sat','Sun'].includes(_etG('weekday'));const premarketBanner=mode!=='btc'&&_weekday&&_etMins<570;const closedSnapshot=mode!=='btc'&&!refreshWindowOpen()&&!premarketBanner;window._bannerKind=staleLive?'stale':closedSnapshot?'closed':premarketBanner?'premarket':'none';
 const ph=p.sessionClock?.phase;if(alertsOn&&window._prevPhase&&ph&&window._prevPhase!==ph){beep();setTimeout(beep,350);
@@ -7338,6 +7753,7 @@ ${tapeCard(p)}`:`
 ${marketStatusStrip(p)}
 <div class="grid2" ${staleLive?'style="opacity:.55;filter:grayscale(.6)"':''}>${p.instruments.map(banner).join('')}</div>
 ${envCard(p)}
+${springCard(p)}
 ${cowboyCard(p)}
 ${stocksWatchCard(p)}
 ${dayBriefCard(p)}
