@@ -5772,6 +5772,57 @@ return `<span class="chip mvVolBurstChip" title="Display-only: ${b.src}; no sign
 function volumeBurstClass(i){const b=volumeBurst(i);return b?` mvVolBurst ${b.dir}${b.strong?' strong':''}`:''}
 function volumeBurstLabelClass(i){return volumeBurst(i)?' mvVolBurstLabel':''}
 alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m',BTC:'5m'},sizeSel={};
+/* Alerts submenu (Fresh Dec 26): per-category checkboxes persisted in
+   localStorage, master on/off preserved (mv-alerts). Defaults all ON:
+   existing five preserve prior behavior; new shadow categories
+   (Absorption LOADED/SPRINGING, Pattern, Confidence) transition-only
+   with dedupe/cooldown. LOADED gets a distinct chirp (rising sweep). */
+const ALERT_CATS=[['session','Session phase'],['catalyst','Catalysts'],
+ ['btcSignal','BTC signal'],['indexSignal','ES/NQ signals'],
+ ['bounce','Bounce / Reversion'],['loaded','Absorption LOADED 🐦'],
+ ['springing','Absorption SPRINGING'],['pattern','Pattern confirmed/broken'],
+ ['confidence','Confidence strike']];
+let alertPrefs={};try{alertPrefs=JSON.parse(localStorage.getItem('mv-alert-prefs')||'{}')||{}}catch(e){alertPrefs={}}
+window._alertMenuOpen=false;
+const _alertCool={},_prevSpring={},_prevPattern={},_prevRev={};let _prevConf=null;
+const ALERT_COOLDOWN={session:60000,catalyst:60000,btcSignal:60000,indexSignal:60000,
+ bounce:120000,loaded:300000,springing:300000,pattern:300000,confidence:180000};
+function alertCatOn(k){return alertsOn&&alertPrefs[k]!==false}
+function alertChirp(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),
+ o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime;
+ o.type='sine';o.frequency.setValueAtTime(1800,t);
+ o.frequency.exponentialRampToValueAtTime(3400,t+.16);
+ g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.09,t+.03);
+ g.gain.exponentialRampToValueAtTime(.0001,t+.2);
+ o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.22);}catch(e){}}
+function alertFire(cat,key,title,sound){if(!alertCatOn(cat))return false;
+ const ck=cat+':'+key,now=Date.now();
+ if(_alertCool[ck]&&now-_alertCool[ck]<(ALERT_COOLDOWN[cat]||60000))return false;
+ _alertCool[ck]=now;
+ if(sound==='chirp'){alertChirp();setTimeout(alertChirp,260);}
+ else if(sound==='urgent'){beep();setTimeout(beep,300);setTimeout(beep,600);}
+ else if(sound==='double'){beep();setTimeout(beep,350);}
+ else beep();
+ if('Notification'in window&&Notification.permission==='granted')new Notification(title);
+ return true}
+function alertsMenuHtml(){const n=ALERT_CATS.filter(([k])=>alertPrefs[k]!==false).length;
+ const row=(k,label,checked,fn)=>`<label style="display:flex;align-items:center;gap:10px;min-height:38px;padding:2px 4px;cursor:pointer;font-size:14px"><input type="checkbox" ${checked?'checked':''} onchange="${fn}" style="width:20px;height:20px;flex:none"> ${label}</label>`;
+ return `<span id="mvAlertsWrap" style="position:relative;display:inline-block">
+<button class="${alertsOn?'on':''}" onclick="toggleAlertsMenu()" aria-haspopup="true" aria-expanded="${window._alertMenuOpen}">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'} · ${n}/${ALERT_CATS.length} ▾</button>
+${window._alertMenuOpen?`<span style="position:absolute;right:0;top:calc(100% + 6px);z-index:9999;display:block;width:250px;max-width:82vw;background:#11161f;border:1px solid var(--border);border-radius:12px;padding:10px 12px;box-shadow:0 10px 34px rgba(0,0,0,.55);text-align:left">
+${row('master','<b>All alerts (master)</b>',alertsOn,'setAlertMaster(this.checked)')}
+<span style="display:block;border-top:1px solid var(--border);margin:6px 0"></span>
+${ALERT_CATS.map(([k,label])=>row(k,label,alertPrefs[k]!==false,`setAlertPref('${k}',this.checked)`)).join('')}
+<span class="mut small" style="display:block;margin-top:6px">🐦 LOADED = chirp · SPRINGING = urgent beeps. Absorption/Pattern/Confidence are shadow, uncalibrated.</span>
+</span>`:''}</span>`}
+window.toggleAlertsMenu=()=>{window._alertMenuOpen=!window._alertMenuOpen;render();};
+window.setAlertMaster=v=>{alertsOn=!!v;localStorage.setItem('mv-alerts',alertsOn?'1':'0');
+ if(alertsOn&&'Notification'in window)Notification.requestPermission();render();};
+window.setAlertPref=(k,v)=>{alertPrefs[k]=!!v;
+ try{localStorage.setItem('mv-alert-prefs',JSON.stringify(alertPrefs))}catch(e){}
+ if(v&&alertsOn&&'Notification'in window)Notification.requestPermission();render();};
+document.addEventListener('click',e=>{if(window._alertMenuOpen&&!e.target.closest('#mvAlertsWrap')){
+ window._alertMenuOpen=false;render();}});
 let livePx={};
 let SEED=null,LIVE=null;
 function applyLive(){if(!SEED)return;D=JSON.parse(JSON.stringify(SEED));const p=D.payload;
@@ -6250,8 +6301,7 @@ ${pr.divergence?`<p class="small warn">${esc(pr.divergence)}</p>`:''}
 </div>`}
 window.setTf=(s,tf)=>{chartTf[s]=tf;render();};
 window.setSize=(s,v)=>{sizeSel[s]=parseInt(v);render();};
-window.toggleAlerts=()=>{alertsOn=!alertsOn;localStorage.setItem('mv-alerts',alertsOn?'1':'0');
-if(alertsOn&&'Notification'in window)Notification.requestPermission();render();};
+window.toggleAlerts=()=>setAlertMaster(!alertsOn);
 function magCard(n){const[bg,fg,ring]=stateStyle(n.signal),sel=selMag===n.symbol,v=n.volume||{};
 return `<div class="card${volumeBurstClass(n)}" onclick="selectMag('${n.symbol}')" style="background:${bg};border:${sel?'3px':'2px'} solid ${sel?'var(--accent)':ring};cursor:pointer;padding:16px" title="Tap for ${n.symbol} ORB + detail">
 <div class="row spread"><span style="font-size:20px;font-weight:700">${n.symbol}${n.symbol==='QQQ'?' <span class="mut small" style="font-weight:500">the Qs</span>':''}</span>
@@ -8091,19 +8141,56 @@ function springCard(p){
 
 function refreshWindowOpen(now=new Date()){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);const get=t=>parts.find(x=>x.type===t)?.value;const mins=(+get('hour'))*60+(+get('minute'));return !['Sat','Sun'].includes(get('weekday'))&&mins>=510&&mins<975}
 function render(){const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const _etP=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _etG=t=>_etP.find(x=>x.type===t)?.value;const _etMins=(+_etG('hour'))*60+(+_etG('minute'));const _weekday=!['Sat','Sun'].includes(_etG('weekday'));const premarketBanner=mode!=='btc'&&_weekday&&_etMins<570;const closedSnapshot=mode!=='btc'&&!refreshWindowOpen()&&!premarketBanner;window._bannerKind=staleLive?'stale':closedSnapshot?'closed':premarketBanner?'premarket':'none';
-const ph=p.sessionClock?.phase;if(alertsOn&&window._prevPhase&&ph&&window._prevPhase!==ph){beep();setTimeout(beep,350);
-if('Notification'in window&&Notification.permission==='granted')new Notification(ph==='ORB HUNT'?'ORB Hunt — confirmation required':ph==='EURO CLOSE / LUNCH — SIT HANDS'?'Lunch — sit hands / A-only':'Session: '+ph);}
+const ph=p.sessionClock?.phase;
+if(window._prevPhase&&ph&&window._prevPhase!==ph)
+ alertFire('session',ph,ph==='ORB HUNT'?'ORB Hunt — confirmation required':ph==='EURO CLOSE / LUNCH — SIT HANDS'?'Lunch — sit hands / A-only':'Session: '+ph,'double');
 if(ph)window._prevPhase=ph;
-const cnx=p.catalysts?.next;if(alertsOn&&cnx&&cnx.impact==='High'){const m=(cnx.at-Date.now())/60000;
+const cnx=p.catalysts?.next;if(cnx&&cnx.impact==='High'){const m=(cnx.at-Date.now())/60000;
 const key='mv-cat-'+cnx.at+'-'+cnx.title;
-if(m<=15&&m>=-1&&!localStorage.getItem(key)){localStorage.setItem(key,'1');beep();setTimeout(beep,350);
-if('Notification'in window&&Notification.permission==='granted')new Notification('Catalyst in ~'+Math.max(0,Math.round(m))+'m: '+cnx.title+' '+cnx.timeET);}}
-if(alertsOn&&p.btc?.instrument&&prevState.BTC&&prevState.BTC!==p.btc.instrument.signal){beep();
-if('Notification'in window&&Notification.permission==='granted')new Notification('BTC → '+p.btc.instrument.signal);}
-for(const i of p.instruments){if(alertsOn&&prevState[i.symbol]&&prevState[i.symbol]!==i.signal){beep();
-if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' → '+i.signal);}
-if(alertsOn&&i.bounce&&prevBounce[i.symbol]&&prevBounce[i.symbol]!==i.bounce.state&&['ALERT','TRIGGERED','FAILED'].includes(i.bounce.state)){beep();setTimeout(beep,350);
-if('Notification'in window&&Notification.permission==='granted')new Notification(i.symbol+' '+i.bounce.label);}}
+if(m<=15&&m>=-1&&!localStorage.getItem(key)){localStorage.setItem(key,'1');
+ alertFire('catalyst',key,'Catalyst in ~'+Math.max(0,Math.round(m))+'m: '+cnx.title+' '+cnx.timeET,'double');}}
+if(p.btc?.instrument&&prevState.BTC&&prevState.BTC!==p.btc.instrument.signal)
+ alertFire('btcSignal',p.btc.instrument.signal,'BTC → '+p.btc.instrument.signal);
+for(const i of p.instruments){
+ if(prevState[i.symbol]&&prevState[i.symbol]!==i.signal)
+  alertFire('indexSignal',i.symbol+':'+i.signal,i.symbol+' → '+i.signal);
+ if(i.bounce&&prevBounce[i.symbol]&&prevBounce[i.symbol]!==i.bounce.state&&['ALERT','TRIGGERED','FAILED'].includes(i.bounce.state))
+  alertFire('bounce',i.symbol+':'+i.bounce.state,i.symbol+' '+i.bounce.label,'double');
+ const rv=i.bounce?.reversion;
+ if(rv&&rv.phase&&_prevRev[i.symbol]&&_prevRev[i.symbol]!==rv.phase&&['BOUNCE WATCH','REVERTING','FAILED'].includes(rv.phase))
+  alertFire('bounce',i.symbol+':rev:'+rv.phase,i.symbol+' Reversion '+rv.phase+' '+(rv.dir==='up'?'↑':'↓'),'double');
+ if(rv&&rv.phase)_prevRev[i.symbol]=rv.phase;}
+/* Shadow alert transitions: Absorption LOADED (chirp) / SPRINGING
+   (urgent), Pattern confirmed/broken — BTC/ES/NQ, transition-only. */
+try{const springs=[];
+ if(p.btc?.instrument){const bs=btcSpring(p.btc.instrument,p);if(bs)springs.push(bs);}
+ for(const i of p.instruments){const s2=indexSpring(i,p);if(s2&&s2.score!==null)springs.push(s2);}
+ for(const sp of springs){const sym=sp.sym,prev=_prevSpring[sym];
+  if(prev&&prev!==sp.state){
+   if(sp.state.indexOf('LOADED')===0)
+    alertFire('loaded',sym+':'+sp.state,sym+' Absorption LOADED '+(sp.dir==='up'?'↑ up bias':sp.dir==='down'?'↓ down bias':'')+' · coil '+sp.score+(sp.bias!=null?' · bias '+sp.bias:'')+' (shadow)','chirp');
+   else if(sp.state.indexOf('SPRINGING')===0)
+    alertFire('springing',sym+':'+sp.state,sym+' Absorption '+sp.state+' · coil '+sp.score+' (shadow)','urgent');}
+  _prevSpring[sym]=sp.state;
+  const pat=sp.pattern;
+  if(pat&&pat.state&&pat.state!=='none'){
+   const pk=pat.name+':'+pat.state+':'+Math.round(pat.level||0);
+   if(_prevPattern[sym]&&_prevPattern[sym]!==pk&&['confirmed','broken-through'].includes(pat.state))
+    alertFire('pattern',sym+':'+pk,sym+' Pattern: '+pat.note+' (shadow)','double');
+   _prevPattern[sym]=pk;}}}catch(e){}
+/* Confidence strike flip: only when a strike is entered and BTC
+   confidence context is live; same strike + same hour only. */
+try{const cStrike=parseFloat(localStorage.getItem('mv-conf-strike')||'');
+ const cCtx=window._btcConfCtx;
+ if(isFinite(cStrike)&&cStrike>0&&cCtx){
+  const hi=confHourInfo(Date.now());
+  const r=confAssess(Object.assign({},cCtx,{strike:cStrike,minsLeft:hi.minsLeft}));
+  const cur={strike:cStrike,hourKey:hi.hourKey,touch:r.touch>=50,settle:r.settle>=50};
+  if(_prevConf&&_prevConf.strike===cur.strike&&_prevConf.hourKey===cur.hourKey&&
+     (_prevConf.touch!==cur.touch||_prevConf.settle!==cur.settle))
+   alertFire('confidence',cStrike+':'+hi.hourKey+':'+cur.touch+':'+cur.settle,
+    'Confidence $'+Math.round(cStrike)+' flip — touch '+(cur.touch?'YES':'NO')+' '+r.touch+'% · settle '+(cur.settle?'YES':'NO')+' '+r.settle+'% (shadow)','double');
+  _prevConf=cur;}else _prevConf=null;}catch(e){}
 const html=`
 <div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span> <span class="chip mono" style="border:1px solid var(--accent);color:var(--accent);vertical-align:middle" title="Build number — increments every data refresh push, like Smackers">Build ${d.build}</span> <span class="chip mono" style="border:1px solid var(--border);color:var(--dim);vertical-align:middle" title="Page version — if you see this stamp, you have the latest page">page v2026-12-23.2</span></div>
 <div class="mut small">${mode==='btc'?'BTC mode · Bitcoin long/short scalp · 24/7 · dollar sizing · no ORB':mode==='mag7'?'MAG-7 + QQQ options-scalp mode · tap a name for its full detail':'ES/NQ scalping assistant · readings → translation → regime signal'}</div></div>
@@ -8125,7 +8212,7 @@ const html=`
 <a href="https://muse.ai/s/topstep-1-500-cycles-strategy-xgs7egxcxnxxxg6xq/iJRD5FPTsggdKP4g4L4yOIh3IV7CjIMI4b4iU47sBiA" target="_blank" rel="noopener"><button class="cy">✈️ Prop Pilots</button></a>
 ${window.MVPlanSync?MVPlanSync.chipHtml():''}
 <a href="https://dos-biotech-dashboard-sucifkz3s5ky9zwqwxbttl.streamlit.app/" target="_blank" rel="noopener"><button class="cy">🧬 Biotech Pipeline</button></a>
-<button class="${alertsOn?'on':''}" onclick="toggleAlerts()">${alertsOn?'🔔 Alerts on':'🔕 Alerts off'}</button>
+${alertsMenuHtml()}
 <button class="cy" onclick="load()">↻ Refresh</button></span></div></div>
 ${staleLive?`<div class="card" id="stale-banner" style="background:#7f1d1d;border:3px solid #ef4444;color:#fff;font-size:18px;font-weight:900;text-align:center;padding:14px">⚠ STALE DATA — live signal feed is ${Math.floor(age/60)}m ${age%60}s old (build ${d.build}). Signals below are NOT live — do not trade off them.</div>`:premarketBanner?`<div class="card" id="premarket-banner" style="text-align:center;padding:12px">Premarket — signals computed live in-page from proxy candles; today's ORB draws 9:30–9:45 AM ET. Server seed build ${d.build} supplies brief/calendar/tape.</div>`:closedSnapshot?`<div class="card" id="closed-banner" style="text-align:center;padding:12px">Market closed — final snapshot ${etTime(p.liveEngine?p.liveEngine.asOf:p.asOf)} ET (build ${d.build}). In-page engine keeps grading the close; signals resume live next session.</div>`:''}
 ${mode!=='btc'&&!p.session.cmeOpen?'<div class="card" style="background:#451a03;border-color:#92400e;color:#fde68a">CME closed — signals are context only until Globex/RTH reopens.</div>':''}
