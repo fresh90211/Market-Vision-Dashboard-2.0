@@ -6544,15 +6544,19 @@ setInterval(()=>{const hand=document.getElementById('btc-clock-hand');if(!hand)r
    Shadow only, NO vote, does not change bias weights. Lookback 90m
    (15/30m too short — tonight's taps were 30-70m apart). Swing highs/
    lows from 1m candles, prominence-filtered, taps clustered within a
-   bp tolerance band per symbol (priors). States: FORMING (2 taps,
+   tight bp band anchored to first tap, >=20m apart (priors, sharpened
+   Dec 25 23:37 after false double-bottom catch). States: FORMING (2 taps,
    approaching a 3rd = warning), CONFIRMED (rejection after tap 2/3:
    price moved away by rejectBp or broke the neckline between taps),
    BROKEN-THROUGH (price pushed through the level = supply/demand
    absorbed, opposite implication). Mirrored in spring_meter_logger.py. */
 function springPattern(candles,px,sym){
- const cfg={BTC:{tolBp:15,pullBp:8,rejectBp:20,breakBp:8,approachBp:25},
-  ES:{tolBp:4,pullBp:2.5,rejectBp:6,breakBp:2.5,approachBp:8},
-  NQ:{tolBp:6,pullBp:3.5,rejectBp:9,breakBp:3.5,approachBp:12}}[sym]||{tolBp:10,pullBp:5,rejectBp:12,breakBp:5,approachBp:15};
+ /* Sharpened Dec 25 23:37 ET (Fresh catch): false double bottom off one
+   flush — taps 16m/$45 apart inside 15bp band. Tighter tolBp, taps
+   >=20m apart, cluster anchored to first tap (no mean drift). */
+ const cfg={BTC:{tolBp:8,pullBp:8,depthBp:20,rejectBp:20,breakBp:8,approachBp:25},
+  ES:{tolBp:2.5,pullBp:2.5,depthBp:6,rejectBp:6,breakBp:2.5,approachBp:8},
+  NQ:{tolBp:4,pullBp:3.5,depthBp:10,rejectBp:9,breakBp:3.5,approachBp:12}}[sym]||{tolBp:10,pullBp:5,depthBp:12,rejectBp:12,breakBp:5,approachBp:15};
  const c=(candles||[]).filter(x=>Array.isArray(x)&&isFinite(+x[4])).slice(-90);
  if(c.length<40||!px)return{name:'no pattern read',side:null,level:null,taps:0,state:'none',
   structure:'',note:'Not enough candles for a 90m pattern read.',dir:null,windowMins:c.length,tapPoints:[]};
@@ -6584,14 +6588,14 @@ function springPattern(candles,px,sym){
   for(const s of list){
    let placed=false;
    for(const cl of out){
-    const mean=cl.taps.reduce((a,x)=>a+x.px,0)/cl.taps.length;
+    const mean=cl.taps[0].px; /* anchor = first tap, no mean drift */
     if(Math.abs(bp(s.px-mean))>cfg.tolBp)continue;
     const prev=cl.taps.at(-1);
-    if(s.k-prev.k<15)continue;
+    if(s.k-prev.k<20)continue;
     const between=c.slice(prev.k,s.k+1);
     const excursion=type==='H'?mean-Math.min(...between.map(x=>+x[3]))
                               :Math.max(...between.map(x=>+x[2]))-mean;
-    if(bp(excursion)<cfg.pullBp)continue;
+    if(bp(excursion)<Math.max(cfg.pullBp,cfg.depthBp||0))continue; /* meaningful pullback depth, not just time */
     cl.taps.push(s);placed=true;break;
    }
    if(!placed)out.push({type,taps:[s]});
@@ -6623,7 +6627,7 @@ function springPattern(candles,px,sym){
   state:'none',structure,dir:null,windowMins:c.length,tapPoints:[],
   note:'No tap level in 90m — '+structure+'.'};
  /* primary: confirmed first, then most taps, then nearest level */
- const rank=cl=>-cl.taps*1000+(cl.state==='broken-through'?0:cl.state==='confirmed'?1:2)*100+cl.ageMins+cl.distBp;
+ const rank=cl=>(cl.state==='confirmed'?0:cl.state==='forming'?1:2)*100000-cl.taps*1000+cl.ageMins+cl.distBp; /* confirmed outranks stale broken-through */
  cand.sort((a,b)=>rank(a)-rank(b));
  const p=cand[0],top=p.type==='H';
  const base=p.taps>=3?(top?'triple top':'triple bottom'):(top?'double top':'double bottom');
@@ -6808,6 +6812,11 @@ function btcSpring(i,p){
  if(Math.abs(coilPx-roundLvl)<=px*0.0015){if(coilPx>=roundLvl){up+=1;shelfNotes.push('holding $'+fmt(roundLvl,0));}else{down+=1;shelfNotes.push('under $'+fmt(roundLvl,0));}}
  if(higherLows&&!lowerHighs){up+=2;shelfNotes.push('higher lows — shelf holding');}
  if(lowerHighs&&!higherLows){down+=2;shelfNotes.push('lower highs — ceiling pressing');}
+ /* Press factor (Fresh Dec 25 23:46): pressing ceiling + higher lows =
+    breakout-up pressure, not distribution. */
+ const pressPx=Math.min(Math.max(px,coilLo),coilHi),coilPos=coilHi>coilLo?(pressPx-coilLo)/(coilHi-coilLo):0.5;
+ if(coilPos>=0.6&&higherLows){up+=2;shelfNotes.push('pressing ceiling, higher lows — breakout pressure up');}
+ else if(coilPos<=0.4&&lowerHighs){down+=2;shelfNotes.push('pressing floor, lower highs — breakdown pressure down');}
  if(higherLows&&lowerHighs)shelfNotes.push('flat shelf, both edges holding');
  const locScore=Math.round(Math.min(15,Math.max(up,down)*2.5));
  let coilMins=coil.length;
@@ -6837,7 +6846,7 @@ function btcSpring(i,p){
  const pattern=springPattern(c1,px,'BTC');
  const biasR=springBias({sym:'BTC',dir,px,candles:c1,vwap:i.vwap,ema21:i.ema?.m5?.[1],ema50:i.ema?.m5?.[2],
   envScore:p?.btc?.environment?.score,priorEpisodes:springPriorEpisodes('mv-spring-log')});
- return{sym:'BTC',score,state,dir,shelf,coilHi,coilLo,coilRange,coilMins,px,volRatio,trigVolRatio,volBps,atrRatio,netPct,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
+ return{sym:'BTC',score,state,dir,shelf,coilHi,coilLo,trigUp:coilHi+buf,trigDn:coilLo-buf,coilRange,coilMins,px,volRatio,trigVolRatio,volBps,atrRatio,netPct,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
   bias:biasR.bias,biasNote:biasR.biasNote,biasParts:biasR.biasParts,biasFactors:biasR.biasFactors,
   parts:{compression:compScore,quiet:quietScore,absorption:absScore,location:locScore,time:timeScore},
   shelfNotes,reason,hasVolume:volRatio!==null&&vol(coil)>0};
@@ -6877,6 +6886,7 @@ function btcSpringHtml(i,p){
 <div class="small">${esc(s.biasNote)}</div>
 <div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0"><div style="height:8px;width:${barW}%;background:${color};border-radius:4px"></div></div>
 <div>${esc(s.reason)}</div>
+<div class="small mut">Triggers: break &gt;$${fmt(s.trigUp,0)} = springing up · break &lt;$${fmt(s.trigDn,0)} = push down</div>
 ${springPatternHtml(s,0)}
 <div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'no volume — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
 <div class="small mut">Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
@@ -7723,6 +7733,11 @@ function indexSpring(i,p,nowOverride){
   else{down+=1;shelfNotes.push('under round '+f(roundLvl));}}
  if(higherLows&&!lowerHighs){up+=2;shelfNotes.push('higher lows — shelf holding');}
  if(lowerHighs&&!higherLows){down+=2;shelfNotes.push('lower highs — ceiling pressing');}
+ /* Press factor (Fresh Dec 25 23:46): pressing ceiling + higher lows =
+    breakout-up pressure, not distribution. */
+ const pressPx=Math.min(Math.max(px,coilLo),coilHi),coilPos=coilHi>coilLo?(pressPx-coilLo)/(coilHi-coilLo):0.5;
+ if(coilPos>=0.6&&higherLows){up+=2;shelfNotes.push('pressing ceiling, higher lows — breakout pressure up');}
+ else if(coilPos<=0.4&&lowerHighs){down+=2;shelfNotes.push('pressing floor, lower highs — breakdown pressure down');}
  if(higherLows&&lowerHighs)shelfNotes.push('flat shelf, both edges holding');
  const locScore=Math.round(Math.min(15,Math.max(up,down)*2.5));
  let coilMins=coil.length;
@@ -7754,7 +7769,7 @@ function indexSpring(i,p,nowOverride){
  const biasR=springBias({sym,dir,px,candles:c1,vwap:i.vwap,ema21:i.ema?.m5?.[1],ema50:i.ema?.m5?.[2],
   orb:i.orb,envScore:p?.environment?.score,statusState:msState,now,
   priorEpisodes:springPriorEpisodes('mv-spring-log-esnq',sym)});
- return Object.assign(base,{score,state,dir,shelf,coilHi,coilLo,coilMins,px,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
+ return Object.assign(base,{score,state,dir,shelf,coilHi,coilLo,trigUp:coilHi+buf,trigDn:coilLo-buf,coilMins,px,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
   bias:biasR.bias,biasNote:biasR.biasNote,biasParts:biasR.biasParts,biasFactors:biasR.biasFactors,
   volRatio,trigVolRatio,volBps,atrRatio,netPct,hasVolume,shelfNotes,reason,
   parts:{compression:compScore,quiet:quietScore,absorption:absScore,
@@ -7808,6 +7823,7 @@ function indexSpringPanel(i,p){
 <div class="small">${esc(s.biasNote)}</div>
 <div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0"><div style="height:8px;width:${s.score}%;background:${color};border-radius:4px"></div></div>
 <div>${esc(s.reason)}</div>
+<div class="small mut">Triggers: break &gt;${fmt(s.trigUp,dec)} = springing up · break &lt;${fmt(s.trigDn,dec)} = push down</div>
 ${springPatternHtml(s,dec)}
 <div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'proxy vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'proxy vol thin — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
 <div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
