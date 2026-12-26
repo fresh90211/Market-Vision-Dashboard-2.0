@@ -7027,6 +7027,7 @@ ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGE
 ${tagBlock(i,p.btc?p.btc.environment:null)}
 <ul>${(i.reasons||[]).map(r=>`<li>${esc(usdPts(r))}</li>`).join('')}</ul>
 ${usdPts(bounceBlock(i))}
+<div class="inset small" style="margin-top:10px">${btcHourlyClock(i,p)}${btcSpringHtml(i,p)}</div>
 ${usdPts(zonesBlock(i))}
 <div class="grid2md" style="gap:10px;margin-top:10px">
 <div class="inset"><div class="lbl">Invalidation · $ level</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">$${fmt(i.invalidation,0)}</div><div class="mut small">${i.invalidation!=null?'$'+fmt(Math.abs(i.invalidation-px),0)+' away ('+fmt(Math.abs(i.invalidation-px)/px*100,2)+'%)':''}</div></div>
@@ -7043,7 +7044,6 @@ ${p.btcSeed?.bounceFib?.active?`<div class="kv"><span>Fib 0.618 confirmation</sp
 </div>
 ${(i.levels||[]).slice(0,6).map(l=>`<div class="kv small"><span>${esc(l.name)} <span class="mut">· ${esc(l.source)}</span></span><span class="v">$${fmt(l.price,0)} (${sgn(l.dist,0)})</span></div>`).join('')}
 <p class="small" style="color:${i.locationOk?'#4ade80':'#fbbf24'}">${esc(usdPts(i.locationNote||''))}</p></div>
-<div class="inset small" style="margin-top:10px">${btcHourlyClock(i,p)}${btcSpringHtml(i,p)}</div>
 <p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(k=>esc(usdPts(k))).join(' · ')}</span></p>
 <div class="inset small" style="font-weight:500">🌐 Environment effect: ${esc(usdPts(i.envEffect||''))}</div>
 <div class="mono mut small" style="margin-top:8px">Hyperliquid BTC perp live $${fmt(i.price,0)} (ticks 5s in your browser) · mark $${fmt(ctx.markPx,0)} · oracle $${fmt(ctx.oraclePx,0)} · funding ${ctx.fundingPct!=null?sgn(ctx.fundingPct,4)+'%\/h':'—'} · OI ${ctx.openInterest!=null?fmt(ctx.openInterest,0)+' BTC':'—'} · premium ${ctx.premiumPct!=null?sgn(ctx.premiumPct,3)+'%':'—'} · prior day $${fmt(i.prevDayPx,0)}</div>
