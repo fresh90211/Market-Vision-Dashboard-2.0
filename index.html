@@ -2663,6 +2663,101 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
                     ex.tape.deltaPct != null) ? ex.tape : null };
   }
 
+  /* Reversion Watch (Fresh Dec 26): extended flush -> snap-back phases,
+   * inside the countertrend bounce box. Shadow/display only, no vote/
+   * grade/sizing. Mirror of spring_meter_logger.reversion_watch:
+   * stretch from rolling 4h VWAP in 5m-ATR multiples; phases NONE /
+   * FLUSHING / EXHAUSTED / BOUNCE WATCH / REVERTING / FAILED / DONE.
+   * Priors uncalibrated; backtest ~baseline, vigilance not signal. */
+  function reversionWatch(candles, dec) {
+    var c = (candles || []).slice(-240);
+    if (c.length < 90) return { phase: "NONE", dir: null, stretchAtr: null,
+      note: "Reversion Watch: not enough candles — nothing faked." };
+    var px = c[c.length - 1].c;
+    var tv = 0, pv = 0;
+    c.forEach(function (x) { tv += x.v; pv += ((x.h + x.l + x.c) / 3) * x.v; });
+    var vwap = tv > 0 ? pv / tv
+      : c.reduce(function (s, x) { return s + x.c; }, 0) / c.length;
+    var bars = [];
+    for (var i = c.length - 1; i > 4 && bars.length < 14; i -= 5) {
+      var seg = c.slice(i - 4, i + 1);
+      bars.push(Math.max.apply(null, seg.map(function (x) { return x.h; })) -
+                Math.min.apply(null, seg.map(function (x) { return x.l; })));
+    }
+    var atr5 = bars.length ? bars.reduce(function (s, x) { return s + x; }, 0) / bars.length : 0;
+    if (!(atr5 > 0)) return { phase: "NONE", dir: null, stretchAtr: null,
+      note: "Reversion Watch: no ATR — nothing faked." };
+    var stretch = Math.abs(px - vwap) / atr5;
+    var d = px < vwap ? 1 : -1;
+    var win = c.slice(-180);
+    var extreme = d > 0 ? Math.min.apply(null, win.map(function (x) { return x.l; }))
+                        : Math.max.apply(null, win.map(function (x) { return x.h; }));
+    var extIdx = -1;
+    c.forEach(function (x, ix) { if ((d > 0 ? x.l : x.h) === extreme) extIdx = ix; });
+    var extAge = c.length - 1 - extIdx;
+    var offExt = (px - extreme) * d;
+    var span = Math.abs(vwap - extreme);
+    var recovered = span > 0 ? offExt / span : 0;
+    var mom5 = c.length >= 6 ? (px - c[c.length - 6].c) * d : 0;
+    var mom15 = c.length >= 16 ? (px - c[c.length - 16].c) * d : 0;
+    var slowing = mom5 > (mom15 - mom5) / 2;
+    var swings = [];
+    for (var k = 2; k < c.length - 2; k++) {
+      var w = c.slice(k - 2, k + 3);
+      if (d > 0 && c[k].l === Math.min.apply(null, w.map(function (x) { return x.l; }))) swings.push(c[k].l);
+      if (d < 0 && c[k].h === Math.max.apply(null, w.map(function (x) { return x.h; }))) swings.push(c[k].h);
+    }
+    var hl = swings.length >= 2 &&
+      (d > 0 ? swings[swings.length - 1] > swings[swings.length - 2]
+             : swings[swings.length - 1] < swings[swings.length - 2]);
+    var green = 0;
+    for (var j = c.length - 2; j >= 0; j--) {
+      if ((c[j].c - c[j].o) * d > 0) green += 1; else break;
+    }
+    var failed = false;
+    if (extAge <= 10 && c.length >= 70) {
+      var pre = c.slice(-70, -10);
+      var preExt = d > 0 ? Math.min.apply(null, pre.map(function (x) { return x.l; }))
+                         : Math.max.apply(null, pre.map(function (x) { return x.h; }));
+      var peak = d > 0 ? Math.max.apply(null, pre.map(function (x) { return x.h; }))
+                       : Math.min.apply(null, pre.map(function (x) { return x.l; }));
+      if (Math.abs(peak - preExt) >= 1.5 * atr5 &&
+          Math.abs(vwap - preExt) / atr5 >= 3.0 &&
+          (d > 0 ? extreme < preExt : extreme > preExt)) failed = true;
+    }
+    var phase;
+    if (stretch < 1.0) phase = (span / atr5 >= 3.5 && recovered >= 0.6) ? "DONE" : "NONE";
+    else if (stretch < 2.5) phase = (recovered >= 0.35 && span / atr5 >= 3.5) ? "REVERTING" : "NONE";
+    else if (failed) phase = "FAILED";
+    else if (recovered >= 0.35 && offExt >= 1.25 * atr5) phase = "REVERTING";
+    else if (offExt >= 0.75 * atr5 && (green >= 2 || mom5 > 0 || extAge >= 20)) phase = "BOUNCE WATCH";
+    else if (stretch >= 3.0 && extAge >= 8 && slowing && offExt < 0.75 * atr5) phase = "EXHAUSTED";
+    else if (extAge <= 15 || mom15 < 0) phase = "FLUSHING";
+    else if (stretch >= 3.0) phase = "EXHAUSTED";
+    else phase = "BOUNCE WATCH";
+    var arrow = d > 0 ? "↑" : "↓";
+    var flushWord = d > 0 ? "flush down" : "rip up";
+    var vw = pyStrDec(pyRound(vwap, dec), dec);
+    var notes = {
+      NONE: "no extended stretch (" + stretch.toFixed(1) + "×ATR from 4h VWAP)",
+      FLUSHING: flushWord + " extended " + stretch.toFixed(1) + "×ATR — still pushing, bounce not yet",
+      EXHAUSTED: flushWord + " stretched " + stretch.toFixed(1) + "×ATR, lows stopped extending — vigilant for bounce " + arrow,
+      "BOUNCE WATCH": "reversion in play " + arrow + " — " + (offExt / atr5).toFixed(1) + "×ATR off extreme, target 4h VWAP " + vw,
+      REVERTING: "reverting " + arrow + " — " + Math.round(recovered * 100) + "% back toward 4h VWAP " + vw,
+      FAILED: "bounce failed — fresh extreme, " + flushWord + " resumes",
+      DONE: "reversion done — back near 4h VWAP"
+    };
+    var note = notes[phase];
+    if (d < 0) note = note.replace("bounce", "fade").replace("lows", "highs");
+    return { phase: phase, dir: d > 0 ? "up" : "down",
+      stretchAtr: pyRound(stretch, 2), atr5: pyRound(atr5, dec),
+      vwap4h: pyRound(vwap, dec), extreme: pyRound(extreme, dec),
+      extremeAgeMins: extAge, offExtremeAtr: pyRound(offExt / atr5, 2),
+      recoveredPct: Math.round(recovered * 100),
+      higherLow: d > 0 ? hl : null, lowerHigh: d < 0 ? hl : null,
+      note: "Reversion Watch: " + note + " · shadow, no vote" };
+  }
+
   function recomputeBounce(i, sess, nowMs) {
     nowMs = nowOr(nowMs);
     var dec = i.symbol === "ES" ? 1 : 0;
@@ -2725,6 +2820,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var upTrend = regime.indexOf("UP") >= 0 || signal.indexOf("LONG") >= 0;
     if (!downTrend && !upTrend) {
       i.bounce = {
+        reversion: reversionWatch(c1, dec),
         state: "NONE", label: "No trend — no countertrend bounce layer",
         detail: "Regime is not trending; bounce layer stands down.",
         source: exact ? "exact-cme" : "proxy", asOf: nowMs,
@@ -2913,6 +3009,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     if (exact) detail += " [exact CME candles/price/VWAP/zones via tastytrade DXLink, " +
       exact.bars.length + " exact 1m bars; main signal still proxy engine]";
     i.bounce = {
+      reversion: reversionWatch(c1, dec),
       state: state, label: label, direction: d, detail: detail,
       source: exact ? "exact-cme" : "proxy", price: px,
       ema: exact ? ema : undefined, tapeNote: tapeNote,
@@ -5704,13 +5801,14 @@ async function pollExact(){if(!SEED)return;try{const r=await fetch('exact_cme.js
 function beep(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator(),g=ctx.createGain();
 o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.25);}catch(e){}}
 const fut=(i,v,dec)=>i.futuresShift!=null&&v!=null?` <span class="mut small">≈ futures ${fmt(v+i.futuresShift,dec)} (${esc(i.futuresUncertainty||'estimate')})</span>`:'';
-function bounceBlock(i){const b=i.bounce;if(!b||b.state==='NONE')return b?`<div class="inset small" style="margin-top:10px"><span class="lbl">Countertrend bounce</span> <span class="mut">${esc(b.detail||'No bounce setup — trend intact, no countertrend scalp alert.')}</span></div>`:'';
+function reversionLine(b){const r=b&&b.reversion;if(!r||r.phase==='NONE')return'';const tone=r.phase==='FAILED'?'#f87171':r.phase==='REVERTING'||r.phase==='BOUNCE WATCH'?'#4ade80':r.phase==='EXHAUSTED'?'#fbbf24':'#fb923c';return `<div class="small" style="margin-top:4px"><span class="chip" style="border:1px solid ${tone};color:${tone};font-weight:700">↩ REVERSION ${esc(r.phase)} ${r.dir==='up'?'↑':'↓'}</span> <span class="mut">${esc(r.note||'')}</span></div>`}
+function bounceBlock(i){const b=i.bounce;if(!b||b.state==='NONE')return b?`<div class="inset small" style="margin-top:10px"><span class="lbl">Countertrend bounce</span> <span class="mut">${esc(b.detail||'No bounce setup — trend intact, no countertrend scalp alert.')}</span>${reversionLine(b)}</div>`:'';
 const dec=decOf(i),tone=b.state==='TRIGGERED'?'#4ade80':b.state==='ALERT'?'#22d3ee':b.state==='FAILED'?'#f87171':'#fbbf24';
 const changed=prevBounce[i.symbol]&&prevBounce[i.symbol]!==b.state;
 return `<div class="inset ${changed?'flash':''}" style="margin-top:10px;border:2px solid ${tone};--ring:${tone};background:rgba(0,0,0,.45)">
 <div class="row spread"><span class="disp" style="font-size:18px;font-weight:700;color:${tone}">↩ ${esc(b.label)}</span>
 <span class="chip" style="border:1px solid ${tone};color:${tone}">scalp only · ${b.sizeLabel||((b.suggestedMicros??1)+' micros')}</span></div>
-<div class="small" style="margin:4px 0">${esc(b.detail||'')}</div>
+<div class="small" style="margin:4px 0">${esc(b.detail||'')}</div>${reversionLine(b)}
 <div class="grid2md small" style="gap:4px 16px">
 <div class="kv"><span class="mut">Off recent extreme</span><span class="v">${fmt(b.offRecentExtremePts,dec)} pts (${fmt(b.recentExtreme,dec)} @ ${etTime(b.recentExtremeAt)} ET)</span></div>
 <div class="kv"><span class="mut">Green candles closed</span><span class="v">${b.green1m??'—'}× 1m · ${b.green5m??'—'}× 5m</span></div>
