@@ -6831,22 +6831,26 @@ function btcSpring(i,p){
  const buf=px*0.0003;
  const brokeUp=px>coilHi+buf, brokeDown=px<coilLo-buf;
  const volExpand=trigVolRatio!==null&&trigVolRatio>=1.25;
+ /* Break direction is the headline (Fresh Dec 25 23:55: price springing
+    UP while label said push DOWN — that text printed the shelf lean).
+    FAILED carries the actual break arrow; lean is secondary. */
+ const breakDir=(brokeUp&&volExpand)?'up':(brokeDown&&volExpand)?'down':null;
  let state;
- if(brokeUp&&volExpand)state=dir==='down'?'FAILED':'SPRINGING ↑';
- else if(brokeDown&&volExpand)state=dir==='up'?'FAILED':'SPRINGING ↓';
+ if(breakDir==='up')state=dir==='down'?'FAILED ↑':'SPRINGING ↑';
+ else if(breakDir==='down')state=dir==='up'?'FAILED ↓':'SPRINGING ↓';
  else if(score>=65&&dir!=='none')state='LOADED '+(dir==='up'?'↑':'↓');
  else if(score>=40)state='COILING';
  else state='NO COIL';
  const reason=state==='NO COIL'?'No quiet coil right now.'
-  :state==='FAILED'?'Broke the wrong way — stand down.'
-  :state.indexOf('SPRINGING')===0?'Burst out of the coil on volume — released '+(state.endsWith('↑')?'up':'down')+'.'
+  :state.indexOf('FAILED')===0?'Broke '+(breakDir==='up'?'UP':'DOWN')+' against the shelf lean — stand down.'
+  :state.indexOf('SPRINGING')===0?'Burst '+(breakDir==='up'?'UP':'DOWN')+' out of the coil on volume'+(dir==='none'?' (no shelf lean)':'')+'.'
   :(dir==='up'?'Quiet on shelf, not flushing — building up.'
    :dir==='down'?'Pinned under ceiling, not bouncing — building down.'
    :'Quiet coil, direction undecided.');
  const pattern=springPattern(c1,px,'BTC');
  const biasR=springBias({sym:'BTC',dir,px,candles:c1,vwap:i.vwap,ema21:i.ema?.m5?.[1],ema50:i.ema?.m5?.[2],
   envScore:p?.btc?.environment?.score,priorEpisodes:springPriorEpisodes('mv-spring-log')});
- return{sym:'BTC',score,state,dir,shelf,coilHi,coilLo,trigUp:coilHi+buf,trigDn:coilLo-buf,coilRange,coilMins,px,volRatio,trigVolRatio,volBps,atrRatio,netPct,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
+ return{sym:'BTC',score,state,dir,breakDir,shelf,coilHi,coilLo,trigUp:coilHi+buf,trigDn:coilLo-buf,coilRange,coilMins,px,volRatio,trigVolRatio,volBps,atrRatio,netPct,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
   bias:biasR.bias,biasNote:biasR.biasNote,biasParts:biasR.biasParts,biasFactors:biasR.biasFactors,
   parts:{compression:compScore,quiet:quietScore,absorption:absScore,location:locScore,time:timeScore},
   shelfNotes,reason,hasVolume:volRatio!==null&&vol(coil)>0};
@@ -6877,16 +6881,16 @@ function btcSpringHtml(i,p){
  const log=btcSpringLog(s);
  const graded=log.filter(e=>e.grade15),hits=graded.filter(e=>e.grade15.hit).length;
  const color=s.state.indexOf('SPRINGING')===0?'#4ade80':s.state.indexOf('LOADED')===0?'#fbbf24'
-  :s.state==='FAILED'?'#f87171':s.state==='COILING'?'#22d3ee':'#9ca3af';
+  :s.state.indexOf('FAILED')===0?'#f87171':s.state==='COILING'?'#22d3ee':'#9ca3af';
  const barW=Math.max(0,Math.min(100,s.score));
  return `<div style="margin-top:10px"><div class="lbl">Absorption Meter · shadow, no vote</div>
 <div class="row" style="align-items:baseline;gap:12px;flex-wrap:wrap"><span style="font-size:22px;font-weight:800;color:${color}">${esc(s.state)}</span>
 <span class="mono" style="font-weight:700">Coil ${s.score} · Bias ${s.bias==null?'—':s.bias}</span>
-<span class="mut">${s.dir==='none'?'undecided':'push '+(s.dir==='up'?'UP ↑':'DOWN ↓')} · shelf $${fmt(s.shelf,0)} · $${fmt(s.coilLo,0)}–$${fmt(s.coilHi,0)} · ~${s.coilMins}m</span></div>
+<span class="mut">${s.breakDir?('broke '+(s.breakDir==='up'?'UP ↑':'DOWN ↓')+(s.dir==='none'?' · no shelf lean':s.dir===s.breakDir?' · with shelf lean '+(s.dir==='up'?'↑':'↓'):' · against shelf lean '+(s.dir==='up'?'↑':'↓'))):(s.dir==='none'?'undecided':'push '+(s.dir==='up'?'UP ↑':'DOWN ↓'))} · shelf $${fmt(s.shelf,0)} · $${fmt(s.coilLo,0)}–$${fmt(s.coilHi,0)} · ~${s.coilMins}m</span></div>
 <div class="small">${esc(s.biasNote)}</div>
 <div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0"><div style="height:8px;width:${barW}%;background:${color};border-radius:4px"></div></div>
 <div>${esc(s.reason)}</div>
-<div class="small mut">Triggers: break &gt;$${fmt(s.trigUp,0)} = springing up · break &lt;$${fmt(s.trigDn,0)} = push down</div>
+<div class="small mut">Triggers: break &gt;$${fmt(s.trigUp,0)} = springing up · break &lt;$${fmt(s.trigDn,0)} = springing down</div>
 ${springPatternHtml(s,0)}
 <div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'no volume — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
 <div class="small mut">Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
@@ -7752,15 +7756,19 @@ function indexSpring(i,p,nowOverride){
  const buf=Math.max(sym==='ES'?0.5:2,px*0.00007);
  const brokeUp=px>coilHi+buf,brokeDown=px<coilLo-buf;
  const volExpand=trigVolRatio!==null&&trigVolRatio>=1.25;
+ /* Break direction is the headline (Fresh Dec 25 23:55: price springing
+    UP while label said push DOWN — that text printed the shelf lean).
+    FAILED carries the actual break arrow; lean is secondary. */
+ const breakDir=(brokeUp&&volExpand)?'up':(brokeDown&&volExpand)?'down':null;
  let state;
- if(brokeUp&&volExpand)state=dir==='down'?'FAILED':'SPRINGING ↑';
- else if(brokeDown&&volExpand)state=dir==='up'?'FAILED':'SPRINGING ↓';
+ if(breakDir==='up')state=dir==='down'?'FAILED ↑':'SPRINGING ↑';
+ else if(breakDir==='down')state=dir==='up'?'FAILED ↓':'SPRINGING ↓';
  else if(score>=65&&dir!=='none')state='LOADED '+(dir==='up'?'↑':'↓');
  else if(score>=40)state='COILING';
  else state='NO COIL';
  const reason=state==='NO COIL'?'No quiet coil right now.'
-  :state==='FAILED'?'Broke the wrong way — stand down.'
-  :state.indexOf('SPRINGING')===0?'Burst out of the coil on volume — released '+(state.endsWith('↑')?'up':'down')+'.'
+  :state.indexOf('FAILED')===0?'Broke '+(breakDir==='up'?'UP':'DOWN')+' against the shelf lean — stand down.'
+  :state.indexOf('SPRINGING')===0?'Burst '+(breakDir==='up'?'UP':'DOWN')+' out of the coil on volume'+(dir==='none'?' (no shelf lean)':'')+'.'
   :(dir==='up'?'Quiet on shelf, not flushing — building up.'
    :dir==='down'?'Pinned under ceiling, not bouncing — building down.'
    :'Quiet coil, direction undecided.');
@@ -7769,7 +7777,7 @@ function indexSpring(i,p,nowOverride){
  const biasR=springBias({sym,dir,px,candles:c1,vwap:i.vwap,ema21:i.ema?.m5?.[1],ema50:i.ema?.m5?.[2],
   orb:i.orb,envScore:p?.environment?.score,statusState:msState,now,
   priorEpisodes:springPriorEpisodes('mv-spring-log-esnq',sym)});
- return Object.assign(base,{score,state,dir,shelf,coilHi,coilLo,trigUp:coilHi+buf,trigDn:coilLo-buf,coilMins,px,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
+ return Object.assign(base,{score,state,dir,breakDir,shelf,coilHi,coilLo,trigUp:coilHi+buf,trigDn:coilLo-buf,coilMins,px,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
   bias:biasR.bias,biasNote:biasR.biasNote,biasParts:biasR.biasParts,biasFactors:biasR.biasFactors,
   volRatio,trigVolRatio,volBps,atrRatio,netPct,hasVolume,shelfNotes,reason,
   parts:{compression:compScore,quiet:quietScore,absorption:absScore,
@@ -7803,7 +7811,7 @@ function indexSpringPanel(i,p){
  const s=indexSpring(i,p);(window._indexSpring=window._indexSpring||{})[s.sym]=s;
  const dec=s.dec,color=s.state.indexOf('SPRINGING')===0?'#4ade80'
   :s.state.indexOf('LOADED')===0?'#fbbf24'
-  :s.state==='FAILED'||s.state==='STALE'?'#f87171'
+  :s.state.indexOf('FAILED')===0||s.state==='STALE'?'#f87171'
   :s.state==='COILING'?'#22d3ee':'#9ca3af';
  if(s.score===null)return `<div class="inset" style="padding:10px 14px">
 <div class="row" style="align-items:baseline;gap:12px;flex-wrap:wrap">
@@ -7819,11 +7827,11 @@ function indexSpringPanel(i,p){
 <span style="font-weight:900">${esc(s.sym)}</span>
 <span style="font-size:20px;font-weight:800;color:${color}">${esc(s.state)}</span>
 <span class="mono" style="font-weight:700">Coil ${s.score} · Bias ${s.bias==null?'—':s.bias}</span>
-<span class="mut">${s.dir==='none'?'undecided':'push '+(s.dir==='up'?'UP ↑':'DOWN ↓')} · shelf ${fmt(s.shelf,dec)} · ${fmt(s.coilLo,dec)}–${fmt(s.coilHi,dec)} · ~${s.coilMins}m</span></div>
+<span class="mut">${s.breakDir?('broke '+(s.breakDir==='up'?'UP ↑':'DOWN ↓')+(s.dir==='none'?' · no shelf lean':s.dir===s.breakDir?' · with shelf lean '+(s.dir==='up'?'↑':'↓'):' · against shelf lean '+(s.dir==='up'?'↑':'↓'))):(s.dir==='none'?'undecided':'push '+(s.dir==='up'?'UP ↑':'DOWN ↓'))} · shelf ${fmt(s.shelf,dec)} · ${fmt(s.coilLo,dec)}–${fmt(s.coilHi,dec)} · ~${s.coilMins}m</span></div>
 <div class="small">${esc(s.biasNote)}</div>
 <div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0"><div style="height:8px;width:${s.score}%;background:${color};border-radius:4px"></div></div>
 <div>${esc(s.reason)}</div>
-<div class="small mut">Triggers: break &gt;${fmt(s.trigUp,dec)} = springing up · break &lt;${fmt(s.trigDn,dec)} = push down</div>
+<div class="small mut">Triggers: break &gt;${fmt(s.trigUp,dec)} = springing up · break &lt;${fmt(s.trigDn,dec)} = springing down</div>
 ${springPatternHtml(s,dec)}
 <div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'proxy vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'proxy vol thin — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
 <div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
