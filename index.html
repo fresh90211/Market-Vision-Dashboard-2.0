@@ -7013,6 +7013,125 @@ ${springPatternHtml(s,0)}
 <div class="small mut">Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
 }
 
+
+/* Confidence Assessment (Fresh Dec 26): strike -> touch-before-:00 and
+   settle-at-:00 confidence. Shadow, uncalibrated, no vote/trade instruction.
+   Base: distance vs volatility sigma=ATR5*sqrt(mins/5); settle=normal tail,
+   touch~2x tail (reflection approx). Factor votes shift logit. */
+function confNormCdf(x){return 0.5*(1+Math.tanh(0.7978845608*x*(1+0.044715*x*x)))}
+function confAssess(a){
+ const dir=a.strike>=a.px?1:-1, dist=Math.abs(a.strike-a.px);
+ const sigma=Math.max(1,(a.atr5||40)*Math.sqrt(Math.max(0.5,a.minsLeft)/5));
+ const z=dist/sigma, tail=1-confNormCdf(z);
+ const F=[];let shift=0;
+ const vote=(name,val,note)=>{val=Math.max(-0.9,Math.min(0.9,val));if(Math.abs(val)>=0.03){F.push({name,val:+val.toFixed(2),note});shift+=val}};
+ vote('Environment',dir*(a.env||0)/100*0.6,'env '+(a.env>0?'+':'')+(a.env??0));
+ vote('Regime',dir*(a.regimeScore||0)/100*0.5,(a.regime||''));
+ const sp=a.spring;
+ if(sp){if(sp.breakDir)vote('Absorption',sp.breakDir===(dir>0?'up':'down')?0.8:-0.8,sp.state);
+  else if(sp.bias!=null&&(sp.state.indexOf('LOADED')===0||sp.state==='COILING'))
+   vote('Coil bias',dir*(sp.bias-50)/50*0.5,sp.state+' bias '+sp.bias);
+  const trig=dir>0?sp.trigUp:sp.trigDn;
+  if(trig&&((dir>0&&a.strike>trig&&a.px<trig)||(dir<0&&a.strike<trig&&a.px>trig))&&!sp.breakDir)
+   vote('Shelf trigger',-0.2,'must break $'+Math.round(trig)+' first');
+  const pat=sp.pattern;
+  if(pat&&pat.dir){const broken=/broken/i.test(pat.state||'');
+   vote('Pattern',(pat.dir===(dir>0?'up':'down')?1:-1)*(broken?-0.35:0.4),pat.name+' '+pat.state)}}
+ const rv=a.reversion;
+ if(rv&&rv.phase&&rv.phase!=='NONE'&&rv.dir){
+  const bounceDir=rv.dir==='up'?1:-1;
+  if(rv.phase==='BOUNCE WATCH'||rv.phase==='REVERTING')vote('Reversion',dir*bounceDir*0.5,rv.phase+' '+(rv.stretchAtr??'')+'xATR');
+  else if(rv.phase==='FLUSHING')vote('Reversion',-dir*bounceDir*0.4,'FLUSHING '+(rv.stretchAtr??'')+'xATR');
+  else if(rv.phase==='EXHAUSTED')vote('Reversion',dir*bounceDir*0.25,'EXHAUSTED');}
+ if(a.hourMove!=null)vote('This hour',dir*Math.max(-0.4,Math.min(0.4,a.hourMove/sigma*0.5)),(a.hourMove>=0?'+':'')+'$'+Math.round(a.hourMove));
+ if(a.priorHourMove!=null)vote('Prior hour',dir*Math.max(-0.2,Math.min(0.2,a.priorHourMove/sigma*0.25)),(a.priorHourMove>=0?'+':'')+'$'+Math.round(a.priorHourMove));
+ shift=Math.max(-1.6,Math.min(1.6,shift));
+ const adj=(base,k)=>{const b=Math.max(0.005,Math.min(0.995,base));
+  const l=Math.log(b/(1-b))+shift*k;return Math.max(0.01,Math.min(0.99,1/(1+Math.exp(-l))))};
+ const settle=adj(tail,1), touch=Math.max(settle,adj(Math.min(0.97,2*tail),0.7));
+ return{dir,dist,sigma:Math.round(sigma),z:+z.toFixed(2),shift:+shift.toFixed(2),
+  touch:Math.round(touch*100),settle:Math.round(settle*100),factors:F};
+}
+function confHourInfo(now){
+ const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour12:false,hour:'numeric',minute:'numeric',second:'numeric'}).formatToParts(new Date(now));
+ const g=t=>+parts.find(x=>x.type===t).value;
+ const minsLeft=60-g('minute')-g('second')/60;
+ const endHour=(g('hour')+1)%24;
+ return{minsLeft,endLabel:(endHour%12||12)+':00 '+(endHour<12||endHour===24?'AM':'PM')+' ET',
+  hourKey:new Date(now).toLocaleDateString('en-CA',{timeZone:'America/New_York'})+'-'+g('hour')};
+}
+function confLog(){try{const l=JSON.parse(localStorage.getItem('mv-conf-log')||'[]');return Array.isArray(l)?l:[]}catch(e){return[]}}
+function confGrade(px){
+ const log=confLog();let changed=false;const now=Date.now();
+ log.forEach(e=>{if(e.graded)return;
+  if(now<e.hourEndMs){e.hi=Math.max(e.hi??px,px);e.lo=Math.min(e.lo??px,px);changed=true}
+  else{e.graded={settlePx:Math.round(px),
+   touched:e.hi!=null?(e.dir>0?e.hi>=e.strike:e.lo<=e.strike):null,
+   settledSide:e.dir>0?px>=e.strike:px<=e.strike};changed=true}});
+ if(changed)try{localStorage.setItem('mv-conf-log',JSON.stringify(log.slice(-200)))}catch(e){}
+ return log;
+}
+function confResultHtml(){
+ const c=window._btcConfCtx;if(!c)return'';
+ const strike=parseFloat(localStorage.getItem('mv-conf-strike')||'');
+ const hi=confHourInfo(Date.now());
+ const log=confGrade(c.px);
+ const graded=log.filter(e=>e.graded&&e.graded.touched!=null);
+ const hits=graded.filter(e=>(e.touch>=50)===e.graded.touched).length;
+ const gradeNote=graded.length?' · graded '+hits+'/'+graded.length+' touch calls (small sample)':'';
+ if(!isFinite(strike)||strike<=0)return `<div class="mut">Type a strike — touch vs settle by ${hi.endLabel}.${gradeNote}</div>`;
+ const r=confAssess(Object.assign({},c,{strike,minsLeft:hi.minsLeft}));
+ const roll=window._btcConfHour&&window._btcConfHour!==hi.hourKey?' · new hour, recomputed':'';
+ window._btcConfHour=hi.hourKey;
+ const yn=v=>v>=50?'<b style="color:#4ade80">YES</b>':'<b style="color:#f87171">NO</b>';
+ const fac=r.factors.length?r.factors.map(f=>esc(f.name)+' '+(f.val>0?'+':'')+f.val+' ('+esc(f.note)+')').join(' · '):'no factor lean';
+ return `<div class="row" style="gap:14px;flex-wrap:wrap;align-items:baseline">
+ <span>Touch $${fmt(strike,0)} before ${hi.endLabel}: ${yn(r.touch)} <b>${r.touch}%</b></span>
+ <span>${r.dir>0?'Above':'Below'} at :00 (Kalshi settle): ${yn(r.settle)} <b>${r.settle}%</b></span></div>
+ <div class="mut">$${fmt(r.dist,0)} away · ${Math.round(hi.minsLeft)}m left · vol σ ~$${fmt(r.sigma,0)} · ${r.z}σ${roll}</div>
+ <div class="mut">Factors: ${fac}</div>
+ <div class="mut">Shadow estimate, uncalibrated — not a trade instruction.${gradeNote}</div>`;
+}
+function confStrikeInput(el){
+ const v=parseFloat(el.value);
+ if(isFinite(v)&&v>0){localStorage.setItem('mv-conf-strike',String(v));
+  const c=window._btcConfCtx,hi=confHourInfo(Date.now());
+  if(c){const r=confAssess(Object.assign({},c,{strike:v,minsLeft:hi.minsLeft}));
+   const log=confLog();
+   if(!log.some(e=>e.hourKey===hi.hourKey&&e.strike===v)){
+    log.push({ts:Date.now(),hourKey:hi.hourKey,hourEndMs:Date.now()+hi.minsLeft*60000,
+     strike:v,px:Math.round(c.px),dir:r.dir,touch:r.touch,settle:r.settle,
+     factors:r.factors,hi:c.px,lo:c.px,graded:null});
+    try{localStorage.setItem('mv-conf-log',JSON.stringify(log.slice(-200)))}catch(e){}}}}
+ else localStorage.removeItem('mv-conf-strike');
+ const out=document.getElementById('confResult');if(out)out.innerHTML=confResultHtml();
+}
+function confBox(i,p){
+ const px=livePx.BTC||i.price;
+ const c1=(i.candles1m||[]).filter(c=>Array.isArray(c)&&c.length>=5);
+ const now=Date.now();
+ const hi=confHourInfo(now), startMs=now-(60-hi.minsLeft)*60000;
+ const inHour=c1.filter(c=>+c[0]>=startMs), prior=c1.filter(c=>+c[0]>=startMs-3600000&&+c[0]<startMs);
+ const mv=a=>a.length>=2?+a[a.length-1][4]-+a[0][1]:null;
+ const atr5=i.rangeAtr?.atr5m||i.bounce?.reversion?.atr5||
+  (c1.length>=10?c1.slice(-30).reduce((s,c)=>s+(+c[2]-+c[3]),0)/Math.min(30,c1.length)*Math.sqrt(5):40);
+ window._btcConfCtx={px,atr5,env:p?.btc?.environment?.score??0,
+  regime:i.regime,regimeScore:i.regimeScore,spring:window._btcSpring||null,
+  reversion:i.bounce?.reversion||null,hourMove:mv(inHour),priorHourMove:mv(prior)};
+ const saved=localStorage.getItem('mv-conf-strike')||'';
+ if(!window._btcConfTimer)window._btcConfTimer=setInterval(()=>{
+  const out=document.getElementById('confResult');
+  if(out&&window._btcConfCtx){window._btcConfCtx.px=livePx.BTC||window._btcConfCtx.px;
+   out.innerHTML=confResultHtml()}},5000);
+ return `<div class="inset small" style="margin-top:10px">
+ <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+ <span class="lbl">Confidence Assessment · shadow</span>
+ <input id="confStrike" type="number" inputmode="decimal" placeholder="Strike e.g. 49400"
+  value="${esc(saved)}" oninput="confStrikeInput(this)"
+  style="width:150px;font-size:16px;padding:6px 8px">
+ <span class="mut">by ${hi.endLabel}</span></div>
+ <div id="confResult" style="margin-top:6px">${confResultHtml()}</div></div>`;
+}
 function btcBanner(i,p){const[bg,fg,ring]=stateStyle(i.signal),sz=i.sizing||{},ctx=i.ctx||{};
 const changed=prevState.BTC&&prevState.BTC!==i.signal;
 const px=livePx.BTC||i.price;
@@ -7029,6 +7148,7 @@ ${tagBlock(i,p.btc?p.btc.environment:null)}
 <ul>${(i.reasons||[]).map(r=>envReasonLi(usdPts(r))).join('')}</ul>
 ${usdPts(bounceBlock(i))}
 <div class="inset small" style="margin-top:10px">${btcHourlyClock(i,p)}${btcSpringHtml(i,p)}</div>
+${confBox(i,p)}
 ${usdPts(zonesBlock(i))}
 <div class="grid2md" style="gap:10px;margin-top:10px">
 <div class="inset"><div class="lbl">Invalidation · $ level</div><div class="mono" style="font-size:16px;font-weight:700;color:#f87171">$${fmt(i.invalidation,0)}</div><div class="mut small">${i.invalidation!=null?'$'+fmt(Math.abs(i.invalidation-px),0)+' away ('+fmt(Math.abs(i.invalidation-px)/px*100,2)+'%)':''}</div></div>
