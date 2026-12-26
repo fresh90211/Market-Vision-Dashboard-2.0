@@ -2769,6 +2769,12 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var c5 = exact ? agg5(exact.bars) : candleObjs(i.candles5m || []);
     if (!sess.length) sess = c1;
     if (!c1.length && sess.length) c1 = sess;          // derived (see header)
+    /* Reversion Watch needs the full 4h window: i.candles1m is only the
+     * last 90 chart candles, which made its "4h VWAP" a 90m VWAP and
+     * stretch never reached threshold (Fresh Dec 26: BTC REVERTING in
+     * logger, no chip on screen). Prefer raw 240 attached by callers. */
+    var revC = candleObjs(i._reversionCandles || []);
+    if (revC.length <= c1.length) revC = sess.length > c1.length ? sess : c1;
     if (!c5.length && sess.length) c5 = agg5(sess);    // derived (see header)
     if (!sess.length || !c1.length) return;
 
@@ -2820,7 +2826,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var upTrend = regime.indexOf("UP") >= 0 || signal.indexOf("LONG") >= 0;
     if (!downTrend && !upTrend) {
       i.bounce = {
-        reversion: reversionWatch(c1, dec),
+        reversion: reversionWatch(revC, dec),
         state: "NONE", label: "No trend — no countertrend bounce layer",
         detail: "Regime is not trending; bounce layer stands down.",
         source: exact ? "exact-cme" : "proxy", asOf: nowMs,
@@ -3009,7 +3015,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     if (exact) detail += " [exact CME candles/price/VWAP/zones via tastytrade DXLink, " +
       exact.bars.length + " exact 1m bars; main signal still proxy engine]";
     i.bounce = {
-      reversion: reversionWatch(c1, dec),
+      reversion: reversionWatch(revC, dec),
       state: state, label: label, direction: d, detail: detail,
       source: exact ? "exact-cme" : "proxy", price: px,
       ema: exact ? ema : undefined, tapeNote: tapeNote,
@@ -5037,6 +5043,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         if (seedExact) i.exactCme = seedExact;
         i.pressureTrades = trades[i.symbol === "ES" ? 0 : 1];
         i._pressureCandles = (i.symbol === "ES" ? esC : nqC).slice(-180);
+        i._reversionCandles = (i.symbol === "ES" ? esC : nqC).slice(-240);
         try { i.pressureChips = X.computePressure(i, now); }
         catch (e) { i.pressureChips = { status: "unavailable", events: [],
           reason: "pressure unavailable — detector error", method: "proxy" }; }
@@ -5583,6 +5590,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var closes = c1.map(function (c) { return c.c; });
     btc.emaSeries9 = emaSeries(closes, 9); btc.emaSeries21 = emaSeries(closes, 21);
     btc.bounce = prev.bounce;
+    btc._reversionCandles = btcC.slice(-240);
     try { X.recomputeBounce(btc, dayC, now); } catch (e) { /* zones/bounce stand down */ }
     if (btc.zones) btc.zones.note = "Supply/demand from live BTC perp candles (base + departure) — uncalibrated proposal, grade forward.";
     var dirNow = btc.signal.indexOf("LONG") >= 0 ? 1 : btc.signal.indexOf("SHORT") >= 0 ? -1 : 0;
