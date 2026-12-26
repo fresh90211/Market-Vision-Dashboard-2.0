@@ -5776,7 +5776,9 @@ alertsOn=localStorage.getItem('mv-alerts')==='1',chartTf={ES:'5m',NQ:'5m',BTC:'5
    localStorage, master on/off preserved (mv-alerts). Defaults all ON:
    existing five preserve prior behavior; new shadow categories
    (Absorption LOADED/SPRINGING, Pattern, Confidence) transition-only
-   with dedupe/cooldown. LOADED gets a distinct chirp (rising sweep). */
+   with dedupe/cooldown. Sounds (Fresh Dec 26): LOADED chirp,
+   SPRINGING urgent double-beep, pattern broken-through low buzz
+   (confirmed double-beep), confidence flip soft single tone. */
 const ALERT_CATS=[['session','Session phase'],['catalyst','Catalysts'],
  ['btcSignal','BTC signal'],['indexSignal','ES/NQ signals'],
  ['bounce','Bounce / Reversion'],['loaded','Absorption LOADED 🐦'],
@@ -5795,12 +5797,26 @@ function alertChirp(){try{const ctx=new(window.AudioContext||window.webkitAudioC
  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.09,t+.03);
  g.gain.exponentialRampToValueAtTime(.0001,t+.2);
  o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.22);}catch(e){}}
+function alertBuzz(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),
+ o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime;
+ o.type='sawtooth';o.frequency.value=140;
+ g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.12,t+.03);
+ g.gain.exponentialRampToValueAtTime(.0001,t+.45);
+ o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.48);}catch(e){}}
+function alertSoft(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),
+ o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime;
+ o.type='sine';o.frequency.value=660;
+ g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.04,t+.04);
+ g.gain.exponentialRampToValueAtTime(.0001,t+.35);
+ o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.38);}catch(e){}}
 function alertFire(cat,key,title,sound){if(!alertCatOn(cat))return false;
  const ck=cat+':'+key,now=Date.now();
  if(_alertCool[ck]&&now-_alertCool[ck]<(ALERT_COOLDOWN[cat]||60000))return false;
  _alertCool[ck]=now;
  if(sound==='chirp'){alertChirp();setTimeout(alertChirp,260);}
- else if(sound==='urgent'){beep();setTimeout(beep,300);setTimeout(beep,600);}
+ else if(sound==='urgent'){beep();setTimeout(beep,220);}
+ else if(sound==='buzz'){alertBuzz();}
+ else if(sound==='soft'){alertSoft();}
  else if(sound==='double'){beep();setTimeout(beep,350);}
  else beep();
  if('Notification'in window&&Notification.permission==='granted')new Notification(title);
@@ -5813,7 +5829,7 @@ ${window._alertMenuOpen?`<span style="position:absolute;right:0;top:calc(100% + 
 ${row('master','<b>All alerts (master)</b>',alertsOn,'setAlertMaster(this.checked)')}
 <span style="display:block;border-top:1px solid var(--border);margin:6px 0"></span>
 ${ALERT_CATS.map(([k,label])=>row(k,label,alertPrefs[k]!==false,`setAlertPref('${k}',this.checked)`)).join('')}
-<span class="mut small" style="display:block;margin-top:6px">🐦 LOADED = chirp · SPRINGING = urgent beeps. Absorption/Pattern/Confidence are shadow, uncalibrated.</span>
+<span class="mut small" style="display:block;margin-top:6px">🐦 LOADED = chirp · SPRINGING = urgent double-beep · pattern broken = low buzz · confidence flip = soft tone. Absorption/Pattern/Confidence are shadow, uncalibrated.</span>
 </span>`:''}</span>`}
 window.toggleAlertsMenu=()=>{window._alertMenuOpen=!window._alertMenuOpen;render();};
 window.setAlertMaster=v=>{alertsOn=!!v;localStorage.setItem('mv-alerts',alertsOn?'1':'0');
@@ -8161,7 +8177,8 @@ for(const i of p.instruments){
   alertFire('bounce',i.symbol+':rev:'+rv.phase,i.symbol+' Reversion '+rv.phase+' '+(rv.dir==='up'?'↑':'↓'),'double');
  if(rv&&rv.phase)_prevRev[i.symbol]=rv.phase;}
 /* Shadow alert transitions: Absorption LOADED (chirp) / SPRINGING
-   (urgent), Pattern confirmed/broken — BTC/ES/NQ, transition-only. */
+   (urgent double-beep), Pattern confirmed (double-beep) / broken-
+   through (low buzz) — BTC/ES/NQ, transition-only. */
 try{const springs=[];
  if(p.btc?.instrument){const bs=btcSpring(p.btc.instrument,p);if(bs)springs.push(bs);}
  for(const i of p.instruments){const s2=indexSpring(i,p);if(s2&&s2.score!==null)springs.push(s2);}
@@ -8176,7 +8193,7 @@ try{const springs=[];
   if(pat&&pat.state&&pat.state!=='none'){
    const pk=pat.name+':'+pat.state+':'+Math.round(pat.level||0);
    if(_prevPattern[sym]&&_prevPattern[sym]!==pk&&['confirmed','broken-through'].includes(pat.state))
-    alertFire('pattern',sym+':'+pk,sym+' Pattern: '+pat.note+' (shadow)','double');
+    alertFire('pattern',sym+':'+pk,sym+' Pattern: '+pat.note+' (shadow)',pat.state==='broken-through'?'buzz':'double');
    _prevPattern[sym]=pk;}}}catch(e){}
 /* Confidence strike flip: only when a strike is entered and BTC
    confidence context is live; same strike + same hour only. */
@@ -8189,7 +8206,7 @@ try{const cStrike=parseFloat(localStorage.getItem('mv-conf-strike')||'');
   if(_prevConf&&_prevConf.strike===cur.strike&&_prevConf.hourKey===cur.hourKey&&
      (_prevConf.touch!==cur.touch||_prevConf.settle!==cur.settle))
    alertFire('confidence',cStrike+':'+hi.hourKey+':'+cur.touch+':'+cur.settle,
-    'Confidence $'+Math.round(cStrike)+' flip — touch '+(cur.touch?'YES':'NO')+' '+r.touch+'% · settle '+(cur.settle?'YES':'NO')+' '+r.settle+'% (shadow)','double');
+    'Confidence $'+Math.round(cStrike)+' flip — touch '+(cur.touch?'YES':'NO')+' '+r.touch+'% · settle '+(cur.settle?'YES':'NO')+' '+r.settle+'% (shadow)','soft');
   _prevConf=cur;}else _prevConf=null;}catch(e){}
 const html=`
 <div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span> <span class="chip mono" style="border:1px solid var(--accent);color:var(--accent);vertical-align:middle" title="Build number — increments every data refresh push, like Smackers">Build ${d.build}</span> <span class="chip mono" style="border:1px solid var(--border);color:var(--dim);vertical-align:middle" title="Page version — if you see this stamp, you have the latest page">page v2026-12-23.2</span></div>
