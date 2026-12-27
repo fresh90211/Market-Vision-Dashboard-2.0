@@ -26,7 +26,8 @@ async function run(port, env) {
 const { classifyTrade, Footprint, onCoinbaseTrade, onKrakenTrade,
         onBitstampTrade, onGeminiTrade, footprints, btcVenuesBlock,
         btcFeedBlock, gradeLog, gradeSuppressed, gradeOnFlag, gradeOnTrade,
-        gradeSummary } = require('./server.js');
+        gradeSummary, onTradeTick, onCandle, mergedCandles, candleMeta,
+        segmentStart, segmentEnd } = require('./server.js');
 check('classify buy at ask (quote)',
   classifyTrade(100, 99.75, 100, 100, 99.5, 'sell').side === 'buy');
 check('classify sell at bid (quote)',
@@ -183,6 +184,32 @@ check('breakout m5 progress recorded',
     btcFeedBlock().venuesTotal === 4 && btcFeedBlock().trades >= 6);
 }
 
+/* ---- unit: tick-built 1m candles + backfill merge + coverage gaps ---- */
+{
+  const t0 = Date.parse('2026-12-28T14:30:00Z'); // Mon 9:30 ET
+  segmentStart(t0 - 60000);
+  onTradeTick('ES', 100, 5, t0 + 1000);
+  onTradeTick('ES', 102, 5, t0 + 20000);
+  onTradeTick('ES', 99, 10, t0 + 40000);
+  onTradeTick('ES', 101, 5, t0 + 61000);
+  let bars = mergedCandles('ES', t0 + 90000);
+  const b0 = bars.find(b => b[0] === t0);
+  check('tick-built 1m bar OHLCV', b0 && b0[1] === 100 && b0[2] === 102 &&
+    b0[3] === 99 && b0[4] === 99 && b0[5] === 20, JSON.stringify(b0));
+  // dxFeed backfill for a minute the relay never saw (restart gap)
+  segmentEnd(t0 + 120000);
+  onCandle('ES', { time: t0 + 180000, open: 103, high: 105, low: 102,
+                   close: 104, volume: 50, vwap: 103.5 });
+  segmentStart(t0 + 300000);
+  bars = mergedCandles('ES', t0 + 360000);
+  check('backfill fills gap minute', bars.some(b => b[0] === t0 + 180000 && b[2] === 105));
+  const meta = candleMeta('ES', t0 + 360000);
+  check('candleMeta records gap + tick/backfill counts',
+    meta.gaps.length >= 1 && meta.tickMinutes >= 2 && meta.backfillMinutes >= 1 &&
+    /Trade ticks/.test(meta.source), JSON.stringify(meta.gaps));
+  segmentEnd(t0 + 360000);
+}
+
 (async () => {
   /* 1) mock feed */
   let { proc, out } = await run(18081, { MV_RELAY_MOCK: '1' });
@@ -210,6 +237,17 @@ check('breakout m5 progress recorded',
   check('mock prints classified (method volume > 0)',
     fp && (fp.methodVolume.quote + fp.methodVolume.tick) > 0,
     fp && JSON.stringify(fp.methodVolume));
+  check('snapshot carries tick-built candles + candleMeta',
+    Array.isArray(fpSnap.instruments.ES.candles1m) &&
+    fpSnap.instruments.ES.candles1m.length > 0 &&
+    !!fpSnap.instruments.ES.candleMeta &&
+    /Trade ticks/.test(fpSnap.instruments.ES.candleMeta.source));
+  check('tick payload carries current 1m bar + candleMeta',
+    ticks.some(t => t.updates.ES && Array.isArray(t.updates.ES.candle1m) &&
+      t.updates.ES.candleMeta));
+  check('health carries candle coverage', !!health.candles &&
+    health.candles.ES.tickMinutes >= 0 && 'gaps' in health.candles.ES,
+    JSON.stringify(health.candles));
   check('tick payload carries footprint',
     ticks.some(t => t.updates.ES && t.updates.ES.footprint));
   check('snapshot carries absorptionLog array',

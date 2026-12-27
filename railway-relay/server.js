@@ -84,12 +84,102 @@ instruments.BTC = {
   prevClose: null, openInterest: null,
   candles1m: [], candleCount: 0, source: 'coinbase+kraken+bitstamp+gemini public trades',
 };
-const candleMaps = { ES: new Map(), NQ: new Map() };  // timeMs -> bar array
+const candleMaps = { ES: new Map(), NQ: new Map() };  // dxFeed Candle backfill: timeMs -> bar
+const tickCandleMaps = { ES: new Map(), NQ: new Map() }; // relay-built from Trade ticks
+/* Feed coverage segments (DXLink connected intervals). A gap overlapping
+ * the 9:30-9:45 ET ORB window that dxFeed backfill did not fill makes the
+ * exact ORB partial; the dashboard then labels it and falls back to the
+ * seed/proxy ORB instead of marking levels from incomplete ticks. */
+const feedSegments = [];        // closed {fromMs,toMs}
+let openSegmentStartMs = null;
+function segmentStart(atMs) {
+  if (openSegmentStartMs == null) openSegmentStartMs = atMs || Date.now();
+}
+function segmentEnd(atMs) {
+  if (openSegmentStartMs != null) {
+    feedSegments.push({ fromMs: openSegmentStartMs, toMs: atMs || Date.now() });
+    if (feedSegments.length > 200) feedSegments.splice(0, feedSegments.length - 200);
+    openSegmentStartMs = null;
+  }
+}
+function coverageSegments(nowMs) {
+  const segs = feedSegments.slice();
+  if (openSegmentStartMs != null)
+    segs.push({ fromMs: openSegmentStartMs, toMs: nowMs || Date.now(), open: true });
+  return segs;
+}
+function minuteCovered(t, nowMs) {
+  return coverageSegments(nowMs).some(g => g.fromMs <= t && g.toMs >= t + 60000);
+}
+function mergedCandles(product, nowMs) {
+  const dx = candleMaps[product], tk = tickCandleMaps[product];
+  const times = [...new Set([...dx.keys(), ...tk.keys()])].sort((a, b) => a - b);
+  return times.map(t => {
+    const tickBar = tk.get(t), dxBar = dx.get(t);
+    if (tickBar && (minuteCovered(t, nowMs) || !dxBar)) return tickBar;
+    return dxBar || tickBar;
+  });
+}
+function candleMeta(product, nowMs) {
+  const segs = coverageSegments(nowMs);
+  const gaps = [];
+  for (let i = 1; i < segs.length; i++)
+    if (segs[i].fromMs > segs[i - 1].toMs)
+      gaps.push({ fromMs: segs[i - 1].toMs, toMs: segs[i].fromMs });
+  const merged = mergedCandles(product, nowMs);
+  return {
+    source: 'exact CME 1m candles built in relay from tastytrade Trade ticks; ' +
+      'dxFeed Candle backfill fills minutes the relay was not connected',
+    coverageStartMs: segs.length ? segs[0].fromMs : null,
+    segments: segs.slice(-20), gaps: gaps.slice(-20),
+    tickMinutes: tickCandleMaps[product].size,
+    backfillMinutes: candleMaps[product].size,
+    mergedMinutes: merged.length,
+    currentBarStartMs: merged.length ? merged[merged.length - 1][0] : null,
+  };
+}
+function refreshCandles(product, nowMs) {
+  const inst = instruments[product];
+  const merged = mergedCandles(product, nowMs);
+  inst.candles1m = merged.slice(-420);
+  inst.candleCount = merged.length;
+  inst.candleMeta = candleMeta(product, nowMs);
+  inst.currentBar1m = merged.length ? merged[merged.length - 1] : null;
+  return inst.candles1m;
+}
+function onTradeTick(product, price, size, atMs) {
+  if (!tickCandleMaps[product] || price == null || !(price > 0) || !atMs) return null;
+  const t = Math.floor(atMs / 60000) * 60000;
+  const map = tickCandleMaps[product];
+  const isNewMinute = !map.has(t) && map.size &&
+    [...map.keys()].every(k => k < t);
+  let bar = map.get(t);
+  if (!bar) { bar = [t, price, price, price, price, 0, price]; map.set(t, bar); }
+  bar[2] = Math.max(bar[2], price); bar[3] = Math.min(bar[3], price);
+  bar[4] = price;
+  const sz = size > 0 ? size : 0;
+  if (sz > 0) {
+    bar[6] = ((bar[6] || price) * bar[5] + price * sz) / (bar[5] + sz);
+    bar[5] += sz;
+  }
+  if (map.size > 3000) for (const k of [...map.keys()].sort((a, b) => a - b)
+      .slice(0, map.size - 3000)) map.delete(k);
+  refreshCandles(product, Date.now());
+  if (isNewMinute) {
+    const prevT = Math.max(...[...map.keys()].filter(k => k < t));
+    const prev = mergedCandles(product, Date.now()).find(b => b[0] === prevT);
+    broadcast({ type: 'candleClose', asOfMs: Date.now(), symbol: product,
+                candle: prev || map.get(prevT),
+                candleMeta: instruments[product].candleMeta });
+  }
+  return bar;
+}
 const symbolToProduct = {};                            // streamer -> ES/NQ
 
 function snapshot() {
   const nowMs = Date.now();
   for (const p of FP_PRODUCTS) instruments[p].footprint = footprintBlock(p, nowMs);
+  for (const p of PRODUCTS) refreshCandles(p, nowMs);
   return {
     type: 'snapshot', asOfMs: Date.now(),
     source: 'tastytrade DXLink (dxFeed) exact CME front contract via Railway relay',
@@ -127,6 +217,9 @@ function markDirty(product) {
         receivedAtMs: i.receivedAtMs, dayOpen: i.dayOpen,
         dayHigh: i.dayHigh, dayLow: i.dayLow, prevClose: i.prevClose,
         openInterest: i.openInterest,
+        ...(PRODUCTS.includes(p)
+          ? { candle1m: (refreshCandles(p, Date.now()), i.currentBar1m),
+              candleMeta: i.candleMeta } : {}),
         ...(fpChanged ? { footprint: fp } : {}) };
     }
     dirty = new Set();
@@ -554,15 +647,14 @@ function onCandle(product, ev) {
   if (isNewMinute && map.size) {
     const prevT = Math.max(...map.keys());
     broadcast({ type: 'candleClose', asOfMs: Date.now(), symbol: product,
-                candle: map.get(prevT) });
+                candle: mergedCandles(product, Date.now())
+                  .find(b => b[0] === prevT) || map.get(prevT),
+                candleMeta: candleMeta(product, Date.now()) });
   }
   map.set(bar[0], bar);
-  // keep ~2 sessions of 1m bars, oldest first
   if (map.size > 3000) for (const k of [...map.keys()].sort((a, b) => a - b)
       .slice(0, map.size - 3000)) map.delete(k);
-  const inst = instruments[product];
-  inst.candles1m = [...map.values()].sort((a, b) => a[0] - b[0]).slice(-420);
-  inst.candleCount = map.size;
+  refreshCandles(product, Date.now());
 }
 
 /* ---------------- tastytrade REST (read-only) ---------------------------- */
@@ -678,6 +770,9 @@ function parseFeedData(frame, fieldsMap) {
       footprints[product].onTrade(inst.last, inst.lastSize, receivedMs);
       inst.dayVolume = num(ev.dayVolume);
       inst.tradeTimeMs = num(ev.time) ? Math.trunc(num(ev.time)) : null;
+      onTradeTick(product, inst.last, inst.lastSize,
+        inst.tradeTimeMs && Math.abs(receivedMs - inst.tradeTimeMs) < 300000
+          ? inst.tradeTimeMs : receivedMs);
       inst.receivedAtMs = receivedMs; markDirty(product);
     } else if (label === 'Summary') {
       inst.dayOpen = num(ev.dayOpenPrice); inst.dayHigh = num(ev.dayHighPrice);
@@ -748,8 +843,10 @@ function connectDxLink(url, token, contracts) {
       clearTimeout(handshakeTimer);
       if (!settled) { settled = true;
         reject(new Error('DXLink closed during handshake (code ' + ev.code + ')')); }
-      else if (feed._ws === ws) feed._ws = null, scheduleReconnect(
-        'DXLink closed (code ' + ev.code + ')');
+      else if (feed._ws === ws) {
+        feed._ws = null; segmentEnd(Date.now());
+        scheduleReconnect('DXLink closed (code ' + ev.code + ')');
+      }
     };
   });
 }
@@ -785,6 +882,7 @@ async function startFeed() {
     const ws = await connectDxLink(url, token, contracts);
     feed._ws = ws;
     feed.connectedAtMs = Date.now();
+    segmentStart(feed.connectedAtMs);
     backoffMs = 1000;
     setFeed('up', 'DXLink live: ' +
       PRODUCTS.map(p => p + ' ' + instruments[p].contract).join(', '));
@@ -988,6 +1086,7 @@ function startMockBtc() {
 
 /* ---------------- mock feed (local test only) ---------------------------- */
 function startMock() {
+  segmentStart(Date.now());
   const px = { ES: 7400.25, NQ: 27880 };
   for (const p of PRODUCTS) {
     instruments[p].contract = p === 'ES' ? '/ESH7' : '/NQH7';
@@ -1015,18 +1114,7 @@ function startMock() {
       i.dayVolume = (i.dayVolume || 100000) + i.lastSize;
       i.tradeTimeMs = now; i.receivedAtMs = now;
       feed.lastEventAtMs = now;
-      const m = minute();
-      if (!bars[p] || bars[p][0] !== m) {
-        if (bars[p]) broadcast({ type: 'candleClose', asOfMs: now,
-                                 symbol: p, candle: bars[p] });
-        bars[p] = [m, px[p], px[p], px[p], px[p], 0, px[p]];
-        candleMaps[p].set(m, bars[p]);
-      }
-      const b = bars[p];
-      b[2] = Math.max(b[2], px[p]); b[3] = Math.min(b[3], px[p]);
-      b[4] = px[p]; b[5] += i.lastSize;
-      i.candles1m = [...candleMaps[p].values()].slice(-420);
-      i.candleCount = candleMaps[p].size;
+      onTradeTick(p, i.last, i.lastSize, now);
       markDirty(p);
     }
     curMinute = minute();
@@ -1067,6 +1155,14 @@ const server = http.createServer((req, res) => {
       lastEventAgeMs: feed.lastEventAtMs ? Date.now() - feed.lastEventAtMs : null,
       clients: clients.size, reconnects: feed.reconnects,
       contracts: { ES: instruments.ES.contract, NQ: instruments.NQ.contract },
+      candles: Object.fromEntries(PRODUCTS.map(p => {
+        refreshCandles(p, Date.now());
+        const m = instruments[p].candleMeta;
+        return [p, { minutes: m.mergedMinutes, tickMinutes: m.tickMinutes,
+          backfillMinutes: m.backfillMinutes,
+          coverageStartMs: m.coverageStartMs, gaps: m.gaps.length,
+          currentBarStartMs: m.currentBarStartMs }];
+      })),
       btcFeed: btcFeedBlock().status, btcFeedDetail: btcFeedBlock().detail,
       btcLastEventAgeMs: btcFeedBlock().ageMs,
       btcVenues: btcVenuesBlock(),
@@ -1124,4 +1220,7 @@ module.exports = { classifyTrade, Footprint, footprints, footprintBlock,
                    onCoinbaseTrade, onKrakenTrade, onBitstampTrade,
                    onGeminiTrade, onBtcTrade, btcFeed, btcVenues,
                    btcFeedBlock, btcVenuesBlock, gradeLog, gradeSuppressed, gradeOnFlag,
-                   gradeOnTrade, gradeSummary, footprintGradesBlock };
+                   gradeOnTrade, gradeSummary, footprintGradesBlock,
+                   onTradeTick, onCandle, mergedCandles, candleMeta,
+                   refreshCandles, segmentStart, segmentEnd,
+                   tickCandleMaps, candleMaps, feedSegments };

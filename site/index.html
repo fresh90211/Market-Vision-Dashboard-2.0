@@ -254,11 +254,24 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     } else {
       nextWindow = "Next: London Silver Bullet 3–4 AM ET (next trading day)";
     }
+    /* ORB resets at the 6:00 PM ET futures-day open (Fresh Dec 27):
+     * Sun-Thu evenings belong to the NEXT RTH date, so the old day's
+     * result clears at 18:00 and the card reads awaiting-data until
+     * the new 9:30-9:45 range forms. Fri evening/Sat/Sun pre-18:00
+     * still show Friday (weekend; reset is Sunday 18:00). */
     let orbDay = { y: p.y, m: p.m, d: p.d };
     let orbForming = false;
-    if (weekday && mins >= 9 * 60 + 30) {
-      orbForming = mins < 9 * 60 + 45;
-    } else {
+    if (mins >= 18 * 60 && p.dow >= 0 && p.dow <= 4) {
+      let fwd = 1;
+      for (;; ) {
+        const cand = addDaysEt(p.y, p.m, p.d, fwd);
+        if (cand.dow >= 1 && cand.dow <= 5) {
+          orbDay = { y: cand.y, m: cand.m, d: cand.d };
+          break;
+        }
+        fwd++;
+      }
+    } else if (!weekday) {
       let back = 1;
       for (;; ) {
         const cand = addDaysEt(p.y, p.m, p.d, -back);
@@ -269,7 +282,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         back++;
       }
     }
-    return { phase, cmeOpen, rth, silverBullet, nextWindow, orbDay, orbForming };
+    orbForming = weekday && mins >= 9 * 60 + 30 && mins < 9 * 60 + 45 &&
+      orbDay.y === p.y && orbDay.m === p.m && orbDay.d === p.d;
+    const orbAwaiting = now < etWallToMs(orbDay.y, orbDay.m, orbDay.d, 9, 30);
+    return { phase, cmeOpen, rth, silverBullet, nextWindow, orbDay, orbForming, orbAwaiting };
   }
   var etDateKey = (ms) => {
     const p = etParts(ms);
@@ -816,7 +832,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         low: null,
         mid: null,
         range: null,
-        state: "no ORB data (proxy candles missing for that session)",
+        state: now < orbOpenMs ? "awaiting data — new futures day (reset 6:00 PM ET)" : "no ORB data (candles missing for that session)",
         distToHigh: null,
         distToLow: null,
         targetUp1: null,
@@ -825,9 +841,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         targetDownHalf: null,
         failedBreakout: null,
         forming: sess.orbForming,
-        phase: "no-data",
-        statusLabel: "ORB — NO DATA",
-        detail: "Proxy candles for the 9:30–9:45 ET window are missing this refresh, so no levels are marked. Nothing is estimated in their place.",
+        phase: now < orbOpenMs ? "awaiting" : "no-data",
+        statusLabel: now < orbOpenMs ? `ORB AWAITING DATA — range draws ${fmtEtDay(orbOpenMs)} 9:30–9:45 AM ET` : "ORB — NO DATA",
+        detail: now < orbOpenMs ? "New futures day (ORB reset at the 6:00 PM ET open) — the prior day's result is cleared. No levels until the 9:30–9:45 AM ET opening range forms; confirmation then needs two healthy full-body 1m candles beyond a line." : "Candles for the 9:30–9:45 ET window are missing this refresh, so no levels are marked. Nothing is estimated in their place.",
         direction: 0,
         inPlay: false,
         official: false,
@@ -1192,8 +1208,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     }
     if (climax)
       reasons.push(climax);
-    const orbUpcomingToday = !orb.isCurrentSession && orb.nextOrbAt && now < orb.nextOrbAt && etDateKey(orb.nextOrbAt) === etDateKey(now);
-    reasons.push(orbUpcomingToday ? `ORB: today's range draws 9:30–9:45 AM ET (prior session: ${orb.statusLabel})` : `ORB: ${orb.statusLabel}${orb.isCurrentSession ? "" : " (prior session)"}` + (orb.confirmQuality ? ` · ${orb.confirmQuality}` : "") + (orb.testNote && orb.phase !== "testing" ? ` · ${orb.testNote}` : ""));
+    reasons.push(orb.phase === "awaiting" ? `ORB: awaiting data — reset at 6:00 PM ET futures open, range draws ${orb.dateLabel}` : `ORB: ${orb.statusLabel}${orb.isCurrentSession ? "" : " (prior session)"}` + (orb.confirmQuality ? ` · ${orb.confirmQuality}` : "") + (orb.testNote && orb.phase !== "testing" ? ` · ${orb.testNote}` : ""));
     const risk = args.risk;
     if (risk.hardStopHit) {
       signal = "NO TRADE";
@@ -2536,6 +2551,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var p = etParts(ms);
     return (p.hour < 10 ? "0" : "") + p.hour + ":" + (p.minute < 10 ? "0" : "") + p.minute;
   }
+  function etDateKeyX(ms) {
+    return new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  }
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                 "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   function dateLabelEt(ms) { // Python "%b %-d"
@@ -3565,15 +3583,49 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
    * regime label untouched. Runs on the 1m live tick; exact inputs only
    * change at collector cadence, so score cannot flip faster than that.
    * External env inputs (macro/breadth/calendar/headlines) unchanged. */
-  function exactOrbScan(bars, nowMs) {
-    var orbBars = bars.filter(function (c) {
-      var hm = hmEt(c.t); return hm >= "09:30" && hm < "09:45";
+  function exactOrbScan(bars, nowMs, meta, expectMarkedAt) {
+    /* Latest 9:30-9:45 ET window on ONE ET date (never a stale prior
+     * day after the 6 PM reset: expectMarkedAt pins the session). */
+    var byDay = {};
+    bars.forEach(function (c) {
+      var hm = hmEt(c.t);
+      if (hm >= "09:30" && hm < "09:45") {
+        var k = etDateKeyX(c.t);
+        (byDay[k] = byDay[k] || []).push(c);
+      }
     });
-    if (orbBars.length < 10) return null;
+    var days = Object.keys(byDay).sort();
+    if (!days.length) return null;
+    var orbBars = byDay[days[days.length - 1]].sort(function (a, b) { return a.t - b.t; });
+    var openMs = orbBars[0].t - (function () {
+      var hm = hmEt(orbBars[0].t).split(":");
+      return ((+hm[0]) * 60 + (+hm[1]) - 570) * 60000;
+    })();
+    if (expectMarkedAt && openMs + 15 * 60000 !== expectMarkedAt) return null;
+    if (nowMs < openMs) return null;
+    var expected = Math.min(15, Math.floor((nowMs - openMs) / 60000) + 1);
+    if (nowMs >= openMs + 15 * 60000) expected = 15;
+    var present = {};
+    orbBars.forEach(function (c) { present[c.t] = true; });
+    var missing = [];
+    for (var mi = 0; mi < expected; mi++)
+      if (!present[openMs + mi * 60000]) missing.push(openMs + mi * 60000);
+    var gaps = (meta && meta.gaps) || [];
+    var gapHit = gaps.filter(function (g) {
+      return g.toMs > openMs && g.fromMs < Math.min(nowMs, openMs + 15 * 60000);
+    });
+    if (missing.length || orbBars.length < Math.min(10, expected)) {
+      return { partial: true, openMs: openMs, markedAt: openMs + 15 * 60000,
+        missingMinutes: missing.length, expectedMinutes: expected,
+        presentMinutes: orbBars.length, gapOverlap: gapHit.length > 0,
+        reason: "exact ORB window partial — " + orbBars.length + "/" + expected +
+          " minutes present" + (gapHit.length ? ", relay gap overlaps the range" : "") +
+          " (relay started mid-range or reconnected; backfill did not fill it)" };
+    }
     var high = Math.max.apply(null, orbBars.map(function (c) { return c.h; }));
     var low = Math.min.apply(null, orbBars.map(function (c) { return c.l; }));
     var range = high - low, mid = (high + low) / 2;
-    var markedAt = orbBars[0].t + 15 * 60000;
+    var markedAt = openMs + 15 * 60000;
     var out = { high: high, low: low, mid: mid, range: range,
       markedAt: markedAt, phase: nowMs < markedAt ? "forming" : "armed",
       direction: 0, confirmCount: 0, confirmDirection: 0, confirmedAt: null,
@@ -3713,13 +3765,39 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 
   function applyExactOrbEnv(i, nowMs) {
     nowMs = nowOr(nowMs);
+    /* ORB measurement gate (Fresh Dec 27): fresh exact ticks + bars for
+     * THIS session's window. Decoupled from the env-vote gate below so
+     * the range marks exact from 9:30 even before 30 bars accumulate;
+     * other votes/composite keep their existing exact gate unchanged. */
+    var orbExact = null;
+    if (i && (i.symbol === "ES" || i.symbol === "NQ") && i.exactCme &&
+        i.exactCme.last != null && i.exactCme.receivedAtMs &&
+        nowMs - i.exactCme.receivedAtMs <= 7 * 60000 && i.orb &&
+        i.orb.phase !== "awaiting") {
+      var ob = candleObjs(i.exactCme.candles1m || []).filter(function (c) {
+        return isFinite(c.t) && isFinite(c.o) && isFinite(c.h) &&
+          isFinite(c.l) && isFinite(c.c) && c.c > 0 && c.t <= nowMs + 60000;
+      }).sort(function (a, b) { return a.t - b.t; });
+      if (ob.length && nowMs - ob[ob.length - 1].t <= 10 * 60000)
+        orbExact = { ex: i.exactCme, px: i.exactCme.last, bars: ob };
+    }
     var exact = exactBounceInputs(i, nowMs);
-    if (!exact) { if (i) i.envSource = "proxy"; return false; }
-    var ex = exact.ex, px = exact.px, bars = exact.bars;
+    if (!exact && !orbExact) { if (i) i.envSource = "proxy"; return false; }
+    var ex = (exact || orbExact).ex, px = (exact || orbExact).px,
+        bars = (exact || orbExact).bars;
     var dec = i.symbol === "ES" ? 1 : 0;
     var closed = bars.filter(function (c) { return c.t + 60000 <= nowMs + 5000; });
     // --- ORB ---
-    var scan = exactOrbScan(bars, nowMs);
+    var scan = orbExact ? exactOrbScan(orbExact.bars, nowMs,
+      orbExact.ex.candleMeta, i.orb && i.orb.markedAt) : null;
+    if (scan && scan.partial && i.orb) {
+      /* Partial exact window: keep seed/proxy ORB, label it plainly. */
+      i.orb.source = "proxy-fallback";
+      i.orb.exactPartial = scan.reason;
+      i.orb.statusLabel = i.orb.statusLabel + " · exact partial — proxy fallback";
+      i.orb.detail = "⚠ " + scan.reason + ". Showing seed/proxy ORB levels until exact coverage is complete. " + (i.orb.detail || "");
+      scan = null;
+    }
     if (scan && i.orb) {
       var dir = scan.direction;
       var range = scan.range;
@@ -3755,7 +3833,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         high: pyRound(scan.high, dec), low: pyRound(scan.low, dec),
         mid: pyRound(scan.mid, dec), range: pyRound(range, dec),
         phase: scan.phase, statusLabel: status, state: status,
-        detail: "Exact CME opening range via tastytrade DXLink. " +
+        detail: "Exact CME opening range — 1m candles built in the relay from tastytrade Trade ticks (dxFeed backfill fills relay gaps). " +
           (scan.outcome || "Two healthy full-body 1m candles beyond a line confirm; weak/wick candles do not count."),
         direction: dir, confirmCount: scan.confirmCount,
         confirmDirection: scan.confirmDirection,
@@ -3786,9 +3864,13 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         voteWeight: voteWeight, voteScore: voteScore,
         vote: scan.phase === "complete" && liveWindow ? "sit"
           : voteScore > 0 ? "bullish" : voteScore < 0 ? "bearish" : "neutral",
-        source: "exact-cme"
+        source: "exact-cme", exactPartial: null
       });
+      if (i.orb.fiveMin && i.orb.fiveMin.statusLabel &&
+          i.orb.fiveMin.statusLabel.indexOf("(proxy)") < 0)
+        i.orb.fiveMin.statusLabel += " (proxy)";
     }
+    if (!exact) return true; /* ORB-only exact; env votes keep prior gate */
     // --- Regime score components (core weights, exact inputs) ---
     var closes = closed.map(function (c) { return c.c; });
     var c5 = agg5(closed), closes5 = c5.map(function (c) { return c.c; });
@@ -3983,10 +4065,12 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           dist: pyRound(price - px, dec), source: "exact CME (tastytrade DXLink)" });
     }
     addLevel("VWAP", ex.sessionVwap);
-    if (ex.orb) {
-      addLevel("ORB high", ex.orb.high);
-      addLevel("ORB mid", (ex.orb.high + ex.orb.low) / 2);
-      addLevel("ORB low", ex.orb.low);
+    var orbLv = (i.orb && i.orb.source === "exact-cme" && i.orb.high != null)
+      ? i.orb : ex.orb;
+    if (orbLv) {
+      addLevel("ORB high", orbLv.high);
+      addLevel("ORB mid", (orbLv.high + orbLv.low) / 2);
+      addLevel("ORB low", orbLv.low);
     }
     addLevel("Session high", Math.max.apply(null, bars.map(function (c) { return c.h; })));
     addLevel("Session low", Math.min.apply(null, bars.map(function (c) { return c.l; })));
@@ -4017,10 +4101,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     }
     if (dir !== 0 && i.target != null) {
       var tgt = px + dir * P.target, note = null;
-      if (/ORB .*extension/.test(i.targetNote || "") && ex.orb) {
-        var range = ex.orb.high - ex.orb.low;
-        var exts = dir > 0 ? [ex.orb.high + 0.5 * range, ex.orb.high + range]
-                           : [ex.orb.low - 0.5 * range, ex.orb.low - range];
+      if (/ORB .*extension/.test(i.targetNote || "") && orbLv) {
+        var range = orbLv.high - orbLv.low;
+        var exts = dir > 0 ? [orbLv.high + 0.5 * range, orbLv.high + range]
+                           : [orbLv.low - 0.5 * range, orbLv.low - range];
         var nxt = exts.filter(function (t) { return dir > 0 ? t > px : t < px; })[0];
         if (nxt != null) { tgt = nxt; note = "ORB extension target from exact CME ORB (range " + pyRound(range, dec) + " pts)"; }
       }
@@ -4991,6 +5075,18 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
             ['armed','testing','forming'].includes(i.orb.phase)) i.orb = so;
         var seedExact = (seedInst[i.symbol] || {}).exactCme;
         if (seedExact) i.exactCme = seedExact;
+        /* Relay exact (tick-built candles) persists across seed reloads
+         * in window._exactLive; it outranks seed exact for ORB. */
+        var rl = (typeof window !== "undefined" && window._exactLive &&
+                  window._exactLive[i.symbol]) || null;
+        if (rl && rl.candles && rl.candles.length) {
+          i.exactCme = Object.assign({}, i.exactCme || {}, {
+            candles1m: rl.candles.slice(-420), candleMeta: rl.meta || null,
+            last: rl.last != null ? rl.last : (i.exactCme || {}).last,
+            receivedAtMs: Math.max(rl.receivedAtMs || 0,
+              (i.exactCme || {}).receivedAtMs || 0) || null,
+            relayFeed: true });
+        }
         try { X.applyExactOrbEnv(i, now); } catch (e) { /* proxy stands */ }
       });
       var es = instruments[0], nq = instruments[1];
@@ -5966,18 +6062,33 @@ async function pollExact(){if(!SEED)return;try{const r=await fetch('exact_cme.js
 const MV_RELAY_URL='wss://market-vision-dashboard-20-production.up.railway.app/ws';
 let relayBackoff=1000,relayRenderTimer=null;
 window._fpLive={};/* footprint payloads by symbol (shadow, no vote) */
+window._exactLive={};/* relay exact candles/meta by symbol; survives seed reloads */
+function exactLiveStore(sym,u){
+  if(!u)return;const cur=window._exactLive[sym]||{byT:{}};
+  const put=b=>{if(Array.isArray(b)&&b.length>=5&&isFinite(+b[0]))cur.byT[b[0]]=b;};
+  (u.candles1m||[]).forEach(put);put(u.candle1m);put(u.candle);
+  if(u.candleMeta)cur.meta=u.candleMeta;
+  if(u.last!=null)cur.last=u.last;
+  if(u.receivedAtMs)cur.receivedAtMs=Math.max(cur.receivedAtMs||0,u.receivedAtMs);
+  cur.candles=Object.keys(cur.byT).map(k=>cur.byT[k]).sort((a,b)=>a[0]-b[0]).slice(-420);
+  const keep={};cur.candles.forEach(b=>keep[b[0]]=b);cur.byT=keep;
+  window._exactLive[sym]=cur;
+}
 function relayApply(updates){
   if(!SEED||!updates)return;let changed=false;
   if(updates.BTC&&updates.BTC.footprint){
     window._fpLive.BTC={fp:updates.BTC.footprint,at:Date.now()};
     try{fpAlertCheck('BTC',updates.BTC.footprint);}catch(e){}}
+  for(const sym of['ES','NQ'])if(updates[sym])exactLiveStore(sym,updates[sym]);
   for(const i of SEED.payload.instruments){
     const u=updates[i.symbol];if(!u||u.receivedAtMs==null)continue;
     const cur=i.exactCme||{};
     if(u.footprint){window._fpLive[i.symbol]={fp:u.footprint,at:Date.now()};
       try{fpAlertCheck(i.symbol,u.footprint);}catch(e){}}
     if(cur.receivedAtMs&&u.receivedAtMs<cur.receivedAtMs)continue;
-    i.exactCme=Object.assign({},cur,u,{relayFeed:true});changed=true;
+    const rl=window._exactLive[i.symbol];
+    i.exactCme=Object.assign({},cur,u,{relayFeed:true},
+      rl&&rl.candles&&rl.candles.length?{candles1m:rl.candles,candleMeta:rl.meta}:{});changed=true;
   }
   if(changed&&!relayRenderTimer)
     relayRenderTimer=setTimeout(()=>{relayRenderTimer=null;applyLive();},250);
@@ -5995,7 +6106,9 @@ function connectRelay(){
         if(x&&x.receivedAtMs)updates[s]=x;}
       relayApply(updates);
     }else if(m.type==='tick'){relayApply(m.updates);}
-    else if(m.type==='candleClose'){liveTick();}
+    else if(m.type==='candleClose'){
+      if(m.symbol)exactLiveStore(m.symbol,{candle:m.candle,candleMeta:m.candleMeta,receivedAtMs:Date.now()});
+      liveTick();}
     /* status frames: feed down/stale needs no action — exact age label
        already ages honestly and pollExact() keeps the seed path live. */
   };
@@ -6239,16 +6352,16 @@ localStorage.setItem('mv-trades',JSON.stringify(local));render();};
 function orbCard(i){const o=i.orb,dec=decOf(i),dir=o.direction;
 const _todayET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
 const _etKey=ms=>ms?new Date(ms).toLocaleDateString('en-CA',{timeZone:'America/New_York'}):null;
-const _upcoming=o.nextOrbAt&&Date.now()<o.nextOrbAt&&_etKey(o.nextOrbAt)===_todayET&&_etKey(o.markedAt)!==_todayET;
-if(_upcoming){const prior=o.high!=null?`Prior session (${esc(o.dateLabel||'')}): ${esc(o.statusLabel||'')} · high ${fmt(o.high,dec)} / mid ${fmt(o.mid,dec)} / low ${fmt(o.low,dec)}`:`Prior session: ${esc(o.statusLabel||'no ORB data')}`;
+const _awaiting=o.phase==='awaiting'||(o.nextOrbAt&&Date.now()<o.nextOrbAt&&_etKey(o.markedAt)!==_etKey(o.nextOrbAt));
+if(_awaiting){const _nextMs=o.nextOrbAt||o.markedAt;const _nextDay=_nextMs?new Date(_nextMs).toLocaleDateString('en-US',{timeZone:'America/New_York',weekday:'long'}):'next session';const prior='ORB reset at the 6:00 PM ET futures-day open — prior day result cleared. Awaiting next ORB — '+_nextDay+' morning.';
 return `<div class="card" style="background:#2a1e05;border:2px solid #f59e0b">
 <div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
-<span class="mono mut small">Today · levels draw 9:30–9:45 AM ET · live proxy candles</span></div>
-<div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:#fbbf24">ORB UPCOMING — range draws 9:30–9:45 AM ET</span></div>
-<p style="margin:6px 0">Premarket — today's opening range has not formed yet. Levels mark at 9:45 AM ET from the first 15 minutes of proxy candles, then confirmation tracking starts (two consecutive healthy 1m candles beyond the line).</p>
+<span class="mono mut small">${esc(o.dateLabel||'')} · exact CME tastytrade ticks</span></div>
+<div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:#fbbf24">ORB AWAITING DATA — range draws 9:30–9:45 AM ET</span></div>
+<p style="margin:6px 0">New futures day — opening range has not formed yet. Levels mark at 9:45 AM ET from exact CME 1m candles built from tastytrade ticks, then confirmation tracking starts (two consecutive healthy 1m candles beyond the line).</p>
 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
 <div class="inset"><div class="lbl">ORB high</div><div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24">—</div><div class="mono mut small">draws 9:30–9:45</div></div>
-<div class="inset"><div class="lbl">ORB mid · failure line</div><div class="mono" style="font-size:18px;font-weight:900">—</div><div class="mono mut small">range pending</div></div>
+<div class="inset"><div class="lbl">ORB mid · failure line</div><div class="mono" style="font-size:18px;font-weight:900">—</div><div class="mono mut small">range 0 pts · pending</div></div>
 <div class="inset"><div class="lbl">ORB low</div><div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24">—</div><div class="mono mut small">draws 9:30–9:45</div></div></div>
 <div class="inset" style="margin-top:10px"><div class="lbl">Confirmation — two consecutive healthy 1m candles</div>
 <div class="row"><span style="font-size:20px;color:#fbbf24"><span style="color:var(--border)">▮▮</span></span>
@@ -6268,7 +6381,7 @@ const targets=dir<0?(o.downTargets||[]):(o.upTargets||[]);
 const ext=o.extensionMultiple;
 return `<div class="card" style="background:${bg};border:2px solid ${ring}">
 <div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
-<span class="mono mut small">${esc(o.dateLabel)} · live proxy candles · levels ${o.official?'OFFICIAL':'not official yet'}</span></div>
+<span class="mono mut small">${esc(o.dateLabel)} · ${o.source==='exact-cme'?'exact CME tastytrade ticks':o.source==='proxy-fallback'?'⚠ exact partial — seed/proxy fallback':'live proxy candles'} · levels ${o.official?'OFFICIAL':'not official yet'}</span></div>
 <div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:${tone}">${dir>0?'▲ ':dir<0?'▼ ':''}${esc(o.statusLabel)}</span>
 ${o.inPlay?`<span class="chip" style="border:1px solid ${ring};color:${tone}">IN PLAY</span>`:''}</div>
 <p style="margin:6px 0">${esc(o.detail||'')}</p>
@@ -6279,9 +6392,9 @@ ${o.inPlay?`<span class="chip" style="border:1px solid ${ring};color:${tone}">IN
 <div class="inset" style="margin-top:10px"><div class="lbl">Confirmation — two consecutive healthy 1m candles</div>
 <div class="row"><span style="font-size:20px;color:${tone}">${'▮'.repeat(Math.min(2,o.confirmCount||0))}<span style="color:var(--border)">${'▮'.repeat(Math.max(0,2-(o.confirmCount||0)))}</span></span>
 <span class="mono">${o.confirmCount||0}/2</span><span class="mono mut small">${esc(typeof o.fiveMin==='string'?o.fiveMin:(o.fiveMin?.statusLabel||''))}</span></div>
-${(o.confirmCandles||[]).map(c=>`<div class="row small" style="flex-wrap:nowrap"><span class="mono mut">${esc(c.time||etTime(c.at))}</span>
+${(o.confirmCandles||[]).map(c=>`<div class="row small" style="flex-wrap:nowrap"><span class="mono mut">${esc(c.time||etTime(c.at||c.t))}</span>
 <span class="minibar" style="flex:1;width:auto"><span class="fill" style="left:0;width:${Math.min(100,c.bodyPct||0)}%;background:${tone}"></span></span>
-<b>${fmt(c.bodyPct,0)}% body</b><span class="mono mut">close ${fmt(c.close,dec)}</span></div>`).join('')}
+<b>${fmt(c.bodyPct,0)}% body</b><span class="mono mut">close ${fmt(c.close!=null?c.close:c.c,dec)}</span></div>`).join('')}
 ${o.confirmQuality?`<div style="font-weight:600;color:${tone}">${esc(o.confirmQuality)}</div>`:''}
 ${o.testNote?`<div class="small warn">${esc(o.testNote)}</div>`:''}
 <div class="mut small">${esc(o.healthyRule||'Healthy = full body beyond the line, body ≥60% of candle; a mostly-wick/struggling candle does not count.')}</div></div>
