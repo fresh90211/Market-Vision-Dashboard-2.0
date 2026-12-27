@@ -16,6 +16,30 @@ Note: the bundled `index.html` is a snapshot — re-copy `site/index.html`
 over it whenever the page changes materially, so the fallback stays current.
 (The live path doesn't need it; raw fetch is primary.)
 
+## Whop membership gate (added 2026-12-27, staged locally — not pushed)
+
+The Railway page is gated by Whop membership; GitHub Pages stays open.
+Unauthenticated visitors get a locked page ($19.99/month, checkout link,
+"Log in with Whop"). Login is Whop OAuth 2.1 + PKCE; access is checked
+server-side against the product (`GET /api/v1/users/{id}/access/{prod_id}`,
+`customer` or `admin` passes) and re-checked at most every 5 minutes, so
+cancelled/expired memberships lose the page. Fail-closed on any Whop error
+or missing config; `/health` always open and reports gate config booleans.
+
+Railway page-service Variables required:
+- `WHOP_API_KEY` — account API key, read-only (Fresh set this 2026-12-27)
+- `WHOP_CLIENT_ID` — OAuth app client id (`app_…`) from Whop Developer → Apps
+- `WHOP_CLIENT_SECRET` — OAuth app client secret (same place; app needs the
+  `oauth:token_exchange` permission)
+- `WHOP_PRODUCT_ID` — product id (`prod_…`) for Market Vision Dashboard
+- Register redirect URI on the OAuth app, exact match:
+  `https://marketvision.up.railway.app/auth/callback`
+
+Owner test: log in with Fresh's own Whop account — `admin` access level
+passes without buying. Discord: attach Whop's Discord app to the same
+product in Whop; the same membership then grants the Discord role. The page
+checks Whop membership only, not Discord directly.
+
 ## Deploy (Fresh, one step at a time)
 
 1. Railway project (same one as relay + seed) → **+ New → GitHub Repo →

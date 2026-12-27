@@ -1,16 +1,105 @@
 #!/usr/bin/env python3
-"""Local test: bundled fallback + health + headers. No secrets."""
+"""Local test: Whop gate (mocked Whop API) + health + locked/member paths.
+
+Spins a stub Whop API on 127.0.0.1:18098 (oauth/token, oauth/userinfo,
+users/{id}/access/{prod}) and the page server on 18099 pointed at it.
+Member user_member -> customer; user_admin -> admin; anyone else no_access.
+No real secrets, no external network.
+"""
+import http.cookiejar
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+MOCK_PORT = 18098
 PORT = "18099"
-env = dict(os.environ, PORT=PORT, MV_PAGE_RAW_BASE="http://127.0.0.1:9/nope")
+STATE = {"user": "user_member"}
+
+
+class MockWhop(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        payload = json.loads(self.rfile.read(length) or b"{}")
+        assert payload["grant_type"] == "authorization_code"
+        assert payload["code_verifier"] and payload["client_secret"]
+        self._json({"access_token": "mock-token", "token_type": "Bearer"})
+
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/oauth/userinfo":
+            return self._json({"sub": STATE["user"]})
+        if "/access/" in path:
+            assert self.headers.get("Authorization") == "Bearer test-key"
+            uid = path.split("/users/")[1].split("/access/")[0]
+            level = {"user_member": "customer",
+                     "user_admin": "admin"}.get(uid, "no_access")
+            return self._json({"has_access": level != "no_access",
+                               "access_level": level})
+        self.send_response(404)
+        self.end_headers()
+
+
+mock = ThreadingHTTPServer(("127.0.0.1", MOCK_PORT), MockWhop)
+threading.Thread(target=mock.serve_forever, daemon=True).start()
+
+env = dict(os.environ, PORT=PORT, MV_PAGE_RAW_BASE="http://127.0.0.1:9/nope",
+           WHOP_API_KEY="test-key", WHOP_CLIENT_ID="app_test",
+           WHOP_CLIENT_SECRET="test-secret", WHOP_PRODUCT_ID="prod_test",
+           WHOP_API_BASE=f"http://127.0.0.1:{MOCK_PORT}")
 proc = subprocess.Popen([sys.executable, "server.py"], env=env,
                         cwd=os.path.dirname(os.path.abspath(__file__)))
+
+
+def opener():
+    return urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+        _NoRedirect())
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def get(op, url):
+    try:
+        with op.open(url, timeout=5) as r:
+            return r.status, r.headers, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read()
+
+
+def login_as(user):
+    STATE["user"] = user
+    op = opener()
+    status, headers, _ = get(op, base + "/auth/login")
+    assert status == 302, status
+    loc = headers["Location"]
+    assert "/oauth/authorize?" in loc and "code_challenge=" in loc
+    state = urllib.parse.parse_qs(urllib.parse.urlparse(loc).query)["state"][0]
+    status, headers, body = get(
+        op, base + f"/auth/callback?code=mock&state={state}")
+    return op, status, headers, body
+
+
 try:
     base = f"http://127.0.0.1:{PORT}"
     for _ in range(50):
@@ -20,24 +109,49 @@ try:
         except Exception:
             time.sleep(0.2)
     checks = []
-    with urllib.request.urlopen(base + "/health", timeout=5) as r:
-        h = json.loads(r.read())
-    checks.append(("health up", h["status"] == "up"))
-    with urllib.request.urlopen(base + "/", timeout=5) as r:
-        html = r.read()
-        checks.append(("index served (bundled fallback)", b"MV_SEED_URL" in html))
-        checks.append(("no-cache header", "no-store" in r.headers.get("Cache-Control", "")))
-        checks.append(("source header bundled", r.headers.get("X-MV-Page-Source") == "bundled"))
-    with urllib.request.urlopen(base + "/index.html", timeout=5) as r:
-        checks.append(("/index.html 200", r.status == 200))
-    try:
-        urllib.request.urlopen(base + "/../server.py", timeout=5)
-        checks.append(("traversal blocked", False))
-    except Exception:
-        checks.append(("traversal blocked", True))
+    op = opener()
+    status, _, body = get(op, base + "/health")
+    h = json.loads(body)
+    checks.append(("health up + gate configured",
+                   status == 200 and h["status"] == "up"
+                   and h["whopGate"]["configured"] is True))
+    status, headers, body = get(op, base + "/")
+    checks.append(("unauthenticated locked page",
+                   status == 401 and b"See the market clearly" in body
+                   and b"$19.99" in body and b"Log in with Whop" in body
+                   and b"whop.com/market-vision-e8d1" in body))
+    status, _, _ = get(op, base + "/data.json")
+    checks.append(("unauthenticated asset 401", status == 401))
+
+    op, status, _, _ = login_as("user_member")
+    checks.append(("member callback redirects home", status == 302))
+    status, headers, body = get(op, base + "/")
+    checks.append(("member gets dashboard (bundled fallback)",
+                   status == 200 and b"MV_SEED_URL" in body
+                   and headers.get("X-MV-Page-Source") == "bundled"))
+    status, _, _ = get(op, base + "/../server.py")
+    checks.append(("traversal blocked for member", status in (400, 404)))
+
+    op, status, _, _ = login_as("user_admin")
+    status2, _, body = get(op, base + "/")
+    checks.append(("admin/owner gets dashboard",
+                   status == 302 and status2 == 200))
+
+    op, status, _, body = login_as("user_stranger")
+    checks.append(("non-member rejected at callback",
+                   status == 401 and b"active Market" in body))
+    status, _, _ = get(op, base + "/")
+    checks.append(("non-member still locked", status == 401))
+
+    op, _, _, _ = login_as("user_member")
+    get(op, base + "/auth/logout")
+    status, _, _ = get(op, base + "/")
+    checks.append(("logout locks again", status == 401))
+
     for name, ok in checks:
         print(("PASS" if ok else "FAIL"), name)
     print("ALL PASS" if all(ok for _, ok in checks) else "FAILURES")
     sys.exit(0 if all(ok for _, ok in checks) else 1)
 finally:
     proc.terminate()
+    mock.shutdown()
