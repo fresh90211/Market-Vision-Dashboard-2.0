@@ -1,0 +1,6 @@
+__pycache__/
+collectors/candle_cache.json
+collectors/anchor_state.json
+collectors/btc_seed_cache.json
+collectors/volume_state.json
+collectors/exact_*.json
