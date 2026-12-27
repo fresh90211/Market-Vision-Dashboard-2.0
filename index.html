@@ -79,11 +79,26 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 @media(min-width:1100px){body{padding-right:178px}}
 @media(max-width:1099px){#mvNavToggle{display:block}#mvSideNav{top:auto;bottom:76px;right:14px;width:190px;transform:translateX(calc(100% + 24px));transition:transform .25s ease}#mvSideNav.open{transform:translateX(0)}}
 @media (prefers-reduced-motion:reduce){#mvSideNav{transition:none}}
+/* Footprint card (Fresh Dec 27) — sold x bought ladder, shadow/no vote */
+.fpGrid{display:grid;grid-template-columns:64px 1fr 1fr 92px;gap:3px;align-items:stretch;font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:12px}
+.fpGrid .fpH{color:var(--dim);font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:2px 6px}
+.fpPx{display:flex;align-items:center;gap:4px;padding:3px 6px;color:var(--dim);white-space:nowrap}
+.fpPx b{color:var(--tx);font-weight:600}
+.fpCell{padding:3px 8px;border-radius:5px;text-align:center;color:var(--tx);border:1px solid transparent;min-height:22px}
+.fpCell.imb{border-color:var(--amb);box-shadow:inset 0 0 0 1px var(--amb)}
+.fpProf{position:relative;background:rgba(0,0,0,.35);border-radius:5px;overflow:hidden;min-height:22px}
+.fpProf i{position:absolute;left:0;top:0;bottom:0;background:rgba(34,211,238,.28)}
+.fpProf span{position:absolute;right:5px;top:50%;transform:translateY(-50%);font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--accent)}
+.fpRowLast .fpPx{background:rgba(34,211,238,.14);border-radius:5px;color:var(--accent)}
+.fpTag{font-size:9px;font-weight:800;letter-spacing:.05em;padding:0 4px;border-radius:3px;border:1px solid var(--accent);color:var(--accent)}
+.fpCallout{border:2px solid var(--amb);background:rgba(69,26,3,.55);border-radius:10px;padding:10px 12px;margin:8px 0;font-weight:700}
+@media(max-width:560px){.fpGrid{grid-template-columns:56px 1fr 1fr 64px;font-size:11px}.fpCell{padding:3px 4px}}
 </style></head><body><nav id="mvSideNav" aria-label="Quick jump to section"><div class="mvNavTitle">Jump to</div>
 <button data-mvnav="market-status" data-short="MS" title="Market Status">Market Status</button>
 <button data-mvnav="signals" data-short="SIG" title="Signals">Signals</button>
 <button data-mvnav="environment" data-short="ENV" title="Environment">Environment</button>
 <button data-mvnav="spring-meter" data-short="🌀" title="Absorption Meter">🌀 Absorption Meter</button>
+<button data-mvnav="footprint-card" data-short="FP" title="Footprint">👣 Footprint</button>
 <button data-mvnav="cowboy-card" data-short="🤠" title="Cowboy Card">🤠 Cowboy Card</button>
 <button data-mvnav="stocks-on-watch" data-short="👀" title="Stocks On Watch">👀 Stocks on Watch</button>
 <button data-mvnav="daily-brief" data-short="📰" title="Daily Brief">Daily Brief</button>
@@ -5871,7 +5886,8 @@ try{const r2=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',heade
 if(v){const e=document.getElementById('live-BTC');if(e){const old=livePx.BTC;e.textContent='$'+fmt(v,0);
 if(old&&v!==old){e.classList.remove('tickup','tickdn');void e.offsetWidth;e.classList.add(v>old?'tickup':'tickdn');}}livePx.BTC=v;}}catch(e){}
 }catch(e){}}
-async function load(){try{const r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});SEED=await r.json();applyLive();liveTick();}
+const MV_SEED_URL='https://seed-production-5efb4d15.up.railway.app/seed.json';
+async function load(){try{let r=null;if(MV_SEED_URL){try{r=await fetch(MV_SEED_URL+'?v='+Date.now(),{cache:'no-store'});if(!r.ok)r=null;}catch(e){r=null;}}if(!r)r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});SEED=await r.json();applyLive();liveTick();}
 catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';}}
 /* Exact-headline fast path: poll exact_cme.json every 15s. A newer exact
  * snapshot updates ONLY the exact headline/bid/ask/age (via re-render with
@@ -5879,6 +5895,52 @@ catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed
  * 1-minute candle engine (liveTick) and never flips on a single tick. */
 let lastExactAsOf=0;
 async function pollExact(){if(!SEED)return;try{const r=await fetch('exact_cme.json?v='+Date.now(),{cache:'no-store'});if(!r.ok)return;const snap=await r.json();if(!snap||!snap.instruments||!(snap.asOfMs>lastExactAsOf))return;lastExactAsOf=snap.asOfMs;let changed=false;for(const i of SEED.payload.instruments){const ex=snap.instruments[i.symbol];if(ex){i.exactCme=Object.assign({},ex,{source:snap.source,provenance:snap.provenance});changed=true;}}if(changed)applyLive();}catch(e){}}
+/* Railway relay live-tick client — inserted into site/index.html after
+ * pollExact() by dashboard-relay.patch (prepared, NOT pushed).
+ * Set MV_RELAY_URL to the Railway domain Fresh generates, e.g.
+ * 'wss://market-vision-relay.up.railway.app/ws'. Empty = disabled.
+ * Ticks merge into i.exactCme (seed tape/profile/shadow fields preserved);
+ * headline/bid/ask/age update live, signal math stays on the 1m engine.
+ * Relay down => pollExact() seed path continues untouched. */
+const MV_RELAY_URL='wss://market-vision-dashboard-20-production.up.railway.app/ws';
+let relayBackoff=1000,relayRenderTimer=null;
+window._fpLive={};/* footprint payloads by symbol (shadow, no vote) */
+function relayApply(updates){
+  if(!SEED||!updates)return;let changed=false;
+  for(const i of SEED.payload.instruments){
+    const u=updates[i.symbol];if(!u||u.receivedAtMs==null)continue;
+    const cur=i.exactCme||{};
+    if(u.footprint)window._fpLive[i.symbol]={fp:u.footprint,at:Date.now()};
+    if(cur.receivedAtMs&&u.receivedAtMs<cur.receivedAtMs)continue;
+    i.exactCme=Object.assign({},cur,u,{relayFeed:true});changed=true;
+  }
+  if(changed&&!relayRenderTimer)
+    relayRenderTimer=setTimeout(()=>{relayRenderTimer=null;applyLive();},250);
+}
+function connectRelay(){
+  if(!MV_RELAY_URL)return;
+  let ws;
+  try{ws=new WebSocket(MV_RELAY_URL);}catch(e){return;}
+  ws.onopen=()=>{relayBackoff=1000;};
+  ws.onmessage=ev=>{
+    let m;try{m=JSON.parse(ev.data);}catch(e){return;}
+    if(m.type==='snapshot'&&m.instruments){
+      const updates={};
+      for(const s of['ES','NQ']){const x=m.instruments[s];
+        if(x&&x.receivedAtMs)updates[s]=x;}
+      relayApply(updates);
+    }else if(m.type==='tick'){relayApply(m.updates);}
+    else if(m.type==='candleClose'){liveTick();}
+    /* status frames: feed down/stale needs no action — exact age label
+       already ages honestly and pollExact() keeps the seed path live. */
+  };
+  ws.onclose=()=>{
+    setTimeout(connectRelay,relayBackoff);
+    relayBackoff=Math.min(60000,relayBackoff*2);
+  };
+  ws.onerror=()=>{try{ws.close();}catch(e){}};
+}
+connectRelay();
 function beep(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator(),g=ctx.createGain();
 o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.25);}catch(e){}}
 const fut=(i,v,dec)=>i.futuresShift!=null&&v!=null?` <span class="mut small">≈ futures ${fmt(v+i.futuresShift,dec)} (${esc(i.futuresUncertainty||'estimate')})</span>`:'';
@@ -8145,6 +8207,94 @@ ${springPatternHtml(s,dec)}
 <div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'proxy vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'proxy vol thin — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
 <div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
 }
+
+/* ---------- Footprint card (Fresh Dec 27) ----------
+ * Sold x bought contracts per price level from the Railway relay
+ * (quote-rule inferred aggressor). Shadow/display only: NO vote,
+ * no signal/grade/size effect. Flow: Absorption -> Footprint -> Cowboy. */
+window._fpOpen=localStorage.getItem('mv-fp-open')!=='0';
+window._fpSym=localStorage.getItem('mv-fp-sym')||'NQ';
+window._fpWin=localStorage.getItem('mv-fp-win')||'m5';
+window.toggleFootprint=()=>{window._fpOpen=!window._fpOpen;
+  localStorage.setItem('mv-fp-open',window._fpOpen?'1':'0');
+  if(mode!=='index'){window._fpOpen=true;localStorage.setItem('mv-fp-open','1');setMode('index');}
+  else render();
+  if(window._fpOpen)setTimeout(()=>{const e=document.getElementById('footprint-card');
+    if(e)e.scrollIntoView({behavior:'smooth',block:'start'});},60);};
+window.setFpSym=s=>{window._fpSym=s;localStorage.setItem('mv-fp-sym',s);fpPaint();};
+window.setFpWin=w=>{window._fpWin=w;localStorage.setItem('mv-fp-win',w);fpPaint();};
+function fpMock(sym){/* Sunday preview only — labeled MOCK, replaced by live */
+  const base=sym==='NQ'?21486:7490.25,step=sym==='NQ'?1:0.25,levels=[];
+  const prof={poc:base-24*step,vah:base,val:base-40*step,totalVolume:0,nodes:[]};
+  for(let k=20;k>=-20;k--){const price=+(base+k*step).toFixed(2);
+    const near=Math.exp(-Math.pow(k+12,2)/90),lid=k===0?1:k===-1?.72:k===1?.4:0;
+    const floor=k===-40?0:0;
+    const mk=f=>{const sell=Math.round((8+70*near)*f*(k>2?1.5:.7));
+      const buy=Math.round((8+70*near)*f*(k<=0?1.2:.6)+lid*74*f);
+      return{buy,sell,unknown:0,total:buy+sell,delta:buy-sell};};
+    const row={price,m1:mk(.25),m5:mk(1),m15:mk(2.6),session:mk(9),
+      isPoc:price===prof.poc,isVah:k===0,isVal:price===prof.val,
+      isNode:k===0||k===-12};
+    prof.totalVolume+=row.session.total;levels.push(row);}
+  prof.nodes=[{price:base,total:900,buy:640,sell:260,delta:380}];
+  const win=f=>{let buy=0,sell=0;levels.forEach(r=>{buy+=r[f].buy;sell+=r[f].sell;});
+    return{buy,sell,unknown:0,total:buy+sell,delta:buy-sell,priceProgressPts:0,high:base,low:base-30*step};};
+  return{asOfMs:Date.now(),bucketPts:step,lastPrice:base-2*step,
+    sessionStartMs:Date.now()-3600000,classifiedPct:96,
+    windows:{m1:win('m1'),m5:win('m5'),m15:win('m15')},levels,profile:prof,
+    absorption:{active:[{product:sym,trapped:'buyers',level:base,buyVol:199,
+      sellVol:31,window:'m5',priceProgressPts:0,shadow:true}],shadow:true,vote:false}};}
+function fpPaint(){const e=document.getElementById('footprint-card');
+  if(e)e.outerHTML=footprintCard(D?D.payload:null);}
+function footprintCard(p){
+  if(!window._fpOpen)return'';
+  const sym=window._fpSym==='ES'?'ES':'NQ',win=window._fpWin;
+  const live=window._fpLive&&window._fpLive[sym];
+  const isLive=!!(live&&live.fp&&live.fp.profile&&live.fp.profile.totalVolume>0
+    &&live.fp.levels&&live.fp.levels.length);
+  const fp=isLive?live.fp:fpMock(sym);
+  const dec=sym==='ES'?2:0;
+  const ageS=isLive?Math.max(0,Math.round((Date.now()-live.at)/1000)):null;
+  const stale=isLive&&ageS>20;
+  const quiet=isLive&&fp.windows&&fp.windows.m15&&fp.windows.m15.total===0;
+  const rows=fp.levels.slice(10,31);
+  let maxCell=1,maxProf=1;
+  rows.forEach(r=>{maxCell=Math.max(maxCell,r[win].buy,r[win].sell);
+    maxProf=Math.max(maxProf,r.session.total);});
+  const heat=(v,rgb)=>'background:rgba('+rgb+','+(v?(.08+.5*Math.sqrt(v/maxCell)).toFixed(2):0)+')';
+  const imb=(a,b)=>a>=20&&b>0&&a/b>=3||a>=60&&b===0;
+  const cell=(v,other,rgb)=>`<div class="fpCell${imb(v,other)?' imb':''}" style="${heat(v,rgb)}">${v||'·'}</div>`;
+  const grid=rows.map(r=>{const w=r[win];
+    const tags=[r.isVah?'VAH':r.isVal?'VAL':r.isPoc?'POC':r.isNode?'HVN':''].filter(Boolean);
+    const isLast=fp.lastPrice!=null&&Math.abs(r.price-fp.lastPrice)<=fp.bucketPts/2;
+    return `<div class="fpPx${isLast?' fpRowLast':''}" style="display:contents">
+<span class="fpPx"><b>${fmt(r.price,dec)}</b></span>
+${cell(w.sell,w.buy,'248,113,113')}${cell(w.buy,w.sell,'74,222,128')}
+<span class="fpProf"><i style="width:${Math.round(100*r.session.total/maxProf)}%"></i>${tags.length?`<span>${tags[0]}</span>`:''}</span></div>`;}).join('');
+  const act=(fp.absorption&&fp.absorption.active)||[];
+  const callout=act.length?act.slice(0,2).map(a=>`<div class="fpCallout">
+${a.trapped==='buyers'?'🧱 Buyers trapped at '+fmt(a.level,dec)+' — short watch'
+  :'🧱 Sellers trapped at '+fmt(a.level,dec)+' — long watch'}
+<span class="mut small"> · ${fmt(a.buyVol,0)} bought × ${fmt(a.sellVol,0)} sold (${a.window}) · price not moving · shadow, no vote</span></div>`).join(''):'';
+  const wtot=win==='session'?null:fp.windows[win];
+  const delta=win==='session'?rows.reduce((s,r)=>s+r.session.delta,0):(wtot?wtot.delta:0);
+  const btn=(v,label,fn,cur)=>`<button class="${cur===v?'on':'cy'}" onclick="${fn}('${v}')">${label}</button>`;
+  return `<div class="card" id="footprint-card" style="padding:10px 14px">
+<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
+<span class="small mut" style="letter-spacing:.08em;font-weight:700">👣 FOOTPRINT — SOLD × BOUGHT AT EACH LEVEL</span>
+<span class="small mut">${isLive?(stale?'⚠ stale '+ageS+'s':quiet?'live · no prints last 15m':'live · '+ageS+'s'):'<b style="color:var(--amb)">MOCK DATA</b> · waiting for prints'} · shadow, no vote</span></div>
+<div class="row" style="gap:6px;margin:8px 0;flex-wrap:wrap">
+${btn('NQ','NQ','setFpSym',sym)}${btn('ES','ES','setFpSym',sym)}
+<span style="width:10px"></span>
+${btn('m1','1m','setFpWin',win)}${btn('m5','5m','setFpWin',win)}${btn('m15','15m','setFpWin',win)}${btn('session','Session','setFpWin',win)}
+<span class="small mut" style="margin-left:auto">delta <b class="${delta>=0?'pos':'neg'}">${delta>=0?'+':''}${fmt(delta,0)}</b> · POC ${fmt(fp.profile.poc,dec)} · VAH ${fmt(fp.profile.vah,dec)} · VAL ${fmt(fp.profile.val,dec)}</span></div>
+${callout}
+<div class="fpGrid"><span class="fpH">Price</span><span class="fpH" style="text-align:center">Sold</span><span class="fpH" style="text-align:center">Bought</span><span class="fpH">Profile</span>
+${grid}</div>
+<div class="small mut" style="margin-top:8px">Left = sold, right = bought. Bright = heavy. Amber outline = one side 3× the other. Heavy buying at the lid + price won't move = buyers trapped. Profile = session volume since relay connect${isLive&&fp.classifiedPct!=null?' · '+fmt(fp.classifiedPct,0)+'% classified':''}. Buy/sell inferred from bid/ask.</div>
+</div>`;
+}
+
 function springCard(p){
  const insts=p.instruments||[];
  const panels=['ES','NQ'].map(sym=>insts.find(i=>i.symbol===sym))
@@ -8227,6 +8377,7 @@ const html=`
 <button class="${mode==='index'?'on':'cy'}" onclick="setMode('index')">📈 Index</button>
 <button class="${mode==='mag7'?'on':'cy'}" onclick="setMode('mag7')">MAG 7</button>
 <button class="${mode==='btc'?'on':'cy'}" onclick="setMode('btc')">₿ BTC</button>
+<button class="${window._fpOpen?'on':'cy'}" onclick="toggleFootprint()" title="Footprint — contracts sold x bought at each level (shadow, no vote)">👣 Footprint</button>
 <button class="cy" onclick="toggleBrief()">📰 Daily Brief</button>
 <a href="report-cards/"><button class="cy">📋 Report Card</button></a>
 <a href="earnings.html"><button class="cy">📅 Earnings Playbook</button></a>
@@ -8252,6 +8403,7 @@ ${marketStatusStrip(p)}
 <div class="grid2" ${staleLive?'style="opacity:.55;filter:grayscale(.6)"':''}>${p.instruments.map(banner).join('')}</div>
 ${envCard(p)}
 ${springCard(p)}
+${footprintCard(p)}
 ${cowboyCard(p)}
 ${stocksWatchCard(p)}
 ${dayBriefCard(p)}
@@ -8289,7 +8441,7 @@ load();setInterval(load,30000);setInterval(liveTick,60000);setInterval(tick,5000
 </script><script>
 /* Quick-jump side nav: assign anchors by heading (render-proof), smooth scroll, active highlight */
 (function(){
-var MAP=[['environment',/Environment composite/],['daily-brief',/Daily Brief|Day Brief — overnight/],['orb',/opening range · ORB/],['goal',/Daily goal & stops/],['gamma',/dealer gamma/],['mag7',/MAG-7 environment/],['tape',/Cross-confirmation/],['details',/chart — drawn from live proxy|BTC chart/],['report-card',/Signal report card/]];
+var MAP=[['environment',/Environment composite/],['footprint-card',/FOOTPRINT/],['daily-brief',/Daily Brief|Day Brief — overnight/],['orb',/opening range · ORB/],['goal',/Daily goal & stops/],['gamma',/dealer gamma/],['mag7',/MAG-7 environment/],['tape',/Cross-confirmation/],['details',/chart — drawn from live proxy|BTC chart/],['report-card',/Signal report card/]];
 function assign(){
   var live=document.getElementById('live-ES')||document.getElementById('live-BTC');
   if(live){var g=live.closest('.grid2')||live.closest('.card');if(g&&!g.id)g.id='signals';}
