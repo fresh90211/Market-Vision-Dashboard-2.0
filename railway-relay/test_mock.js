@@ -23,7 +23,9 @@ async function run(port, env) {
 
 
 /* ---- unit: footprint classification / buckets / POC / absorption ---- */
-const { classifyTrade, Footprint } = require('./server.js');
+const { classifyTrade, Footprint, onCoinbaseTrade, onKrakenTrade,
+        onBitstampTrade, onGeminiTrade, footprints, btcVenuesBlock,
+        btcFeedBlock } = require('./server.js');
 check('classify buy at ask (quote)',
   classifyTrade(100, 99.75, 100, 100, 99.5, 'sell').side === 'buy');
 check('classify sell at bid (quote)',
@@ -101,6 +103,85 @@ check('breakout m5 progress recorded',
   breakout.windows.m5.priceProgressPts >= 20,
   'progress=' + breakout.windows.m5.priceProgressPts);
 
+/* ---- unit: BTC footprint (exact taker side, $25 buckets, UTC session) ---- */
+{
+  const fp = new Footprint('BTC');
+  const t0 = Date.parse('2026-12-27T18:00:00Z');
+  fp.resetSession(t0 - 30 * 60000);
+  // session node at 50200 built 20m ago: 10 BTC bought + 10 sold (exact side)
+  const old = t0 - 20 * 60000;
+  for (let i = 0; i < 20; i++) fp.onTrade(50210, 0.5, old + i, 'buy');
+  for (let i = 0; i < 20; i++) fp.onTrade(50210, 0.5, old + 100 + i, 'sell');
+  for (const lv of [50110, 50160, 50260, 50310])
+    fp.onTrade(lv, 0.2, old + 200, 'buy');
+  // recent: 3 BTC taker-bought into the 50200 lid, price goes nowhere
+  for (const lv of [50060, 50110, 50310, 50360])
+    fp.onTrade(lv, 0.1, t0 - 240000, 'buy');
+  for (let i = 0; i < 12; i++)
+    fp.onTrade(50210, 0.25, t0 - 120000 + i * 5000, 'buy');
+  fp.onTrade(50205, 0.05, t0 - 1000, 'sell');
+  const b = fp.compute(t0);
+  check('BTC bucket is $25', b.bucketPts === 25);
+  check('BTC session POC at 50200 node', b.profile.poc === 50200,
+    'poc=' + b.profile.poc);
+  const lid = b.levels.find(r => r.price === 50200);
+  check('BTC per-level m5: 3 BTC bought at lid',
+    lid && lid.m5.buy === 3 && lid.session.buy === 13,
+    lid && JSON.stringify(lid.m5));
+  check('BTC exact taker classification 100%',
+    b.methodVolume.taker > 0 && b.classifiedPct === 100,
+    JSON.stringify(b.methodVolume));
+  check('BTC absorption fires: trapped buyers + USD notional',
+    b.absorption.active.some(a => a.trapped === 'buyers' &&
+      a.level === 50200 && a.buyVol === 3 && a.buyUsd === 150600),
+    JSON.stringify(b.absorption.active));
+  check('BTC venue/session labels honest (4 venues)',
+    /Coinbase \+ Kraken \+ Bitstamp \+ Gemini/.test(b.venue) &&
+    /UTC day/.test(b.sessionLabel) && /exact taker/.test(b.sideSource) &&
+    /not the settlement index/.test(b.absorption.note));
+  // UTC-day rollover: next-day print resets profile, keeps rolling window
+  fp.onTrade(50300, 0.1, Date.parse('2026-12-28T00:01:00Z'), 'buy');
+  const b2 = fp.compute(Date.parse('2026-12-28T00:01:00Z'));
+  check('BTC UTC-day session rollover resets profile',
+    b2.sessionStartMs === Date.parse('2026-12-28T00:00:00Z') &&
+    b2.profile.totalVolume === 0.1,
+    'start=' + new Date(b2.sessionStartMs).toISOString() +
+    ' vol=' + b2.profile.totalVolume);
+  // Coinbase maker-side inversion: side SELL (maker) = taker buy
+  const before = footprints.BTC.compute(Date.now()).windows.m15.buy;
+  onCoinbaseTrade({ price: '50210', size: '0.5', side: 'SELL',
+    time: new Date().toISOString() });
+  onCoinbaseTrade({ price: '50210', size: '0.25', side: 'BUY',
+    time: new Date().toISOString() });
+  const after = footprints.BTC.compute(Date.now()).windows.m15;
+  check('Coinbase maker side inverted to exact taker side',
+    Math.abs(after.buy - before - 0.5) < 1e-9 && after.sell >= 0.25,
+    JSON.stringify(after));
+  // Kraken side = taker as-is; Bitstamp type 0/1 = taker buy/sell;
+  // Gemini m = buyer-is-maker, inverted.
+  const b4 = footprints.BTC.compute(Date.now()).windows.m15;
+  onKrakenTrade({ side: 'buy', price: 50210, qty: 0.4,
+    timestamp: new Date().toISOString() });
+  onBitstampTrade({ type: 1, price_str: '50210', amount_str: '0.3',
+    microtimestamp: String(Date.now() * 1000) });
+  onGeminiTrade({ p: '50210', q: '0.2', m: true, E: Date.now() * 1e6 });
+  onGeminiTrade({ p: '50210', q: '0.1', m: false, E: Date.now() * 1e6 });
+  const a4 = footprints.BTC.compute(Date.now()).windows.m15;
+  check('Kraken/Bitstamp/Gemini taker semantics aggregate into one ladder',
+    Math.abs(a4.buy - b4.buy - 0.5) < 1e-9 &&
+    Math.abs(a4.sell - b4.sell - 0.5) < 1e-9,
+    JSON.stringify({ b4, a4 }));
+  const vb = btcVenuesBlock();
+  check('per-venue status + session share present',
+    ['coinbase','kraken','bitstamp','gemini'].every(k =>
+      vb[k] && vb[k].sessionVolume > 0 && vb[k].sessionSharePct > 0 &&
+      vb[k].lastPrintAgeMs != null) &&
+    Math.abs(Object.values(vb).reduce((n,v)=>n+v.sessionSharePct,0)-100) < 0.1,
+    JSON.stringify(vb));
+  check('btcFeedBlock aggregates venues',
+    btcFeedBlock().venuesTotal === 4 && btcFeedBlock().trades >= 6);
+}
+
 (async () => {
   /* 1) mock feed */
   let { proc, out } = await run(18081, { MV_RELAY_MOCK: '1' });
@@ -132,6 +213,20 @@ check('breakout m5 progress recorded',
     ticks.some(t => t.updates.ES && t.updates.ES.footprint));
   check('snapshot carries absorptionLog array',
     Array.isArray(fpSnap.absorptionLog));
+  const bfp = fpSnap.instruments.BTC && fpSnap.instruments.BTC.footprint;
+  check('snapshot carries BTC footprint (mock prints, $25 buckets)',
+    !!bfp && bfp.bucketPts === 25 && bfp.levels.length === 41 &&
+    bfp.methodVolume.taker > 0 && /Kraken/.test(bfp.venue) &&
+    bfp.venues && Object.keys(bfp.venues).length === 4,
+    bfp && JSON.stringify(bfp.methodVolume));
+  check('tick payload carries BTC footprint',
+    ticks.some(t => t.updates.BTC && t.updates.BTC.footprint));
+  check('health carries btcFeed status', health.btcFeed === 'mock',
+    health.btcFeed);
+  check('health carries per-venue BTC status',
+    health.btcVenues && Object.keys(health.btcVenues).length === 4 &&
+    Object.values(health.btcVenues).every(v => v.status === 'mock'),
+    JSON.stringify(health.btcVenues));
   proc.kill();
 
   /* 2) no creds: relay serves, feed reports down, dashboard seed stands */

@@ -10,6 +10,12 @@
  * Analysis/display only. No order or account endpoints are touched.
  * Also builds a per-level footprint + shadow absorption flags from
  * classified Trade prints (see footprint block below; no vote).
+ * BTC footprint: public trade websockets from Coinbase + Kraken +
+ * Bitstamp + Gemini (BTC-USD, no auth), aggregated into ONE ladder.
+ * Taker side exact per venue: Coinbase `side` = maker (invert),
+ * Kraken `side` = taker, Bitstamp `type` 0/1 = taker buy/sell,
+ * Gemini `m` = buyer-is-maker (invert). Fail-open per venue: any
+ * venue down never touches the others or the ES/NQ tastytrade feed.
  * If tastytrade auth or the feed fails, the relay stays up, reports
  * feed:"down" on /health and to clients, and the dashboard keeps its
  * GitHub seed + exact_cme.json polling path untouched.
@@ -34,6 +40,7 @@ const ALLOWED_ORIGINS = (process.env.MV_ALLOWED_ORIGINS ||
   'https://fresh90211.github.io,https://marketvision.up.railway.app,http://localhost,http://127.0.0.1')
   .split(',').map(s => s.trim()).filter(Boolean);
 const PRODUCTS = ['ES', 'NQ'];
+const FP_PRODUCTS = ['ES', 'NQ', 'BTC'];
 const TICK_COALESCE_MS = 100;      // max 10 pushes/sec/client
 const STALE_MS = 30000;            // no DXLink event this long => stale label
 const BASE = 'https://api.tastyworks.com';
@@ -69,12 +76,20 @@ for (const p of PRODUCTS) {
     candles1m: [], candleCount: 0, source: 'railway-relay',
   };
 }
+instruments.BTC = {
+  contract: 'BTC-USD', streamerSymbol: null, expiration: null,
+  bid: null, bidSize: null, ask: null, askSize: null,
+  last: null, lastSize: null, dayVolume: null, tradeTimeMs: null,
+  receivedAtMs: null, dayOpen: null, dayHigh: null, dayLow: null,
+  prevClose: null, openInterest: null,
+  candles1m: [], candleCount: 0, source: 'coinbase+kraken+bitstamp+gemini public trades',
+};
 const candleMaps = { ES: new Map(), NQ: new Map() };  // timeMs -> bar array
 const symbolToProduct = {};                            // streamer -> ES/NQ
 
 function snapshot() {
   const nowMs = Date.now();
-  for (const p of PRODUCTS) instruments[p].footprint = footprintBlock(p, nowMs);
+  for (const p of FP_PRODUCTS) instruments[p].footprint = footprintBlock(p, nowMs);
   return {
     type: 'snapshot', asOfMs: Date.now(),
     source: 'tastytrade DXLink (dxFeed) exact CME front contract via Railway relay',
@@ -84,6 +99,7 @@ function snapshot() {
     feed: { ...feed, ageMs: feed.lastEventAtMs ? Date.now() - feed.lastEventAtMs : null },
     instruments,
     absorptionLog: absorptionLog.slice(-20),
+    btcFeed: btcFeedBlock(),
   };
 }
 
@@ -141,7 +157,10 @@ function setFeed(status, detail) {
  * NO vote, NO signal change, thresholds are uncalibrated priors.
  */
 const QUOTE_STALE_MS = 5000;                 // older quote -> tick rule
-const FP_BUCKET_PTS = { ES: 0.25, NQ: 1.0 }; // price-level bucket width
+const FP_BUCKET_PTS = { ES: 0.25, NQ: 1.0, BTC: 25 }; // bucket width
+/* BTC bucket $25: at ~$50k that is 0.05% — 41-row ladder spans ~$1,025
+   (~2%), wide enough to hold POC/VAH/VAL context through an hourly
+   move; $10 would span only ~$410 and push value levels off-card. */
 const FP_WINDOWS_S = [60, 300, 900];          // rolling 1m / 5m / 15m
 const FP_MAX_PRINTS = 250000;                 // per product, rolling only
 const FP_MAX_SESSION_LEVELS = 4000;           // per product
@@ -149,10 +168,10 @@ const FP_LEVELS_NEAR_LAST = 41;               // rows in payload ladder
 const FP_CACHE_MS = 1000;                     // footprint recompute cadence
 const ABSORPTION_LOG_MAX = 100;
 const ABSORPTION_PRIORS = {                   // UNCALIBRATED priors
-  minOneSidedContracts: { ES: 150, NQ: 100 },
+  minOneSidedContracts: { ES: 150, NQ: 100, BTC: 3 }, // BTC aggregated 4 venues (~$150k @ $50k; was 2 Coinbase-only)
   baselineMultiple: 3,        // x median per-level window volume
   dominanceShare: 0.65,       // trapped side share of classified vol
-  maxProgressPts: { ES: 0.5, NQ: 2.0 },  // ~zero favorable progress
+  maxProgressPts: { ES: 0.5, NQ: 2.0, BTC: 25 },  // ~zero favorable progress (BTC: 1 bucket)
   nearBuckets: 2,             // last price within this of the level
   cooldownMs: 60000,          // per product/side/level/window
   valueAreaShare: 0.70,
@@ -177,8 +196,9 @@ function classifyTrade(price, bid, ask, quoteAgeMs, prevPrice, prevSide) {
 
 const r2 = v => Math.round(v * 100) / 100;
 const blankVol = () => ({ buy: 0, sell: 0, unknown: 0, total: 0 });
-const volOut = v => ({ buy: v.buy, sell: v.sell, unknown: v.unknown,
-                       total: v.total, delta: v.buy - v.sell });
+const r4 = v => Math.round(v * 10000) / 10000;
+const volOut = v => ({ buy: r4(v.buy), sell: r4(v.sell), unknown: r4(v.unknown),
+                       total: r4(v.total), delta: r4(v.buy - v.sell) });
 
 class Footprint {
   constructor(product) {
@@ -192,8 +212,10 @@ class Footprint {
     this.prevPrice = null; this.prevSide = null; this.lastPrice = null;
     this.prints = []; this.printsHead = 0; this.truncated = false;
     this.session = new Map();          // level -> vol
-    this.methodVolume = { quote: 0, tick: 0, midpoint: 0, unknown: 0 };
-    this.methodCount = { quote: 0, tick: 0, midpoint: 0, unknown: 0 };
+    this.methodVolume = { quote: 0, tick: 0, midpoint: 0, unknown: 0, taker: 0 };
+    this.methodCount = { quote: 0, tick: 0, midpoint: 0, unknown: 0, taker: 0 };
+    this.sessionDayUtc = this.product === 'BTC'
+      ? new Date(nowMs).toISOString().slice(0, 10) : null;
     this.lastAlertAt = new Map();      // cooldown key -> ts
   }
   levelOf(price) { return r2(Math.floor(price / this.bucket) * this.bucket); }
@@ -202,11 +224,23 @@ class Footprint {
       this.bid = bid; this.ask = ask; this.quoteAtMs = atMs;
     }
   }
-  onTrade(price, size, atMs) {
+  onTrade(price, size, atMs, exactSide) {
     if (price == null || size == null || size <= 0 || price <= 0) return null;
+    // BTC session = UTC day: roll the profile at UTC midnight, keep
+    // rolling prints so 1m/5m/15m windows survive the boundary.
+    if (this.product === 'BTC') {
+      const day = new Date(atMs).toISOString().slice(0, 10);
+      if (this.sessionDayUtc && day !== this.sessionDayUtc) {
+        this.session = new Map();
+        this.sessionStartMs = Date.parse(day + 'T00:00:00Z');
+      }
+      this.sessionDayUtc = day;
+    }
     const quoteAgeMs = this.quoteAtMs == null ? null : atMs - this.quoteAtMs;
-    const { side, method } = classifyTrade(price, this.bid, this.ask,
-      quoteAgeMs, this.prevPrice, this.prevSide);
+    const { side, method } = (exactSide === 'buy' || exactSide === 'sell')
+      ? { side: exactSide, method: 'taker' }
+      : classifyTrade(price, this.bid, this.ask,
+          quoteAgeMs, this.prevPrice, this.prevSide);
     this.methodVolume[method] += size;
     this.methodCount[method] += 1;
     const level = this.levelOf(price);
@@ -328,7 +362,8 @@ class Footprint {
       }
     }
     const active = this.detectAbsorption(nowMs, winAgg, winNames, prof);
-    const classified = this.methodVolume.quote + this.methodVolume.tick;
+    const classified = this.methodVolume.quote + this.methodVolume.tick +
+      this.methodVolume.taker;
     const methodTotal = classified + this.methodVolume.midpoint +
       this.methodVolume.unknown;
     return {
@@ -338,9 +373,22 @@ class Footprint {
       methodCount: { ...this.methodCount },
       classifiedPct: methodTotal ? r2(100 * classified / methodTotal) : null,
       windows, levels, profile: prof,
+      venue: this.product === 'BTC'
+        ? 'Coinbase + Kraken + Bitstamp + Gemini BTC-USD (aggregated)'
+        : 'CME via tastytrade',
+      sideSource: this.product === 'BTC'
+        ? 'exact taker side per venue (Coinbase/Gemini maker fields inverted)'
+        : 'inferred aggressor (quote/tick rule)',
+      sessionLabel: this.product === 'BTC'
+        ? 'UTC day (from relay connect if later)'
+        : 'since relay connect',
       absorption: { active, shadow: true, vote: false,
-        note: 'uncalibrated priors; inferred aggressor (quote/tick rule); ' +
-              '0.1s feed aggregation may merge prints, size sums valid' },
+        note: this.product === 'BTC'
+          ? 'uncalibrated priors (rechecked for 4-venue aggregated volume); ' +
+            'exact taker side; closer to the Kalshi composite index but ' +
+            'not the settlement index itself'
+          : 'uncalibrated priors; inferred aggressor (quote/tick rule); ' +
+            '0.1s feed aggregation may merge prints, size sums valid' },
     };
   }
   detectAbsorption(nowMs, winAgg, winNames, prof) {
@@ -386,7 +434,10 @@ class Footprint {
                  progress >= -P.maxProgressPts[this.product]) trapped = 'sellers';
         if (!trapped) continue;
         const alert = { product: this.product, trapped, level,
-          buyVol: lv.buy, sellVol: lv.sell, window: winNames[wi],
+          buyVol: r4(lv.buy), sellVol: r4(lv.sell), window: winNames[wi],
+          ...(this.product === 'BTC' ? {
+            buyUsd: Math.round(lv.buy * level),
+            sellUsd: Math.round(lv.sell * level) } : {}),
           priceProgressPts: r2(progress), heavyBar: r2(heavyBar),
           lastPrice: this.lastPrice, ts: nowMs, shadow: true };
         active.push(alert);
@@ -403,12 +454,14 @@ class Footprint {
   }
 }
 
-const footprints = { ES: new Footprint('ES'), NQ: new Footprint('NQ') };
+const footprints = { ES: new Footprint('ES'), NQ: new Footprint('NQ'),
+                     BTC: new Footprint('BTC') };
 const fpCache = {};   // product -> {atMs, block}
 function footprintBlock(product, nowMs) {
   const c = fpCache[product];
   if (c && nowMs - c.atMs < FP_CACHE_MS) return c.block;
   const block = footprints[product].compute(nowMs);
+  if (product === 'BTC') block.venues = btcVenuesBlock();
   fpCache[product] = { atMs: nowMs, block };
   return block;
 }
@@ -665,6 +718,198 @@ async function startFeed() {
   }
 }
 
+/* ---------------- BTC footprint feeds: 4 public venues, no auth -------- */
+/* Aggregated into ONE BTC ladder. Taker semantics (official docs +
+ * live smoke Dec 27 2026):
+ *  - Coinbase market_trades: `side` = MAKER side -> invert.
+ *  - Kraken v2 trade: `side` = side of the TAKER order -> as-is.
+ *  - Bitstamp live_trades: `type` 0=buy / 1=sell = TAKER -> as-is
+ *    (docs don't name the side; verified vs resting orders/mid).
+ *  - Gemini btcusd@trade: `m` = buyer is maker -> invert
+ *    (m=true taker sell, m=false taker buy; cross-checked vs the
+ *    archived v1 makerSide ask/bid on the same prints).
+ * Fail-open per venue; MV_BTC_FEED=off disables all four. */
+const BTC_VENUES = {
+  coinbase: { label: 'Coinbase', url: 'wss://advanced-trade-ws.coinbase.com' },
+  kraken:   { label: 'Kraken',   url: 'wss://ws.kraken.com/v2' },
+  bitstamp: { label: 'Bitstamp', url: 'wss://ws.bitstamp.net' },
+  gemini:   { label: 'Gemini',   url: 'wss://ws.gemini.com' },
+};
+const btcVenues = {};
+for (const [key, v] of Object.entries(BTC_VENUES))
+  btcVenues[key] = { label: v.label, status: 'starting', detail: 'connecting',
+    connectedAtMs: null, lastEventAtMs: null, lastPrintAtMs: null,
+    reconnects: 0, trades: 0, sessionVolume: 0, _backoffMs: 1000, _timer: null };
+let btcSessionDayUtc = new Date().toISOString().slice(0, 10);
+function btcVenuesBlock() {
+  const now = Date.now();
+  const total = Object.values(btcVenues)
+    .reduce((sum, v) => sum + v.sessionVolume, 0);
+  const out = {};
+  for (const [key, v] of Object.entries(btcVenues))
+    out[key] = { label: v.label, status: v.status, detail: v.detail,
+      connectedAtMs: v.connectedAtMs, trades: v.trades,
+      reconnects: v.reconnects,
+      sessionVolume: r4(v.sessionVolume),
+      sessionSharePct: total ? r2(100 * v.sessionVolume / total) : null,
+      lastPrintAgeMs: v.lastPrintAtMs ? now - v.lastPrintAtMs : null,
+      lastEventAgeMs: v.lastEventAtMs ? now - v.lastEventAtMs : null };
+  return out;
+}
+function btcFeedBlock() {
+  const vs = Object.values(btcVenues);
+  const up = vs.filter(v => v.status === 'up' || v.status === 'mock');
+  const lastEventAtMs = Math.max(0, ...vs.map(v => v.lastEventAtMs || 0)) || null;
+  return {
+    status: up.length ? (up[0].status === 'mock' ? 'mock' : 'up')
+      : vs.every(v => v.status === 'off') ? 'off' : 'down',
+    detail: vs.map(v => v.label + ' ' + v.status).join(' · '),
+    venuesUp: up.length, venuesTotal: vs.length,
+    trades: vs.reduce((n, v) => n + v.trades, 0),
+    lastEventAtMs,
+    ageMs: lastEventAtMs ? Date.now() - lastEventAtMs : null,
+    venues: btcVenuesBlock(),
+  };
+}
+const btcFeed = { get status() { return btcFeedBlock().status; },
+                  get detail() { return btcFeedBlock().detail; } };
+function setVenue(key, status, detail) {
+  const v = btcVenues[key];
+  if (v.status !== status || v.detail !== detail) {
+    v.status = status; v.detail = detail;
+    log('btcFeed', v.label, status, '-', detail);
+  }
+}
+function onBtcTrade(venueKey, price, size, atMs, taker) {
+  if (price == null || size == null || size <= 0 || price <= 0) return;
+  if (taker !== 'buy' && taker !== 'sell') return;
+  const day = new Date(atMs).toISOString().slice(0, 10);
+  if (day !== btcSessionDayUtc) {          // UTC-day session rollover
+    btcSessionDayUtc = day;
+    for (const v of Object.values(btcVenues)) v.sessionVolume = 0;
+  }
+  footprints.BTC.onTrade(price, size, atMs, taker);
+  const i = instruments.BTC;
+  i.last = price; i.lastSize = size; i.tradeTimeMs = atMs;
+  i.receivedAtMs = Date.now();
+  const v = btcVenues[venueKey];
+  v.lastEventAtMs = Date.now(); v.lastPrintAtMs = Date.now();
+  v.trades++; v.sessionVolume += size;
+  markDirty('BTC');
+}
+function onCoinbaseTrade(t) {
+  // Coinbase `side` = MAKER side; aggressor/taker is the opposite.
+  const taker = t.side === 'SELL' ? 'buy' : t.side === 'BUY' ? 'sell' : null;
+  onBtcTrade('coinbase', num(t.price), num(t.size),
+             Date.parse(t.time) || Date.now(), taker);
+}
+function onKrakenTrade(t) {
+  // Kraken `side` = side of the taker order, as-is.
+  onBtcTrade('kraken', num(t.price), num(t.qty),
+             Date.parse(t.timestamp) || Date.now(), t.side);
+}
+function onBitstampTrade(d) {
+  // Bitstamp `type`: 0 = taker buy, 1 = taker sell.
+  const taker = d.type === 0 ? 'buy' : d.type === 1 ? 'sell' : null;
+  const atMs = d.microtimestamp ? Math.floor(num(d.microtimestamp) / 1000)
+    : (num(d.timestamp) ? num(d.timestamp) * 1000 : Date.now());
+  onBtcTrade('bitstamp', num(d.price_str ?? d.price),
+             num(d.amount_str ?? d.amount), atMs, taker);
+}
+function onGeminiTrade(t) {
+  // Gemini `m` = buyer is maker; taker is the opposite.
+  const taker = t.m === true ? 'sell' : t.m === false ? 'buy' : null;
+  const atMs = t.E ? Math.floor(t.E / 1e6) : Date.now();
+  onBtcTrade('gemini', num(t.p), num(t.q), atMs, taker);
+}
+const BTC_SUBSCRIBE = {
+  coinbase: ws => {
+    ws.send(JSON.stringify({ type: 'subscribe',
+      product_ids: ['BTC-USD'], channel: 'market_trades' }));
+    ws.send(JSON.stringify({ type: 'subscribe', channel: 'heartbeats' }));
+  },
+  kraken: ws => ws.send(JSON.stringify({ method: 'subscribe',
+    params: { channel: 'trade', symbol: ['BTC/USD'], snapshot: false } })),
+  bitstamp: ws => ws.send(JSON.stringify({ event: 'bts:subscribe',
+    data: { channel: 'live_trades_btcusd' } })),
+  gemini: ws => ws.send(JSON.stringify({ method: 'SUBSCRIBE',
+    params: ['btcusd@trade'], id: 1 })),
+};
+function onVenueMessage(key, ws, msg) {
+  let j; try { j = JSON.parse(msg.data); } catch { return; }
+  const v = btcVenues[key];
+  v.lastEventAtMs = Date.now();
+  if (key === 'coinbase') {
+    if (j.channel !== 'market_trades') return;
+    for (const e of j.events || []) {
+      if (e.type !== 'update') continue;   // skip subscribe snapshot
+      for (const t of e.trades || []) onCoinbaseTrade(t);
+    }
+  } else if (key === 'kraken') {
+    if (j.channel !== 'trade' || j.type !== 'update') return;
+    for (const t of j.data || []) onKrakenTrade(t);
+  } else if (key === 'bitstamp') {
+    if (j.event === 'bts:request_reconnect') { try { ws.close(); } catch {} return; }
+    if (j.event === 'trade' && j.data) onBitstampTrade(j.data);
+  } else if (key === 'gemini') {
+    if (j.s && j.p && j.q) onGeminiTrade(j);
+  }
+}
+function connectVenue(key) {
+  const v = btcVenues[key];
+  let ws;
+  try { ws = new WebSocket(BTC_VENUES[key].url); }
+  catch (e) { scheduleVenueReconnect(key, 'socket error'); return; }
+  let opened = false;
+  const openTimer = setTimeout(() => {
+    if (!opened) { try { ws.close(); } catch {} }
+  }, 15000);
+  ws.onopen = () => {
+    opened = true; clearTimeout(openTimer);
+    BTC_SUBSCRIBE[key](ws);
+    v.connectedAtMs = Date.now(); v._backoffMs = 1000;
+    setVenue(key, 'up', v.label + ' BTC-USD trades live');
+  };
+  ws.onmessage = msg => onVenueMessage(key, ws, msg);
+  ws.onerror = () => { /* onclose follows */ };
+  ws.onclose = ev => {
+    clearTimeout(openTimer);
+    scheduleVenueReconnect(key, 'closed (code ' + ev.code + ')');
+  };
+}
+function scheduleVenueReconnect(key, reason) {
+  const v = btcVenues[key];
+  if (v._timer) return;
+  setVenue(key, 'down', reason + ' — reconnecting; other venues unaffected');
+  v.reconnects++;
+  const wait = Math.min(60000, v._backoffMs) + Math.random() * 1000;
+  v._backoffMs = Math.min(60000, v._backoffMs * 2);
+  v._timer = setTimeout(() => { v._timer = null; connectVenue(key); }, wait);
+}
+function startBtcFeed() {
+  if (process.env.MV_BTC_FEED === 'off') {
+    for (const key of Object.keys(BTC_VENUES))
+      setVenue(key, 'off', 'disabled by MV_BTC_FEED=off');
+    return;
+  }
+  if (MOCK) { startMockBtc(); return; }
+  for (const key of Object.keys(BTC_VENUES)) connectVenue(key);
+}
+function startMockBtc() {
+  for (const key of Object.keys(BTC_VENUES))
+    setVenue(key, 'mock', 'synthetic BTC mock (MV_RELAY_MOCK=1)');
+  const keys = Object.keys(BTC_VENUES);
+  let px = 50200, n = 0;
+  setInterval(() => {
+    px += (Math.random() - 0.48) * 8;
+    const taker = Math.random() < 0.5 ? 'buy' : 'sell';
+    onBtcTrade(keys[n++ % keys.length],
+      Math.round(px * 100) / 100,
+      Math.round((0.01 + Math.random() * 0.4) * 10000) / 10000,
+      Date.now(), taker);
+  }, 700);
+}
+
 /* ---------------- mock feed (local test only) ---------------------------- */
 function startMock() {
   const px = { ES: 7400.25, NQ: 27880 };
@@ -746,6 +991,9 @@ const server = http.createServer((req, res) => {
       lastEventAgeMs: feed.lastEventAtMs ? Date.now() - feed.lastEventAtMs : null,
       clients: clients.size, reconnects: feed.reconnects,
       contracts: { ES: instruments.ES.contract, NQ: instruments.NQ.contract },
+      btcFeed: btcFeedBlock().status, btcFeedDetail: btcFeedBlock().detail,
+      btcLastEventAgeMs: btcFeedBlock().ageMs,
+      btcVenues: btcVenuesBlock(),
       note: feed.status === 'up' || feed.status === 'mock'
         ? 'live ticks flowing' :
         'feed down/stale — dashboard keeps GitHub seed + exact_cme.json polling',
@@ -788,7 +1036,11 @@ if (require.main === module) {
   server.listen(PORT, () => {
     log('relay listening on :' + PORT, MOCK ? '(MOCK feed)' : '');
     startFeed();
+    startBtcFeed();
   });
 }
 module.exports = { classifyTrade, Footprint, footprints, footprintBlock,
-                   ABSORPTION_PRIORS, absorptionLog, snapshot, instruments };
+                   ABSORPTION_PRIORS, absorptionLog, snapshot, instruments,
+                   onCoinbaseTrade, onKrakenTrade, onBitstampTrade,
+                   onGeminiTrade, onBtcTrade, btcFeed, btcVenues,
+                   btcFeedBlock, btcVenuesBlock };

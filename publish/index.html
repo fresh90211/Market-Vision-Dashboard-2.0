@@ -5798,12 +5798,12 @@ const ALERT_CATS=[['session','Session phase'],['catalyst','Catalysts'],
  ['btcSignal','BTC signal'],['indexSignal','ES/NQ signals'],
  ['bounce','Bounce / Reversion'],['loaded','Absorption LOADED 🐦'],
  ['springing','Absorption SPRINGING'],['pattern','Pattern confirmed/broken'],
- ['confidence','Confidence strike']];
+ ['confidence','Confidence strike'],['footprint','Footprint trapped 🧱']];
 let alertPrefs={};try{alertPrefs=JSON.parse(localStorage.getItem('mv-alert-prefs')||'{}')||{}}catch(e){alertPrefs={}}
 window._alertMenuOpen=false;
 const _alertCool={},_prevSpring={},_prevPattern={},_prevRev={};let _prevConf=null;
 const ALERT_COOLDOWN={session:60000,catalyst:60000,btcSignal:60000,indexSignal:60000,
- bounce:120000,loaded:300000,springing:300000,pattern:300000,confidence:180000};
+ bounce:120000,loaded:300000,springing:300000,pattern:300000,confidence:180000,footprint:300000};
 function alertCatOn(k){return alertsOn&&alertPrefs[k]!==false}
 function alertChirp(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),
  o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime;
@@ -5824,16 +5824,77 @@ function alertSoft(){try{const ctx=new(window.AudioContext||window.webkitAudioCo
  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.04,t+.04);
  g.gain.exponentialRampToValueAtTime(.0001,t+.35);
  o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.38);}catch(e){}}
-function alertFire(cat,key,title,sound){if(!alertCatOn(cat))return false;
+/* Sound split (Fresh Dec 27): ES/NQ keep the bright family above
+   (880Hz beep, 1800->3400 chirp, 140Hz buzz, 660 soft). BTC gets a
+   lower, warmer triangle two-tone family with the SAME rhythms, so
+   urgency reads the same but the instrument is unmistakable
+   eyes-closed. Footprint trapped = wall knock (two low thuds),
+   pitched per instrument family. */
+function alertTone(o){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),
+ osc=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+(o.delay||0);
+ osc.type=o.type||'triangle';osc.frequency.setValueAtTime(o.f0,t);
+ if(o.f1)osc.frequency.exponentialRampToValueAtTime(o.f1,t+(o.dur||.2));
+ g.gain.setValueAtTime(.0001,t);
+ g.gain.exponentialRampToValueAtTime(o.gain||.09,t+.03);
+ g.gain.exponentialRampToValueAtTime(.0001,t+(o.dur||.2));
+ osc.connect(g);g.connect(ctx.destination);osc.start(t);
+ osc.stop(t+(o.dur||.2)+.03);}catch(e){}}
+function btcBeep(delay){/* warm low two-tone: G4 -> D5 */
+ alertTone({f0:392,dur:.16,delay:delay||0});
+ alertTone({f0:587,dur:.22,delay:(delay||0)+.15});}
+function alertWall(btc){/* footprint: knock-knock on the wall */
+ const f=btc?147:220;
+ alertTone({type:'sine',f0:f,f1:f*.8,dur:.14,gain:.14});
+ alertTone({type:'sine',f0:f,f1:f*.8,dur:.18,gain:.14,delay:.22});}
+function alertSound(sound,inst){
+ const btc=inst==='BTC';
+ if(sound==='wall'){alertWall(btc);}
+ else if(sound==='chirp'){if(btc){const c=()=>alertTone({f0:700,f1:1100,dur:.18});
+   c();setTimeout(c,260);}else{alertChirp();setTimeout(alertChirp,260);}}
+ else if(sound==='urgent'){if(btc){btcBeep(0);btcBeep(.42);}
+   else{beep();setTimeout(beep,220);}}
+ else if(sound==='buzz'){if(btc)alertTone({type:'sawtooth',f0:98,dur:.45,gain:.1});
+   else alertBuzz();}
+ else if(sound==='soft'){if(btc)alertTone({f0:440,dur:.35,gain:.05});
+   else alertSoft();}
+ else if(sound==='double'){if(btc){btcBeep(0);btcBeep(.55);}
+   else{beep();setTimeout(beep,350);}}
+ else if(btc)btcBeep(0);
+ else beep();}
+function alertToast(title){try{
+ let el=document.getElementById('mvAlertToast');
+ if(!el){el=document.createElement('div');el.id='mvAlertToast';
+  el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:10000;max-width:92vw;background:#11161f;border:1px solid var(--accent,#2dd4bf);color:#e6fff8;border-radius:12px;padding:10px 14px;font-size:15px;font-weight:700;box-shadow:0 10px 34px rgba(0,0,0,.55);text-align:center';
+  document.body.appendChild(el);}
+ el.textContent=title;el.style.display='block';
+ clearTimeout(window._alertToastT);
+ window._alertToastT=setTimeout(()=>{el.style.display='none';},6000);
+}catch(e){}}
+/* Footprint absorption alerts (shadow): transition-only on NEW active
+   trapped-side entries from the live relay payload (never mock).
+   First payload per symbol seeds silently (no refresh spam);
+   alertFire cooldown (5m per instrument/side/level/window) stops
+   re-fire spam while a wall persists or flickers. */
+const _prevFpActive={};
+function fpAlertCheck(sym,fp){
+ const act=(fp&&fp.absorption&&fp.absorption.active)||[];
+ const keys=act.map(a=>a.trapped+':'+a.level+':'+(a.window||''));
+ const prev=_prevFpActive[sym];
+ _prevFpActive[sym]=new Set(keys);
+ if(!prev)return;
+ act.forEach((a,i)=>{if(prev.has(keys[i]))return;
+  const dec=sym==='ES'?2:0;
+  const lvl=Number(a.level).toLocaleString('en-US',
+   {minimumFractionDigits:dec,maximumFractionDigits:dec});
+  const title='🧱 '+(a.trapped==='buyers'?'Buyers':'Sellers')+' trapped '
+   +sym+' '+lvl+' — '+(a.trapped==='buyers'?'short':'long')+' watch (shadow)';
+  if(alertFire('footprint',sym+':'+keys[i],title,'wall',sym))
+   alertToast(title);});}
+function alertFire(cat,key,title,sound,inst){if(!alertCatOn(cat))return false;
  const ck=cat+':'+key,now=Date.now();
  if(_alertCool[ck]&&now-_alertCool[ck]<(ALERT_COOLDOWN[cat]||60000))return false;
  _alertCool[ck]=now;
- if(sound==='chirp'){alertChirp();setTimeout(alertChirp,260);}
- else if(sound==='urgent'){beep();setTimeout(beep,220);}
- else if(sound==='buzz'){alertBuzz();}
- else if(sound==='soft'){alertSoft();}
- else if(sound==='double'){beep();setTimeout(beep,350);}
- else beep();
+ alertSound(sound,inst);
  if('Notification'in window&&Notification.permission==='granted')new Notification(title);
  return true}
 function alertsMenuHtml(){const n=ALERT_CATS.filter(([k])=>alertPrefs[k]!==false).length;
@@ -5844,7 +5905,7 @@ ${window._alertMenuOpen?`<span style="position:absolute;right:0;top:calc(100% + 
 ${row('master','<b>All alerts</b>',alertsOn&&n===ALERT_CATS.length,'setAlertMaster(this.checked)')}
 <span style="display:block;border-top:1px solid var(--border);margin:6px 0"></span>
 ${ALERT_CATS.map(([k,label])=>row(k,label,alertPrefs[k]!==false,`setAlertPref('${k}',this.checked)`)).join('')}
-<span class="mut small" style="display:block;margin-top:6px">🐦 LOADED = chirp · SPRINGING = urgent double-beep · pattern broken = low buzz · confidence flip = soft tone. Absorption/Pattern/Confidence are shadow, uncalibrated.</span>
+<span class="mut small" style="display:block;margin-top:6px">🐦 LOADED = chirp · SPRINGING = urgent double-beep · pattern broken = low buzz · confidence flip = soft tone · 🧱 footprint trapped = wall knock. BTC sounds are low/warm two-tone; ES/NQ stay bright. Absorption/Pattern/Confidence/Footprint are shadow, uncalibrated.</span>
 </span>`:''}</span>`}
 window.toggleAlertsMenu=()=>{window._alertMenuOpen=!window._alertMenuOpen;render();};
 function saveAlertState(){try{localStorage.setItem('mv-alerts',alertsOn?'1':'0');
@@ -5907,10 +5968,14 @@ let relayBackoff=1000,relayRenderTimer=null;
 window._fpLive={};/* footprint payloads by symbol (shadow, no vote) */
 function relayApply(updates){
   if(!SEED||!updates)return;let changed=false;
+  if(updates.BTC&&updates.BTC.footprint){
+    window._fpLive.BTC={fp:updates.BTC.footprint,at:Date.now()};
+    try{fpAlertCheck('BTC',updates.BTC.footprint);}catch(e){}}
   for(const i of SEED.payload.instruments){
     const u=updates[i.symbol];if(!u||u.receivedAtMs==null)continue;
     const cur=i.exactCme||{};
-    if(u.footprint)window._fpLive[i.symbol]={fp:u.footprint,at:Date.now()};
+    if(u.footprint){window._fpLive[i.symbol]={fp:u.footprint,at:Date.now()};
+      try{fpAlertCheck(i.symbol,u.footprint);}catch(e){}}
     if(cur.receivedAtMs&&u.receivedAtMs<cur.receivedAtMs)continue;
     i.exactCme=Object.assign({},cur,u,{relayFeed:true});changed=true;
   }
@@ -5926,7 +5991,7 @@ function connectRelay(){
     let m;try{m=JSON.parse(ev.data);}catch(e){return;}
     if(m.type==='snapshot'&&m.instruments){
       const updates={};
-      for(const s of['ES','NQ']){const x=m.instruments[s];
+      for(const s of['ES','NQ','BTC']){const x=m.instruments[s];
         if(x&&x.receivedAtMs)updates[s]=x;}
       relayApply(updates);
     }else if(m.type==='tick'){relayApply(m.updates);}
@@ -7433,6 +7498,7 @@ if(!b||!b.instrument)return `<div class="card" style="border:2px solid #f59e0b">
 <div class="grid2md">${btcFibCard(p)}${btcKalshiCard(p)}</div>${btcMacroCard(p)}${btcNewsCard(p)}`;
 const i=b.instrument;
 return `${btcBanner(i,p)}
+${footprintCard(p,'BTC')}
 ${btcEnvCard(p)}
 ${goldCard(p)}
 ${readCards(p,b.environment)}
@@ -8217,20 +8283,25 @@ window._fpSym=localStorage.getItem('mv-fp-sym')||'NQ';
 window._fpWin=localStorage.getItem('mv-fp-win')||'m5';
 window.toggleFootprint=()=>{window._fpOpen=!window._fpOpen;
   localStorage.setItem('mv-fp-open',window._fpOpen?'1':'0');
-  if(mode!=='index'){window._fpOpen=true;localStorage.setItem('mv-fp-open','1');setMode('index');}
+  if(mode==='btc'){window._fpOpen=true;window._fpSym='BTC';
+    localStorage.setItem('mv-fp-open','1');
+    localStorage.setItem('mv-fp-sym','BTC');render();}
+  else if(mode!=='index'){window._fpOpen=true;localStorage.setItem('mv-fp-open','1');setMode('index');}
   else render();
   if(window._fpOpen)setTimeout(()=>{const e=document.getElementById('footprint-card');
     if(e)e.scrollIntoView({behavior:'smooth',block:'start'});},60);};
 window.setFpSym=s=>{window._fpSym=s;localStorage.setItem('mv-fp-sym',s);fpPaint();};
 window.setFpWin=w=>{window._fpWin=w;localStorage.setItem('mv-fp-win',w);fpPaint();};
 function fpMock(sym){/* Sunday preview only — labeled MOCK, replaced by live */
-  const base=sym==='NQ'?21486:7490.25,step=sym==='NQ'?1:0.25,levels=[];
+  const base=sym==='BTC'?50200:sym==='NQ'?21486:7490.25,
+    step=sym==='BTC'?25:sym==='NQ'?1:0.25,levels=[];
   const prof={poc:base-24*step,vah:base,val:base-40*step,totalVolume:0,nodes:[]};
   for(let k=20;k>=-20;k--){const price=+(base+k*step).toFixed(2);
     const near=Math.exp(-Math.pow(k+12,2)/90),lid=k===0?1:k===-1?.72:k===1?.4:0;
     const floor=k===-40?0:0;
-    const mk=f=>{const sell=Math.round((8+70*near)*f*(k>2?1.5:.7));
-      const buy=Math.round((8+70*near)*f*(k<=0?1.2:.6)+lid*74*f);
+    const unit=sym==='BTC'?0.01:1;
+    const mk=f=>{const sell=Math.round((8+70*near)*f*(k>2?1.5:.7))*unit;
+      const buy=Math.round((8+70*near)*f*(k<=0?1.2:.6)+lid*74*f)*unit;
       return{buy,sell,unknown:0,total:buy+sell,delta:buy-sell};};
     const row={price,m1:mk(.25),m5:mk(1),m15:mk(2.6),session:mk(9),
       isPoc:price===prof.poc,isVah:k===0,isVal:price===prof.val,
@@ -8242,18 +8313,24 @@ function fpMock(sym){/* Sunday preview only — labeled MOCK, replaced by live *
   return{asOfMs:Date.now(),bucketPts:step,lastPrice:base-2*step,
     sessionStartMs:Date.now()-3600000,classifiedPct:96,
     windows:{m1:win('m1'),m5:win('m5'),m15:win('m15')},levels,profile:prof,
-    absorption:{active:[{product:sym,trapped:'buyers',level:base,buyVol:199,
-      sellVol:31,window:'m5',priceProgressPts:0,shadow:true}],shadow:true,vote:false}};}
+    venue:sym==='BTC'?'Coinbase + Kraken + Bitstamp + Gemini BTC-USD (aggregated)':'CME via tastytrade',
+    ...(sym==='BTC'?{venues:{coinbase:{label:'Coinbase',status:'mock',sessionSharePct:55},kraken:{label:'Kraken',status:'mock',sessionSharePct:25},bitstamp:{label:'Bitstamp',status:'mock',sessionSharePct:12},gemini:{label:'Gemini',status:'mock',sessionSharePct:8}}}:{}),
+    absorption:{active:[{product:sym,trapped:'buyers',level:base,
+      buyVol:sym==='BTC'?1.99:199,sellVol:sym==='BTC'?0.31:31,
+      ...(sym==='BTC'?{buyUsd:99898,sellUsd:15562}:{}),
+      window:'m5',priceProgressPts:0,shadow:true}],shadow:true,vote:false}};}
 function fpPaint(){const e=document.getElementById('footprint-card');
   if(e)e.outerHTML=footprintCard(D?D.payload:null);}
-function footprintCard(p){
+function footprintCard(p,forceSym){
   if(!window._fpOpen)return'';
-  const sym=window._fpSym==='ES'?'ES':'NQ',win=window._fpWin;
+  const sym=forceSym||(['ES','NQ','BTC'].includes(window._fpSym)
+    ?window._fpSym:'NQ'),win=window._fpWin;
+  const isBtc=sym==='BTC';
   const live=window._fpLive&&window._fpLive[sym];
   const isLive=!!(live&&live.fp&&live.fp.profile&&live.fp.profile.totalVolume>0
     &&live.fp.levels&&live.fp.levels.length);
   const fp=isLive?live.fp:fpMock(sym);
-  const dec=sym==='ES'?2:0;
+  const dec=sym==='ES'?2:0,vdec=isBtc?2:0;
   const ageS=isLive?Math.max(0,Math.round((Date.now()-live.at)/1000)):null;
   const stale=isLive&&ageS>20;
   const quiet=isLive&&fp.windows&&fp.windows.m15&&fp.windows.m15.total===0;
@@ -8262,8 +8339,9 @@ function footprintCard(p){
   rows.forEach(r=>{maxCell=Math.max(maxCell,r[win].buy,r[win].sell);
     maxProf=Math.max(maxProf,r.session.total);});
   const heat=(v,rgb)=>'background:rgba('+rgb+','+(v?(.08+.5*Math.sqrt(v/maxCell)).toFixed(2):0)+')';
-  const imb=(a,b)=>a>=20&&b>0&&a/b>=3||a>=60&&b===0;
-  const cell=(v,other,rgb)=>`<div class="fpCell${imb(v,other)?' imb':''}" style="${heat(v,rgb)}">${v||'·'}</div>`;
+  const imb=isBtc?(a,b)=>a>=0.2&&b>0&&a/b>=3||a>=0.6&&b===0
+    :(a,b)=>a>=20&&b>0&&a/b>=3||a>=60&&b===0;
+  const cell=(v,other,rgb)=>`<div class="fpCell${imb(v,other)?' imb':''}" style="${heat(v,rgb)}">${v?fmt(v,vdec):'·'}</div>`;
   const grid=rows.map(r=>{const w=r[win];
     const tags=[r.isVah?'VAH':r.isVal?'VAL':r.isPoc?'POC':r.isNode?'HVN':''].filter(Boolean);
     const isLast=fp.lastPrice!=null&&Math.abs(r.price-fp.lastPrice)<=fp.bucketPts/2;
@@ -8275,23 +8353,30 @@ ${cell(w.sell,w.buy,'248,113,113')}${cell(w.buy,w.sell,'74,222,128')}
   const callout=act.length?act.slice(0,2).map(a=>`<div class="fpCallout">
 ${a.trapped==='buyers'?'🧱 Buyers trapped at '+fmt(a.level,dec)+' — short watch'
   :'🧱 Sellers trapped at '+fmt(a.level,dec)+' — long watch'}
-<span class="mut small"> · ${fmt(a.buyVol,0)} bought × ${fmt(a.sellVol,0)} sold (${a.window}) · price not moving · shadow, no vote</span></div>`).join(''):'';
+<span class="mut small"> · ${fmt(a.buyVol,vdec)}${isBtc?' BTC':''} bought × ${fmt(a.sellVol,vdec)}${isBtc?' BTC':''} sold${isBtc&&a.buyUsd!=null?' (~$'+fmt(a.buyUsd,0)+' × $'+fmt(a.sellUsd,0)+')':''} (${a.window}) · price not moving · shadow, no vote</span></div>`).join(''):'';
   const wtot=win==='session'?null:fp.windows[win];
   const delta=win==='session'?rows.reduce((s,r)=>s+r.session.delta,0):(wtot?wtot.delta:0);
   const btn=(v,label,fn,cur)=>`<button class="${cur===v?'on':'cy'}" onclick="${fn}('${v}')">${label}</button>`;
+  const venueLine=isBtc&&fp.venues?`<div class="small mut" style="margin:2px 0 6px">${Object.values(fp.venues).map(v=>{
+    const dot=v.status==='up'||v.status==='mock'?'#4ade80':v.status==='down'||v.status==='off'?'#f87171':'#fbbf24';
+    const share=v.sessionSharePct!=null?' '+fmt(v.sessionSharePct,0)+'%':'';
+    const age=v.lastPrintAgeMs!=null&&v.lastPrintAgeMs>120000?' · quiet '+Math.round(v.lastPrintAgeMs/60000)+'m':'';
+    return `<span style="color:${dot}">●</span> ${esc(v.label)}${share}${age}`;}).join(' &nbsp; ')}</div>`:'';
   return `<div class="card" id="footprint-card" style="padding:10px 14px">
 <div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
 <span class="small mut" style="letter-spacing:.08em;font-weight:700">👣 FOOTPRINT — SOLD × BOUGHT AT EACH LEVEL</span>
 <span class="small mut">${isLive?(stale?'⚠ stale '+ageS+'s':quiet?'live · no prints last 15m':'live · '+ageS+'s'):'<b style="color:var(--amb)">MOCK DATA</b> · waiting for prints'} · shadow, no vote</span></div>
 <div class="row" style="gap:6px;margin:8px 0;flex-wrap:wrap">
-${btn('NQ','NQ','setFpSym',sym)}${btn('ES','ES','setFpSym',sym)}
+${btn('NQ','NQ','setFpSym',sym)}${btn('ES','ES','setFpSym',sym)}${btn('BTC','₿ BTC','setFpSym',sym)}
 <span style="width:10px"></span>
 ${btn('m1','1m','setFpWin',win)}${btn('m5','5m','setFpWin',win)}${btn('m15','15m','setFpWin',win)}${btn('session','Session','setFpWin',win)}
-<span class="small mut" style="margin-left:auto">delta <b class="${delta>=0?'pos':'neg'}">${delta>=0?'+':''}${fmt(delta,0)}</b> · POC ${fmt(fp.profile.poc,dec)} · VAH ${fmt(fp.profile.vah,dec)} · VAL ${fmt(fp.profile.val,dec)}</span></div>
-${callout}
+<span class="small mut" style="margin-left:auto">delta <b class="${delta>=0?'pos':'neg'}">${delta>=0?'+':''}${fmt(delta,vdec)}${isBtc?' BTC':''}</b> · POC ${fmt(fp.profile.poc,dec)} · VAH ${fmt(fp.profile.vah,dec)} · VAL ${fmt(fp.profile.val,dec)}</span></div>
+${venueLine}${callout}
 <div class="fpGrid"><span class="fpH">Price</span><span class="fpH" style="text-align:center">Sold</span><span class="fpH" style="text-align:center">Bought</span><span class="fpH">Profile</span>
 ${grid}</div>
-<div class="small mut" style="margin-top:8px">Left = sold, right = bought. Bright = heavy. Amber outline = one side 3× the other. Heavy buying at the lid + price won't move = buyers trapped. Profile = session volume since relay connect${isLive&&fp.classifiedPct!=null?' · '+fmt(fp.classifiedPct,0)+'% classified':''}. Buy/sell inferred from bid/ask.</div>
+<div class="small mut" style="margin-top:8px">Left = sold, right = bought. Bright = heavy. Amber outline = one side 3× the other. Heavy buying at the lid + price won't move = buyers trapped. ${isBtc
+  ?'Coinbase + Kraken + Bitstamp + Gemini aggregated into one ladder — exact taker side from each venue. Profile = UTC-day volume since relay connect. Closer to the Kalshi composite index, but not the settlement index itself.'
+  :'Profile = session volume since relay connect'+(isLive&&fp.classifiedPct!=null?' · '+fmt(fp.classifiedPct,0)+'% classified':'')+'. Buy/sell inferred from bid/ask.'}</div>
 </div>`;
 }
 
@@ -8322,15 +8407,15 @@ const key='mv-cat-'+cnx.at+'-'+cnx.title;
 if(m<=15&&m>=-1&&!localStorage.getItem(key)){localStorage.setItem(key,'1');
  alertFire('catalyst',key,'Catalyst in ~'+Math.max(0,Math.round(m))+'m: '+cnx.title+' '+cnx.timeET,'double');}}
 if(p.btc?.instrument&&prevState.BTC&&prevState.BTC!==p.btc.instrument.signal)
- alertFire('btcSignal',p.btc.instrument.signal,'BTC → '+p.btc.instrument.signal);
+ alertFire('btcSignal',p.btc.instrument.signal,'BTC → '+p.btc.instrument.signal,null,'BTC');
 for(const i of p.instruments){
  if(prevState[i.symbol]&&prevState[i.symbol]!==i.signal)
-  alertFire('indexSignal',i.symbol+':'+i.signal,i.symbol+' → '+i.signal);
+  alertFire('indexSignal',i.symbol+':'+i.signal,i.symbol+' → '+i.signal,null,i.symbol);
  if(i.bounce&&prevBounce[i.symbol]&&prevBounce[i.symbol]!==i.bounce.state&&['ALERT','TRIGGERED','FAILED'].includes(i.bounce.state))
-  alertFire('bounce',i.symbol+':'+i.bounce.state,i.symbol+' '+i.bounce.label,'double');
+  alertFire('bounce',i.symbol+':'+i.bounce.state,i.symbol+' '+i.bounce.label,'double',i.symbol);
  const rv=i.bounce?.reversion;
  if(rv&&rv.phase&&_prevRev[i.symbol]&&_prevRev[i.symbol]!==rv.phase&&['BOUNCE WATCH','REVERTING','FAILED'].includes(rv.phase))
-  alertFire('bounce',i.symbol+':rev:'+rv.phase,i.symbol+' Reversion '+rv.phase+' '+(rv.dir==='up'?'↑':'↓'),'double');
+  alertFire('bounce',i.symbol+':rev:'+rv.phase,i.symbol+' Reversion '+rv.phase+' '+(rv.dir==='up'?'↑':'↓'),'double',i.symbol);
  if(rv&&rv.phase)_prevRev[i.symbol]=rv.phase;}
 /* Shadow alert transitions: Absorption LOADED (chirp) / SPRINGING
    (urgent double-beep), Pattern confirmed (double-beep) / broken-
@@ -8341,15 +8426,15 @@ try{const springs=[];
  for(const sp of springs){const sym=sp.sym,prev=_prevSpring[sym];
   if(prev&&prev!==sp.state){
    if(sp.state.indexOf('LOADED')===0)
-    alertFire('loaded',sym+':'+sp.state,sym+' Absorption LOADED '+(sp.dir==='up'?'↑ up bias':sp.dir==='down'?'↓ down bias':'')+' · coil '+sp.score+(sp.bias!=null?' · bias '+sp.bias:'')+' (shadow)','chirp');
+    alertFire('loaded',sym+':'+sp.state,sym+' Absorption LOADED '+(sp.dir==='up'?'↑ up bias':sp.dir==='down'?'↓ down bias':'')+' · coil '+sp.score+(sp.bias!=null?' · bias '+sp.bias:'')+' (shadow)','chirp',sym);
    else if(sp.state.indexOf('SPRINGING')===0)
-    alertFire('springing',sym+':'+sp.state,sym+' Absorption '+sp.state+' · coil '+sp.score+' (shadow)','urgent');}
+    alertFire('springing',sym+':'+sp.state,sym+' Absorption '+sp.state+' · coil '+sp.score+' (shadow)','urgent',sym);}
   _prevSpring[sym]=sp.state;
   const pat=sp.pattern;
   if(pat&&pat.state&&pat.state!=='none'){
    const pk=pat.name+':'+pat.state+':'+Math.round(pat.level||0);
    if(_prevPattern[sym]&&_prevPattern[sym]!==pk&&['confirmed','broken-through'].includes(pat.state))
-    alertFire('pattern',sym+':'+pk,sym+' Pattern: '+pat.note+' (shadow)',pat.state==='broken-through'?'buzz':'double');
+    alertFire('pattern',sym+':'+pk,sym+' Pattern: '+pat.note+' (shadow)',pat.state==='broken-through'?'buzz':'double',sym);
    _prevPattern[sym]=pk;}}}catch(e){}
 /* Confidence strike flip: only when a strike is entered and BTC
    confidence context is live; same strike + same hour only. */
@@ -8362,7 +8447,7 @@ try{const cStrike=parseFloat(localStorage.getItem('mv-conf-strike')||'');
   if(_prevConf&&_prevConf.strike===cur.strike&&_prevConf.hourKey===cur.hourKey&&
      (_prevConf.touch!==cur.touch||_prevConf.settle!==cur.settle))
    alertFire('confidence',cStrike+':'+hi.hourKey+':'+cur.touch+':'+cur.settle,
-    'Confidence $'+Math.round(cStrike)+' flip — touch '+(cur.touch?'YES':'NO')+' '+r.touch+'% · settle '+(cur.settle?'YES':'NO')+' '+r.settle+'% (shadow)','soft');
+    'Confidence $'+Math.round(cStrike)+' flip — touch '+(cur.touch?'YES':'NO')+' '+r.touch+'% · settle '+(cur.settle?'YES':'NO')+' '+r.settle+'% (shadow)','soft','BTC');
   _prevConf=cur;}else _prevConf=null;}catch(e){}
 const html=`
 <div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span> <span class="chip mono" style="border:1px solid var(--accent);color:var(--accent);vertical-align:middle" title="Build number — increments every data refresh push, like Smackers">Build ${d.build}</span> <span class="chip mono" style="border:1px solid var(--border);color:var(--dim);vertical-align:middle" title="Page version — if you see this stamp, you have the latest page">page v2026-12-23.2</span></div>

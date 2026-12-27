@@ -24,7 +24,7 @@ websocket, instead of the page waiting 1–2 minutes on GitHub file refreshes.
 |---|---|
 | `GET /health` | feed status (`up`/`stale`/`down`/`mock`), last-event age, contracts, client count |
 | `GET /snapshot` | current exact snapshot, same instrument shape as `exact_cme.json`, plus per-instrument `footprint` and top-level `absorptionLog` |
-| `WS /ws` | `snapshot` on connect, then coalesced `tick` pushes (≤10/sec; `updates.<ES\|NQ>.footprint` attached ~1/sec when it changes), `candleClose`, `status` |
+| `WS /ws` | `snapshot` on connect, then coalesced `tick` pushes (≤10/sec; `updates.<ES\|NQ\|BTC>.footprint` attached ~1/sec when it changes), `candleClose`, `status` |
 
 ## Footprint + absorption (shadow, display only)
 
@@ -49,6 +49,27 @@ change**. Caveats: aggressor side is inferred, not an exchange flag;
 `acceptAggregationPeriod: 0.1` may merge prints inside 100ms (size sums
 per level stay valid). Memory is bounded (≤250k rolling prints and
 ≤4k session levels per product, 100-entry alert log).
+
+**BTC footprint** rides the same shape (`instruments.BTC.footprint`,
+`updates.BTC.footprint`) aggregating FOUR public trade websockets
+(no auth) into one ladder: Coinbase (`wss://advanced-trade-ws.coinbase.com`,
+`market_trades` BTC-USD), Kraken (`wss://ws.kraken.com/v2`, `trade`
+BTC/USD), Bitstamp (`wss://ws.bitstamp.net`, `live_trades_btcusd`),
+Gemini (`wss://ws.gemini.com`, `btcusd@trade`). Taker side exact per
+venue (docs + live smoke): Coinbase `side` = **maker** (invert),
+Kraken `side` = **taker** (as-is), Bitstamp `type` 0/1 = **taker**
+buy/sell (as-is), Gemini `m` = buyer-is-maker (invert) — method
+`taker`, no quote-rule inference. Buckets are $25 (41-row ladder spans
+~$1,025 at ~$50k); session = UTC day (profile rolls at UTC midnight,
+rolling windows survive; from relay connect if later). Absorption
+priors rechecked for aggregated volume: ≥3 BTC one-sided (~$150k,
+was ≥2 Coinbase-only) and ≤$25 progress, uncalibrated; alerts carry
+`buyUsd`/`sellUsd`. Four venues are closer to the Kalshi composite
+index but not the settlement index itself. Fail-open per venue: any
+venue down/reconnecting never touches the others or ES/NQ
+(per-venue status/share/last-print age in `btcFeed.venues` +
+footprint `venues` + `/health` `btcVenues`; `MV_BTC_FEED=off`
+disables all four).
 
 CORS/origin allowlist defaults to `https://fresh90211.github.io` + `https://marketvision.up.railway.app` + localhost
 (`MV_ALLOWED_ORIGINS` to change). Auto-reconnect with backoff re-mints the
