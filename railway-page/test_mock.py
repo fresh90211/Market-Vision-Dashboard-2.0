@@ -117,11 +117,14 @@ try:
                    and h["whopGate"]["configured"] is True))
     status, headers, body = get(op, base + "/")
     checks.append(("unauthenticated locked page",
-                   status == 401 and b"See the market clearly" in body
+                   status == 401 and b"See the market clearly. Trade with a plan." in body
                    and b"$19.99" in body and b"Log in with Whop" in body
                    and b"whop.com/market-vision-e8d1" in body))
     status, _, _ = get(op, base + "/data.json")
     checks.append(("unauthenticated asset 401", status == 401))
+    status, headers, body = get(op, base + "/logo.jpg")
+    checks.append(("logo route open unauthenticated",
+                   status == 200 and body[:2] == b"\xff\xd8"))
 
     op, status, _, _ = login_as("user_member")
     checks.append(("member callback redirects home", status == 302))
