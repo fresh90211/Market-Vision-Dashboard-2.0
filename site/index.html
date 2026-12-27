@@ -5871,7 +5871,8 @@ try{const r2=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',heade
 if(v){const e=document.getElementById('live-BTC');if(e){const old=livePx.BTC;e.textContent='$'+fmt(v,0);
 if(old&&v!==old){e.classList.remove('tickup','tickdn');void e.offsetWidth;e.classList.add(v>old?'tickup':'tickdn');}}livePx.BTC=v;}}catch(e){}
 }catch(e){}}
-async function load(){try{const r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});SEED=await r.json();applyLive();liveTick();}
+const MV_SEED_URL='https://seed-production-5efb4d15.up.railway.app/seed.json';
+async function load(){try{let r=null;if(MV_SEED_URL){try{r=await fetch(MV_SEED_URL+'?v='+Date.now(),{cache:'no-store'});if(!r.ok)r=null;}catch(e){r=null;}}if(!r)r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});SEED=await r.json();applyLive();liveTick();}
 catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';}}
 /* Exact-headline fast path: poll exact_cme.json every 15s. A newer exact
  * snapshot updates ONLY the exact headline/bid/ask/age (via re-render with
