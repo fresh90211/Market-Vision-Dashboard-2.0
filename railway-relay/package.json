@@ -1,0 +1,1 @@
+{"dependencies":{"ws":"^8.18.0"},"description":"Live exact-CME tick relay (tastytrade DXLink -> dashboard websocket). Read-only, analysis/display only.","engines":{"node":">=22"},"main":"server.js","name":"market-vision-railway-relay","private":true,"scripts":{"mock":"MV_RELAY_MOCK=1 node server.js","start":"node server.js","test":"node test_mock.js"},"version":"1.0.0"}
