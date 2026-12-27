@@ -25,7 +25,8 @@ async function run(port, env) {
 /* ---- unit: footprint classification / buckets / POC / absorption ---- */
 const { classifyTrade, Footprint, onCoinbaseTrade, onKrakenTrade,
         onBitstampTrade, onGeminiTrade, footprints, btcVenuesBlock,
-        btcFeedBlock } = require('./server.js');
+        btcFeedBlock, gradeLog, gradeSuppressed, gradeOnFlag, gradeOnTrade,
+        gradeSummary } = require('./server.js');
 check('classify buy at ask (quote)',
   classifyTrade(100, 99.75, 100, 100, 99.5, 'sell').side === 'buy');
 check('classify sell at bid (quote)',
@@ -243,6 +244,32 @@ check('breakout m5 progress recorded',
         snap2.instruments.ES.last === null && snap2.feed.status === 'down');
   proc.kill();
 
+
+  /* footprint evidence grading: synthetic lifecycle */
+  const gt0 = 1700000000000;
+  const g1 = gradeOnFlag({ product: 'NQ', trapped: 'buyers', level: 21486,
+    lastPrice: 21486, window: 'm5', buyVol: 199, sellVol: 20, ts: gt0 });
+  gradeOnTrade('NQ', 21492, gt0 + 60000);            // +6 adverse first
+  gradeOnTrade('NQ', 21448, gt0 + 30 * 60000);       // -38 by +30m
+  gradeOnTrade('NQ', 21450, gt0 + 60 * 60000);       // -36 by +60m
+  check('grade buyers-trapped worked, MFE/MAE/horizons',
+    g1.outcome === 'worked' && g1.mae === 6 && g1.mfe === 38 &&
+    g1.moves.m30 === 38 && g1.moves.m60 === 36, JSON.stringify(g1));
+  const g2 = gradeOnFlag({ product: 'BTC', trapped: 'sellers', level: 49800,
+    lastPrice: 49810, window: 'm5', buyVol: 0.3, sellVol: 2.4,
+    buyUsd: 14940, sellUsd: 119520, ts: gt0 });
+  gradeOnTrade('BTC', 49640, gt0 + 120000);          // accepted through floor
+  check('grade sellers-trapped accepted-through = failed',
+    g2.outcome.startsWith('failed — accepted') && g2.invalidatedAtMs != null);
+  const gs = gradeSummary();
+  check('grade summary by instrument + suppressed counter',
+    gs.NQ.worked >= 1 && gs.BTC.graded >= 1 &&
+    typeof gradeSuppressed.NQ === 'number', JSON.stringify(gs));
+  const { footprintGradesBlock } = require('./server.js');
+  const gradesEp = footprintGradesBlock();
+  check('footprint-grades endpoint shape (spawned relay)',
+    !!gradesEp && gradesEp.shadow === true && gradesEp.vote === false &&
+    Array.isArray(gradesEp.grades) && !!gradesEp.summary);
   console.log(failures ? failures + ' FAILURES' : 'ALL PASS');
   process.exit(failures ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

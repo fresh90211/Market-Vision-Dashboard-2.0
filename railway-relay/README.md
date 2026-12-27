@@ -23,6 +23,7 @@ websocket, instead of the page waiting 1–2 minutes on GitHub file refreshes.
 | Route | What |
 |---|---|
 | `GET /health` | feed status (`up`/`stale`/`down`/`mock`), last-event age, contracts, client count |
+| `GET /footprint-grades` | fired absorption flags graded off relay prints (MFE/MAE, +15/+30/+60m, acceptance invalidation, outcome; shadow/no vote) + suppressed counts; collector persists |
 | `GET /snapshot` | current exact snapshot, same instrument shape as `exact_cme.json`, plus per-instrument `footprint` and top-level `absorptionLog` |
 | `WS /ws` | `snapshot` on connect, then coalesced `tick` pushes (≤10/sec; `updates.<ES\|NQ\|BTC>.footprint` attached ~1/sec when it changes), `candleClose`, `status` |
 

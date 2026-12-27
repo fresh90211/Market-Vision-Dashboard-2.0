@@ -99,6 +99,7 @@ function snapshot() {
     feed: { ...feed, ageMs: feed.lastEventAtMs ? Date.now() - feed.lastEventAtMs : null },
     instruments,
     absorptionLog: absorptionLog.slice(-20),
+    footprintGrades: { summary: gradeSummary(), suppressed: { ...gradeSuppressed } },
     btcFeed: btcFeedBlock(),
   };
 }
@@ -177,6 +178,79 @@ const ABSORPTION_PRIORS = {                   // UNCALIBRATED priors
   valueAreaShare: 0.70,
 };
 const absorptionLog = [];                     // bounded, newest last
+
+/* ---- footprint evidence grading (Fresh Dec 27 2026, shadow/no vote) ----
+ * Every FIRED absorption flag is graded off the relay's own subsequent
+ * prints: entry/level/side, MFE/MAE (pts; BTC $), +15/+30/+60m move,
+ * acceptance-through-level invalidation, outcome label. Cooldown-
+ * suppressed re-fires are counted, not graded (flicker must not inflate
+ * n). Relay memory is bounded; durability = footprint_grade_collector.py
+ * polling GET /footprint-grades every 5m into footprint_grade_log.json
+ * (spring_meter_logger pattern), which report_card.js reads. A relay
+ * restart loses only flags not yet collected (<5m). Thresholds below
+ * are uncalibrated priors, same status as ABSORPTION_PRIORS. */
+const GRADE_HORIZONS_MIN = [15, 30, 60];
+const GRADE_WORKED_MIN = { ES: 2, NQ: 8, BTC: 100 };   // favorable pts/$ by +60m
+const GRADE_ACCEPT_PTS = { ES: 2, NQ: 10, BTC: 150 };  // trade this far through level = accepted, idea wrong
+const GRADE_LOG_MAX = 500;
+const gradeLog = [];             // fired flags, newest last
+const gradeSuppressed = { ES: 0, NQ: 0, BTC: 0 };  // cooldown-suppressed count
+let gradeSeq = 0;
+function gradeOnFlag(alert) {
+  const dir = alert.trapped === 'buyers' ? -1 : 1;  // trapped buyers -> short watch
+  const g = { id: alert.product + '-' + alert.ts + '-' + (++gradeSeq),
+    product: alert.product, trapped: alert.trapped, dir,
+    level: alert.level, entry: alert.lastPrice, window: alert.window,
+    buyVol: alert.buyVol, sellVol: alert.sellVol,
+    ...(alert.buyUsd != null ? { buyUsd: alert.buyUsd, sellUsd: alert.sellUsd } : {}),
+    firedAtMs: alert.ts, mfe: 0, mae: 0, mfeAtMs: null, maeAtMs: null,
+    moves: {}, invalidatedAtMs: null, outcome: 'pending', shadow: true, vote: false };
+  gradeLog.push(g);
+  if (gradeLog.length > GRADE_LOG_MAX) gradeLog.splice(0, gradeLog.length - GRADE_LOG_MAX);
+  return g;
+}
+function gradeOnTrade(product, price, atMs) {
+  for (const g of gradeLog) {
+    if (g.product !== product || g.outcome !== 'pending') continue;
+    const fav = r2(g.dir * (price - g.entry));
+    if (fav > g.mfe) { g.mfe = fav; g.mfeAtMs = atMs; }
+    if (-fav > g.mae) { g.mae = r2(-fav); g.maeAtMs = atMs; }
+    for (const h of GRADE_HORIZONS_MIN)
+      if (g.moves['m' + h] == null && atMs >= g.firedAtMs + h * 60000)
+        g.moves['m' + h] = fav;
+    const accept = GRADE_ACCEPT_PTS[product] || 2;
+    const through = g.trapped === 'buyers'
+      ? price >= g.level + accept
+      : price <= g.level - accept;
+    if (through && g.invalidatedAtMs == null) {
+      g.invalidatedAtMs = atMs; g.outcome = 'failed — accepted through level';
+    } else if (g.moves.m60 != null) {
+      g.outcome = g.moves.m60 >= (GRADE_WORKED_MIN[product] || 0)
+        ? 'worked' : (g.moves.m60 <= -(GRADE_WORKED_MIN[product] || 0)
+          ? 'failed — went the other way' : 'flat / no follow-through');
+    }
+  }
+}
+function gradeSummary() {
+  const by = {};
+  for (const p of ['ES', 'NQ', 'BTC']) {
+    const done = gradeLog.filter(g => g.product === p && g.outcome !== 'pending');
+    const worked = done.filter(g => g.outcome === 'worked').length;
+    const avg = a => a.length ? r2(a.reduce((x, y) => x + y, 0) / a.length) : null;
+    by[p] = { fired: gradeLog.filter(g => g.product === p).length,
+      graded: done.length, worked,
+      hitRate: done.length ? r2(100 * worked / done.length) : null,
+      avgMfe: avg(done.map(g => g.mfe)), avgMae: avg(done.map(g => g.mae)),
+      suppressed: gradeSuppressed[p] };
+  }
+  return by;
+}
+function footprintGradesBlock() {
+  return { asOfMs: Date.now(), shadow: true, vote: false,
+    note: 'uncalibrated priors; graded off relay prints; collector persists to footprint_grade_log.json',
+    summary: gradeSummary(), suppressed: { ...gradeSuppressed },
+    grades: gradeLog.slice(-200) };
+}
 
 function classifyTrade(price, bid, ask, quoteAgeMs, prevPrice, prevSide) {
   if (bid != null && ask != null && ask >= bid && bid > 0 &&
@@ -259,6 +333,7 @@ class Footprint {
     this.prevPrice = price;
     if (side === 'buy' || side === 'sell') this.prevSide = side;
     this.lastPrice = price;
+    gradeOnTrade(this.product, price, atMs);
     return { side, method, level };
   }
   pruneSession() {
@@ -445,9 +520,10 @@ class Footprint {
         if (nowMs - (this.lastAlertAt.get(key) || 0) >= P.cooldownMs) {
           this.lastAlertAt.set(key, nowMs);
           absorptionLog.push(alert);
+          gradeOnFlag(alert);
           if (absorptionLog.length > ABSORPTION_LOG_MAX)
             absorptionLog.splice(0, absorptionLog.length - ABSORPTION_LOG_MAX);
-        }
+        } else gradeSuppressed[this.product]++;
       }
     });
     return active;
@@ -999,12 +1075,16 @@ const server = http.createServer((req, res) => {
         'feed down/stale — dashboard keeps GitHub seed + exact_cme.json polling',
     }));
   }
+  if (path === '/footprint-grades') {
+    res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
+    return res.end(JSON.stringify(footprintGradesBlock()));
+  }
   if (path === '/snapshot') {
     res.writeHead(200, { 'Content-Type': 'application/json', ...cors });
     return res.end(JSON.stringify(snapshot()));
   }
   res.writeHead(200, { 'Content-Type': 'text/plain', ...cors });
-  res.end('Market Vision relay. GET /health, GET /snapshot, WS /ws\n');
+  res.end('Market Vision relay. GET /health, GET /snapshot, GET /footprint-grades, WS /ws\n');
 });
 
 const wss = new WebSocketServer({ noServer: true });
@@ -1043,4 +1123,5 @@ module.exports = { classifyTrade, Footprint, footprints, footprintBlock,
                    ABSORPTION_PRIORS, absorptionLog, snapshot, instruments,
                    onCoinbaseTrade, onKrakenTrade, onBitstampTrade,
                    onGeminiTrade, onBtcTrade, btcFeed, btcVenues,
-                   btcFeedBlock, btcVenuesBlock };
+                   btcFeedBlock, btcVenuesBlock, gradeLog, gradeSuppressed, gradeOnFlag,
+                   gradeOnTrade, gradeSummary, footprintGradesBlock };
