@@ -6,6 +6,9 @@ users/{id}/access/{prod}) and the page server on 18099 pointed at it.
 Member user_member -> customer; user_admin -> admin; anyone else no_access.
 No real secrets, no external network.
 """
+import base64
+import hashlib
+import hmac
 import http.cookiejar
 import json
 import os
@@ -109,19 +112,56 @@ try:
         except Exception:
             time.sleep(0.2)
     checks = []
+    def preview_cookie(start):
+        key = hashlib.sha256(b"mv-whop-gate|test-secret|test-key").digest()
+        body = base64.urlsafe_b64encode(json.dumps(
+            {"preview_start": start, "exp": time.time() + 30 * 86400},
+            separators=(",", ":")).encode()).rstrip(b"=").decode()
+        sig = base64.urlsafe_b64encode(
+            hmac.new(key, body.encode(), hashlib.sha256).digest()
+        ).rstrip(b"=").decode()
+        return f"mv_preview={body}.{sig}"
+
+    def get_cookie(url, cookie):
+        req = urllib.request.Request(url, headers={"Cookie": cookie})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, e.read()
+
     op = opener()
     status, _, body = get(op, base + "/health")
     h = json.loads(body)
     checks.append(("health up + gate configured",
                    status == 200 and h["status"] == "up"
                    and h["whopGate"]["configured"] is True))
+    status, _, _ = get(opener(), base + "/data.json")
+    checks.append(("asset without preview cookie 401 (no mint)", status == 401))
     status, headers, body = get(op, base + "/")
-    checks.append(("unauthenticated locked page",
-                   status == 401 and b"See the market clearly. Trade with a plan." in body
-                   and b"$19.99" in body and b"Log in with Whop" in body
-                   and b"whop.com/market-vision-e8d1" in body))
+    checks.append(("first visit = preview dashboard + banner + cookie",
+                   status == 200 and b"MV_SEED_URL" in body
+                   and b"Free preview" in body and b"5:00" in body
+                   and "mv_preview=" in (headers.get("Set-Cookie") or "")
+                   and headers.get("X-MV-Gate") == "preview"))
+    status, headers, body = get(op, base + "/")
+    checks.append(("refresh keeps preview, no new cookie (start fixed)",
+                   status == 200 and b"Free preview" in body
+                   and "mv_preview=" not in (headers.get("Set-Cookie") or "")))
     status, _, _ = get(op, base + "/data.json")
-    checks.append(("unauthenticated asset 401", status == 401))
+    checks.append(("preview asset passes gate (502 upstream dead, not 401)",
+                   status == 502))
+    status, _, body = get(op, base + "/trading-plan.html")
+    checks.append(("preview subpage stays locked",
+                   status == 401 and b"Log in with Whop" in body))
+    expired = preview_cookie(time.time() - 3600)
+    status, _, body = get_cookie(base + "/", expired)
+    checks.append(("expired preview locked page",
+                   status == 401 and b"free preview has ended" in body
+                   and b"See the market clearly. Trade with a plan." in body
+                   and b"$19.99" in body and b"Log in with Whop" in body))
+    status, _, _ = get_cookie(base + "/data.json", expired)
+    checks.append(("expired preview asset 401", status == 401))
     status, headers, body = get(op, base + "/logo.jpg")
     checks.append(("logo route open unauthenticated",
                    status == 200 and body[:2] == b"\xff\xd8"))
@@ -129,8 +169,9 @@ try:
     op, status, _, _ = login_as("user_member")
     checks.append(("member callback redirects home", status == 302))
     status, headers, body = get(op, base + "/")
-    checks.append(("member gets dashboard (bundled fallback)",
+    checks.append(("member gets dashboard, no preview banner",
                    status == 200 and b"MV_SEED_URL" in body
+                   and b"Free preview" not in body
                    and headers.get("X-MV-Page-Source") == "bundled"))
     status, _, _ = get(op, base + "/../server.py")
     checks.append(("traversal blocked for member", status in (400, 404)))
@@ -143,8 +184,9 @@ try:
     op, status, _, body = login_as("user_stranger")
     checks.append(("non-member rejected at callback",
                    status == 401 and b"active Market" in body))
-    status, _, _ = get(op, base + "/")
-    checks.append(("non-member still locked", status == 401))
+    status, _, body = get(op, base + "/")
+    checks.append(("non-member gets free preview (not member access)",
+                   status == 200 and b"Free preview" in body))
 
     op, _, _, _ = login_as("user_member")
     get(op, base + "/auth/logout")

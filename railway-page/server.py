@@ -21,6 +21,15 @@ Auth flow (Whop docs: Add Sign In with Whop; SaaS; Check User Access):
                         expired membership loses the page within ~5 minutes.
   GET /auth/logout   -> clears the session cookie.
 
+Free preview (Fresh-approved 2026-12-27): an unauthenticated first visit
+to / mints a signed mv_preview cookie (start timestamp, kept 30 days) and
+serves the dashboard with a countdown banner for MV_PREVIEW_MINUTES
+(default 5). Refresh/revisit does not restart it; after expiry the locked
+page returns. Only the JSON files the dashboard itself fetches
+(data.json, earnings.json, exact_cme.json) are served during preview;
+subpages stay locked. Clearing cookies / incognito resets the preview —
+inherent to a cookie, no fingerprinting. Members never see the banner.
+
 Env (Railway page service Variables; values never in code/chat):
   WHOP_API_KEY        account API key, read-only (already set by Fresh)
   WHOP_CLIENT_ID      OAuth app client id (app_...)   [Fresh to add]
@@ -73,8 +82,14 @@ WHOP_API_VERSION_DATE = os.environ.get("WHOP_API_VERSION_DATE", "2026-12-23")
 
 SESSION_COOKIE = "mv_session"
 OAUTH_COOKIE = "mv_oauth"
+PREVIEW_COOKIE = "mv_preview"
 SESSION_SECONDS = 12 * 3600
 ACCESS_CACHE_SECONDS = 300
+PREVIEW_MINUTES = max(0.0, float(os.environ.get("MV_PREVIEW_MINUTES", "5") or 5))
+PREVIEW_SECONDS = PREVIEW_MINUTES * 60
+PREVIEW_COOKIE_SECONDS = 30 * 24 * 3600
+# Only what the dashboard page itself fetches same-origin to render.
+PREVIEW_ASSETS = {"/data.json", "/earnings.json", "/exact_cme.json"}
 
 _lock = threading.Lock()
 _cache = {"html": None, "fetched_at": 0.0, "source": "bundled", "last_error": None}
@@ -395,6 +410,26 @@ Analysis tool only. Not financial advice. No outcome guaranteed.</p>
 </div></body></html>""".encode()
 
 
+def preview_banner(remaining):
+    mins, secs = divmod(max(0, int(remaining)), 60)
+    return f"""<div id="mv-preview-banner" style="position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#0b0f14;color:#f2ead9;border-top:2px solid #e8762c;padding:10px 14px;display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap;font-family:system-ui,-apple-system,sans-serif;font-size:15px">
+<span>Free preview — <b id="mv-preview-left">{mins}:{secs:02d}</b> left</span>
+<a href="{html_lib.escape(WHOP_CHECKOUT_URL, quote=True)}" style="color:#fff;background:#e8762c;padding:8px 14px;border-radius:8px;text-decoration:none;font-weight:700">Get access on Whop</a>
+<a href="/auth/login" style="color:#2dd4bf;text-decoration:none;font-weight:700">Log in</a>
+</div>
+<script>(function(){{var left={int(remaining)};var el=document.getElementById("mv-preview-left");
+var t=setInterval(function(){{left-=1;if(left<=0){{clearInterval(t);location.reload();return;}}
+el.textContent=Math.floor(left/60)+":"+("0"+(left%60)).slice(-2);}},1000);}})();</script>""".encode()
+
+
+def inject_banner(html, remaining):
+    banner = preview_banner(remaining)
+    idx = html.lower().rfind(b"</body>")
+    if idx == -1:
+        return html + banner
+    return html[:idx] + banner + html[idx:]
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
@@ -458,6 +493,31 @@ class Handler(BaseHTTPRequestHandler):
         uid = self._session_user()
         return bool(uid) and check_access(uid)
 
+    def _preview(self, mint=False):
+        """(state, remaining, set_cookie) — state: active|expired|none.
+
+        mint=True (dashboard page only) starts the preview on first visit.
+        A valid cookie's start never moves, so refresh can't reset it.
+        """
+        if not gate_configured() or PREVIEW_SECONDS <= 0:
+            return "none", 0, None
+        now = time.time()
+        payload = read_token(self._cookie(PREVIEW_COOKIE) or "")
+        start = payload.get("preview_start") if payload else None
+        if not isinstance(start, (int, float)):
+            if not mint:
+                return "none", 0, None
+            start = now
+            token = make_token({"preview_start": start,
+                                "exp": now + PREVIEW_COOKIE_SECONDS})
+            cookie = self._set_cookie(PREVIEW_COOKIE, token,
+                                      PREVIEW_COOKIE_SECONDS)
+            return "active", PREVIEW_SECONDS, cookie
+        remaining = start + PREVIEW_SECONDS - now
+        if remaining > 0:
+            return "active", remaining, None
+        return "expired", 0, None
+
     def do_HEAD(self):
         self.do_GET()
 
@@ -480,6 +540,7 @@ class Handler(BaseHTTPRequestHandler):
                     "clientSecret": bool(WHOP_CLIENT_SECRET),
                     "productId": bool(WHOP_PRODUCT_ID),
                 },
+                "previewMinutes": PREVIEW_MINUTES,
             }).encode()
             return self._send(200, body, "application/json")
         if path == "/logo.jpg":
@@ -489,14 +550,37 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/auth/callback":
             return self._auth_callback(urllib.parse.parse_qs(parsed.query))
         if path == "/auth/logout":
-            return self._redirect("/", [self._set_cookie(SESSION_COOKIE, "", 0)])
+            now = time.time()
+            burned = make_token({"preview_start": now - PREVIEW_SECONDS - 1,
+                                 "exp": now + PREVIEW_COOKIE_SECONDS})
+            return self._redirect("/", [
+                self._set_cookie(SESSION_COOKIE, "", 0),
+                self._set_cookie(PREVIEW_COOKIE, burned,
+                                 PREVIEW_COOKIE_SECONDS)])
         if not self._authorized():
             if path in ("/", "/index.html"):
+                state, remaining, cookie = self._preview(mint=True)
+                if state == "active":
+                    html, source = current_index()
+                    extra = {"X-MV-Page-Source": source, "X-MV-Gate": "preview"}
+                    if cookie:
+                        extra["Set-Cookie"] = cookie
+                    return self._send(200, inject_banner(html, remaining),
+                                      "text/html; charset=utf-8", extra)
+                note = ("Your free preview has ended." if state == "expired"
+                        else "")
+                return self._send(401, locked_page(note),
+                                  "text/html; charset=utf-8",
+                                  {"X-MV-Gate": "locked"})
+            if path in PREVIEW_ASSETS and self._preview()[0] == "active":
+                pass  # fall through to the proxy below
+            elif path.endswith(".html"):
                 return self._send(401, locked_page(),
                                   "text/html; charset=utf-8",
                                   {"X-MV-Gate": "locked"})
-            return self._send(401, b'{"error":"membership required"}',
-                              "application/json", {"X-MV-Gate": "locked"})
+            else:
+                return self._send(401, b'{"error":"membership required"}',
+                                  "application/json", {"X-MV-Gate": "locked"})
         if path in ("/", "/index.html"):
             html, source = current_index()
             return self._send(200, html, "text/html; charset=utf-8",
