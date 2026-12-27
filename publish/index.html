@@ -8195,8 +8195,10 @@ ${q&&q.chart?`<canvas id="cowboy-chart-qs" style="width:100%;height:200px;displa
    NO signal/grade/sizing/ORB/Market Status/Cowboy impact. Same
    absorption-coil read as the BTC Absorption Meter (quiet coil on a shelf,
    volume gathers, springs the other way; shelf dictates direction),
-   adapted to ES/NQ scale. Proxy candles (Hyperliquid xyz) — display/
-   shadow only, never a signal input. Thresholds uncalibrated priors.
+   adapted to ES/NQ scale. Exact tastytrade 1m candles (relay candles1m)
+   preferred (Fresh Dec 27); Hyperliquid xyz proxy candles only as a
+   labeled fallback when exact is absent/stale/partial. Display/shadow
+   only, never a signal input. Thresholds uncalibrated priors.
    LOADED episodes log to localStorage per symbol, grade +5m/+15m approx
    from later renders. Standalone logger: spring_meter_logger.py. */
 function indexSpringSession(p,now){
@@ -8217,17 +8219,50 @@ function indexSpring(i,p,nowOverride){
  const base={sym,dec,session:sess,score:null,state:'NO DATA',dir:'none',
   shelf:null,coilHi:null,coilLo:null,coilMins:0,px:null,parts:null,bias:null,biasNote:'',biasParts:[],biasFactors:'',
   shelfNotes:[],hasVolume:false,volRatio:null,volBps:null,atrRatio:null,
-  netPct:null,ageMin:null,pattern:null,
-  reason:'Not enough 1m proxy candles yet.'};
+  netPct:null,ageMin:null,pattern:null,source:'none',
+  sourceLabel:'no candles yet',
+  reason:'Not enough 1m candles yet (exact or proxy).'};
  if(!i||(sym!=='ES'&&sym!=='NQ'))return base;
- const c1=(i.candles1m||[]).map(c=>Array.isArray(c)?c:
+ const norm=arr=>(arr||[]).map(c=>Array.isArray(c)?c:
    (c&&typeof c==='object'?[c.t,c.o,c.h,c.l,c.c,c.v||0]:null))
-  .filter(c=>c&&isFinite(+c[0])&&isFinite(+c[4])&&+c[4]>0)
-  .sort((a,b)=>+a[0]-+b[0]);
- if(c1.length<40)return base;
+  .filter(c=>c&&isFinite(+c[0])&&isFinite(+c[1])&&isFinite(+c[2])&&
+   isFinite(+c[3])&&isFinite(+c[4])&&+c[4]>0&&+c[0]<=now+60000)
+  .sort((a,b)=>+a[0]-+b[0])
+  .filter((c,k,a)=>k===0||+c[0]!==+a[k-1][0]);
+ const proxyC=norm(i.candles1m);
+ const ex=i.exactCme||{};
+ const exactC=norm(ex.candles1m);
+ const ageOf=a=>a.length?(now-(+a.at(-1)[0]+60000))/60000:Infinity;
+ /* Exact window must be near-continuous over the coil lookback; a relay
+    gap that backfill didn't fill = partial, proxy fallback labeled. */
+ const tail=exactC.slice(-63);
+ const exactGaps=tail.length>1?Math.round((+tail.at(-1)[0]-+tail[0][0])/60000)+1-tail.length:0;
+ const exactFresh=exactC.length>=40&&ageOf(exactC)<=5&&exactGaps<=3&&
+  (!ex.receivedAtMs||now-ex.receivedAtMs<=7*60000);
+ let c1,source,sourceLabel;
+ if(exactFresh){c1=exactC;source='exact-cme';
+  sourceLabel='exact CME tastytrade 1m candles';}
+ else if(proxyC.length>=40){c1=proxyC;source='proxy-fallback';
+  sourceLabel=exactC.length>=40
+   ?'⚠ exact '+(exactGaps>3?'partial':'stale')+' — proxy fallback candles'
+   :'⚠ exact unavailable — proxy fallback candles';}
+ else if(exactC.length>=40){c1=exactC;source='exact-cme';
+  sourceLabel='exact CME tastytrade 1m candles';}
+ else{base.sourceLabel=exactC.length
+   ?'exact candles building ('+exactC.length+'/40) — proxy thin too'
+   :'exact unavailable — proxy candles thin';
+  base.reason='Not enough 1m candles yet — exact '+exactC.length+
+   ', proxy '+proxyC.length+' (need 40).';return base;}
+ base.source=source;base.sourceLabel=sourceLabel;
  const lastT=+c1.at(-1)[0];
  const ageMin=(now-(lastT+60000))/60000; /* minutes past last candle close */
- base.ageMin=ageMin;base.px=livePx[sym]||i.price||+c1.at(-1)[4];
+ base.ageMin=ageMin;
+ /* Exact candles are futures-scale; proxy price/livePx is offset by
+    futuresShift — never mix scales for px or shelf references. */
+ const shift=(source==='exact-cme'&&isFinite(+i.futuresShift))?+i.futuresShift:0;
+ base.px=source==='exact-cme'
+  ?(ex.last!=null&&isFinite(+ex.last)?+ex.last:+c1.at(-1)[4])
+  :(livePx[sym]||i.price||+c1.at(-1)[4]);
  /* Stale self-neutralizes: never show a live-looking score on old candles */
  if(ageMin>5){base.state='STALE';
   base.reason='Last candle '+Math.round(ageMin)+'m ago — no score on stale data.';
@@ -8264,16 +8299,22 @@ function indexSpring(i,p,nowOverride){
  const coilPx=+coil.at(-1)[4];
  let up=0,down=0;const shelfNotes=[];
  const f=v=>fmt(v,dec);
- if(i.vwap){if(coilPx>=i.vwap){up+=2;shelfNotes.push('coil above VWAP '+f(i.vwap));}
-  else{down+=2;shelfNotes.push('coil below VWAP '+f(i.vwap));}}
- const o=i.orb||{};
+ const vwapRef=i.vwap!=null?i.vwap+(i.envSource==='exact-cme'?0:shift):null;
+ if(vwapRef){if(coilPx>=vwapRef){up+=2;shelfNotes.push('coil above VWAP '+f(vwapRef));}
+  else{down+=2;shelfNotes.push('coil below VWAP '+f(vwapRef));}}
+ const orbShift=(i.orb&&i.orb.source==='exact-cme')?0:shift;
+ const o=i.orb?Object.assign({},i.orb,{
+  high:i.orb.high!=null?i.orb.high+orbShift:null,
+  low:i.orb.low!=null?i.orb.low+orbShift:null,
+  mid:i.orb.mid!=null?i.orb.mid+orbShift:null}):{};
  if(o.high!=null&&o.low!=null){
   const w=o.isCurrentSession?2:1,tag=o.isCurrentSession?'ORB':'prior-session ORB';
   if(coilPx>=o.high){up+=w;shelfNotes.push('coil above '+tag+' high '+f(o.high));}
   else if(coilPx<=o.low){down+=w;shelfNotes.push('coil below '+tag+' low '+f(o.low));}
   else if(o.mid!=null&&coilPx>=o.mid){up+=1;shelfNotes.push('inside '+tag+', upper half — '+tag+' low '+f(o.low)+' is the shelf');}
   else{down+=1;shelfNotes.push('inside '+tag+', lower half — '+tag+' high '+f(o.high)+' is the ceiling');}}
- const lvl=n=>{const L=(i.levels||[]).find(x=>x&&x.name===n);return L&&isFinite(+L.price)?+L.price:null;};
+ const lvl=n=>{const L=(i.levels||[]).find(x=>x&&x.name===n);
+  return L&&isFinite(+L.price)?+L.price+(i.envSource==='exact-cme'?0:shift):null;};
  const near=px*0.0004; /* within 4bp counts as at the level */
  [['Prior day low','prior day low'],['Prior day close','prior day close'],
   ['Overnight low','overnight low']].forEach(([n,lbl])=>{const v=lvl(n);
@@ -8324,8 +8365,10 @@ function indexSpring(i,p,nowOverride){
    :'Quiet coil, direction undecided.');
  let msState=null;try{msState=marketStatus(p,now).state;}catch(e){}
  const pattern=springPattern(c1,px,sym);
- const biasR=springBias({sym,dir,px,candles:c1,vwap:i.vwap,ema21:i.ema?.m5?.[1],ema50:i.ema?.m5?.[2],
-  orb:i.orb,envScore:p?.environment?.score,statusState:msState,now,
+ const biasR=springBias({sym,dir,px,candles:c1,vwap:vwapRef,
+  ema21:i.ema?.m5?.[1]!=null?i.ema.m5[1]+shift:null,
+  ema50:i.ema?.m5?.[2]!=null?i.ema.m5[2]+shift:null,
+  orb:o,envScore:p?.environment?.score,statusState:msState,now,
   priorEpisodes:springPriorEpisodes('mv-spring-log-esnq',sym)});
  return Object.assign(base,{score,state,dir,breakDir,shelf,coilHi,coilLo,trigUp:coilHi+buf,trigDn:coilLo-buf,coilMins,px,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
   bias:biasR.bias,biasNote:biasR.biasNote,biasParts:biasR.biasParts,biasFactors:biasR.biasFactors,
@@ -8346,7 +8389,7 @@ function indexSpringLog(s){
    const dup=log.some(e=>e.sym===s.sym&&e.dir===s.dir&&now-e.ts<30*60000);
    if(!dup){log.push({sym:s.sym,ts:now,
     et:new Date(now).toLocaleString('en-US',{timeZone:'America/New_York'}),
-    score:s.score,dir:s.dir,shelf:+s.shelf.toFixed(s.dec),
+    score:s.score,dir:s.dir,source:s.source,shelf:+s.shelf.toFixed(s.dec),
     coilLo:+s.coilLo.toFixed(s.dec),coilHi:+s.coilHi.toFixed(s.dec),
     spot:+s.px.toFixed(s.dec),session:s.session.label,
     volRatio:s.volRatio?+s.volRatio.toFixed(2):null,
@@ -8369,7 +8412,7 @@ function indexSpringPanel(i,p){
 <span style="font-size:20px;font-weight:800;color:${color}">${esc(s.state)}</span>
 <span class="mono mut">—/100</span></div>
 <div class="mut">${esc(s.reason)}</div>
-<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · shadow, no vote</div></div>`;
+<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · ${esc(s.sourceLabel)} · shadow, no vote</div></div>`;
  const log=indexSpringLog(s);
  const graded=log.filter(e=>e.grade15),hits=graded.filter(e=>e.grade15.hit).length;
  return `<div class="inset" style="padding:10px 14px">
@@ -8383,8 +8426,8 @@ function indexSpringPanel(i,p){
 <div>${esc(s.reason)}</div>
 <div class="small" style="display:inline-block;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:5px 10px;margin:4px 0">Triggers: break &gt;<span style="color:#4ade80;background:rgba(74,222,128,.15);font-weight:800;padding:1px 6px;border-radius:5px">${fmt(s.trigUp,dec)}</span> = springing up · break &lt;<span style="color:#f87171;background:rgba(248,113,113,.15);font-weight:800;padding:1px 6px;border-radius:5px">${fmt(s.trigDn,dec)}</span> = springing down</div>
 ${springPatternHtml(s,dec)}
-<div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'proxy vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'proxy vol thin — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
-<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
+<div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?(s.source==='exact-cme'?'exact vol ':'proxy vol ')+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':(s.source==='exact-cme'?'exact vol thin — scored 0':'proxy vol thin — scored 0')}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
+<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · ${esc(s.sourceLabel)} · Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
 }
 
 /* ---------- Footprint card (Fresh Dec 27) ----------
@@ -8502,7 +8545,7 @@ function springCard(p){
  return `<div class="card" id="spring-meter" style="padding:10px 14px">
 <div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
 <span class="small mut" style="letter-spacing:.08em;font-weight:700">🌀 ABSORPTION METER — ES/NQ COIL</span>
-<span class="small mut">shadow, no vote · proxy candles</span></div>
+<span class="small mut">shadow, no vote · exact tastytrade candles · proxy fallback labeled</span></div>
 <div class="small mut" style="margin:4px 0 8px">Quiet coil on a shelf — shelf sets direction.</div>
 <div class="grid2md" style="gap:10px">${panels.join('')}</div>
 </div>`;
