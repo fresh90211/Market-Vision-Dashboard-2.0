@@ -23,10 +23,34 @@ websocket, instead of the page waiting 1–2 minutes on GitHub file refreshes.
 | Route | What |
 |---|---|
 | `GET /health` | feed status (`up`/`stale`/`down`/`mock`), last-event age, contracts, client count |
-| `GET /snapshot` | current exact snapshot, same instrument shape as `exact_cme.json` |
-| `WS /ws` | `snapshot` on connect, then coalesced `tick` pushes (≤10/sec), `candleClose`, `status` |
+| `GET /snapshot` | current exact snapshot, same instrument shape as `exact_cme.json`, plus per-instrument `footprint` and top-level `absorptionLog` |
+| `WS /ws` | `snapshot` on connect, then coalesced `tick` pushes (≤10/sec; `updates.<ES\|NQ>.footprint` attached ~1/sec when it changes), `candleClose`, `status` |
 
-CORS/origin allowlist defaults to `https://fresh90211.github.io` + localhost
+## Footprint + absorption (shadow, display only)
+
+Every Trade print is classified buy/sell by the quote rule vs the
+prevailing bid/ask (at/above ask = buy, at/below bid = sell, inside the
+spread = unknown; quote older than 5s → tick-rule fallback), same method
+as `tastytrade_collector.py`. Classified volume is bucketed per price
+level (ES 0.25pt, NQ 1pt) over rolling 1m/5m/15m windows plus the
+session. `footprint` carries a 41-row ladder around last price
+(`levels[]` with `m1/m5/m15/session` buy/sell/unknown/total/delta and
+`isPoc/isVah/isVal/isNode` flags), session `profile` (POC, 70% VAH/VAL,
+high-volume nodes), window totals with price progress, and method
+coverage (`methodVolume`, `classifiedPct`).
+
+`footprint.absorption.active[]` flags the absorption read — price at a
+node/POC/VAH/VAL, heavy one-sided contracts into the level, ~zero price
+progress (trapped buyers at a lid / trapped sellers at a floor) — as
+`{product, trapped, level, buyVol, sellVol, window, priceProgressPts,
+heavyBar, lastPrice, ts, shadow:true}`. Thresholds are uncalibrated
+priors (`ABSORPTION_PRIORS` in `server.js`); **no vote, no signal
+change**. Caveats: aggressor side is inferred, not an exchange flag;
+`acceptAggregationPeriod: 0.1` may merge prints inside 100ms (size sums
+per level stay valid). Memory is bounded (≤250k rolling prints and
+≤4k session levels per product, 100-entry alert log).
+
+CORS/origin allowlist defaults to `https://fresh90211.github.io` + `https://marketvision.up.railway.app` + localhost
 (`MV_ALLOWED_ORIGINS` to change). Auto-reconnect with backoff re-mints the
 OAuth token and re-resolves front contracts each attempt (handles rolls).
 No DXLink event for 30s ⇒ feed labeled `stale`, age shown honestly.

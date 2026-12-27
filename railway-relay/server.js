@@ -8,6 +8,8 @@
  * 1m candle closes to dashboard browsers over its own websocket.
  *
  * Analysis/display only. No order or account endpoints are touched.
+ * Also builds a per-level footprint + shadow absorption flags from
+ * classified Trade prints (see footprint block below; no vote).
  * If tastytrade auth or the feed fails, the relay stays up, reports
  * feed:"down" on /health and to clients, and the dashboard keeps its
  * GitHub seed + exact_cme.json polling path untouched.
@@ -19,7 +21,7 @@
  *   TASTYTRADE_REFRESH_TOKEN    /
  *   MV_RELAY_MOCK=1             synthetic feed for local testing only.
  *   MV_RELAY_TOKEN              optional shared token (?token= on /ws).
- *   MV_ALLOWED_ORIGINS          comma list; default GitHub Pages + local.
+ *   MV_ALLOWED_ORIGINS          comma list; default GitHub Pages + Railway page + local.
  */
 'use strict';
 const http = require('http');
@@ -29,7 +31,7 @@ const PORT = process.env.PORT || 8080;
 const MOCK = process.env.MV_RELAY_MOCK === '1';
 const RELAY_TOKEN = process.env.MV_RELAY_TOKEN || '';
 const ALLOWED_ORIGINS = (process.env.MV_ALLOWED_ORIGINS ||
-  'https://fresh90211.github.io,http://localhost,http://127.0.0.1')
+  'https://fresh90211.github.io,https://marketvision.up.railway.app,http://localhost,http://127.0.0.1')
   .split(',').map(s => s.trim()).filter(Boolean);
 const PRODUCTS = ['ES', 'NQ'];
 const TICK_COALESCE_MS = 100;      // max 10 pushes/sec/client
@@ -71,6 +73,8 @@ const candleMaps = { ES: new Map(), NQ: new Map() };  // timeMs -> bar array
 const symbolToProduct = {};                            // streamer -> ES/NQ
 
 function snapshot() {
+  const nowMs = Date.now();
+  for (const p of PRODUCTS) instruments[p].footprint = footprintBlock(p, nowMs);
   return {
     type: 'snapshot', asOfMs: Date.now(),
     source: 'tastytrade DXLink (dxFeed) exact CME front contract via Railway relay',
@@ -79,6 +83,7 @@ function snapshot() {
       'rights not confirmed.',
     feed: { ...feed, ageMs: feed.lastEventAtMs ? Date.now() - feed.lastEventAtMs : null },
     instruments,
+    absorptionLog: absorptionLog.slice(-20),
   };
 }
 
@@ -96,12 +101,16 @@ function markDirty(product) {
     const updates = {};
     for (const p of dirty) {
       const i = instruments[p];
+      const fp = footprintBlock(p, Date.now());
+      const fpChanged = fp.asOfMs !== markDirty._fpSent?.[p];
+      (markDirty._fpSent ||= {})[p] = fp.asOfMs;
       updates[p] = { contract: i.contract, bid: i.bid, bidSize: i.bidSize,
         ask: i.ask, askSize: i.askSize, last: i.last, lastSize: i.lastSize,
         dayVolume: i.dayVolume, tradeTimeMs: i.tradeTimeMs,
         receivedAtMs: i.receivedAtMs, dayOpen: i.dayOpen,
         dayHigh: i.dayHigh, dayLow: i.dayLow, prevClose: i.prevClose,
-        openInterest: i.openInterest };
+        openInterest: i.openInterest,
+        ...(fpChanged ? { footprint: fp } : {}) };
     }
     dirty = new Set();
     broadcast({ type: 'tick', asOfMs: Date.now(), feed: feed.status, updates });
@@ -114,6 +123,294 @@ function setFeed(status, detail) {
     broadcast({ type: 'status', asOfMs: Date.now(),
       feed: { ...feed, ageMs: feed.lastEventAtMs ? Date.now() - feed.lastEventAtMs : null } });
   }
+}
+
+
+/* ---------------- footprint / absorption (shadow, display only) -------- */
+/*
+ * Per-level classified volume from the Trade prints the relay already
+ * receives. Aggressor side is INFERRED (quote rule vs prevailing
+ * bid/ask, tick-rule fallback on a stale quote — same method as
+ * tastytrade_collector.py), never an exchange aggressor flag.
+ * FEED_SETUP acceptAggregationPeriod is 0.1s, so dxFeed may aggregate
+ * prints inside 100ms windows: size sums per level stay valid, but
+ * individual print count/timing is approximate. Labeled in payload.
+ *
+ * Absorption flags are a shadow/display read inspired by the
+ * level + heavy one-sided contracts + price-doesn't-move framework.
+ * NO vote, NO signal change, thresholds are uncalibrated priors.
+ */
+const QUOTE_STALE_MS = 5000;                 // older quote -> tick rule
+const FP_BUCKET_PTS = { ES: 0.25, NQ: 1.0 }; // price-level bucket width
+const FP_WINDOWS_S = [60, 300, 900];          // rolling 1m / 5m / 15m
+const FP_MAX_PRINTS = 250000;                 // per product, rolling only
+const FP_MAX_SESSION_LEVELS = 4000;           // per product
+const FP_LEVELS_NEAR_LAST = 41;               // rows in payload ladder
+const FP_CACHE_MS = 1000;                     // footprint recompute cadence
+const ABSORPTION_LOG_MAX = 100;
+const ABSORPTION_PRIORS = {                   // UNCALIBRATED priors
+  minOneSidedContracts: { ES: 150, NQ: 100 },
+  baselineMultiple: 3,        // x median per-level window volume
+  dominanceShare: 0.65,       // trapped side share of classified vol
+  maxProgressPts: { ES: 0.5, NQ: 2.0 },  // ~zero favorable progress
+  nearBuckets: 2,             // last price within this of the level
+  cooldownMs: 60000,          // per product/side/level/window
+  valueAreaShare: 0.70,
+};
+const absorptionLog = [];                     // bounded, newest last
+
+function classifyTrade(price, bid, ask, quoteAgeMs, prevPrice, prevSide) {
+  if (bid != null && ask != null && ask >= bid && bid > 0 &&
+      quoteAgeMs != null && quoteAgeMs <= QUOTE_STALE_MS) {
+    if (price >= ask) return { side: 'buy', method: 'quote' };
+    if (price <= bid) return { side: 'sell', method: 'quote' };
+    return { side: 'unknown', method: 'midpoint' };
+  }
+  if (prevPrice != null) {
+    if (price > prevPrice) return { side: 'buy', method: 'tick' };
+    if (price < prevPrice) return { side: 'sell', method: 'tick' };
+    if (prevSide === 'buy' || prevSide === 'sell')
+      return { side: prevSide, method: 'tick' };
+  }
+  return { side: 'unknown', method: 'unknown' };
+}
+
+const r2 = v => Math.round(v * 100) / 100;
+const blankVol = () => ({ buy: 0, sell: 0, unknown: 0, total: 0 });
+const volOut = v => ({ buy: v.buy, sell: v.sell, unknown: v.unknown,
+                       total: v.total, delta: v.buy - v.sell });
+
+class Footprint {
+  constructor(product) {
+    this.product = product;
+    this.bucket = FP_BUCKET_PTS[product] || 0.25;
+    this.resetSession(Date.now());
+  }
+  resetSession(nowMs) {
+    this.sessionStartMs = nowMs;
+    this.bid = null; this.ask = null; this.quoteAtMs = null;
+    this.prevPrice = null; this.prevSide = null; this.lastPrice = null;
+    this.prints = []; this.printsHead = 0; this.truncated = false;
+    this.session = new Map();          // level -> vol
+    this.methodVolume = { quote: 0, tick: 0, midpoint: 0, unknown: 0 };
+    this.methodCount = { quote: 0, tick: 0, midpoint: 0, unknown: 0 };
+    this.lastAlertAt = new Map();      // cooldown key -> ts
+  }
+  levelOf(price) { return r2(Math.floor(price / this.bucket) * this.bucket); }
+  onQuote(bid, ask, atMs) {
+    if (bid != null && ask != null && ask >= bid && bid > 0) {
+      this.bid = bid; this.ask = ask; this.quoteAtMs = atMs;
+    }
+  }
+  onTrade(price, size, atMs) {
+    if (price == null || size == null || size <= 0 || price <= 0) return null;
+    const quoteAgeMs = this.quoteAtMs == null ? null : atMs - this.quoteAtMs;
+    const { side, method } = classifyTrade(price, this.bid, this.ask,
+      quoteAgeMs, this.prevPrice, this.prevSide);
+    this.methodVolume[method] += size;
+    this.methodCount[method] += 1;
+    const level = this.levelOf(price);
+    let sv = this.session.get(level);
+    if (!sv) { sv = blankVol(); this.session.set(level, sv); }
+    sv[side] += size; sv.total += size;
+    if (this.session.size > FP_MAX_SESSION_LEVELS) this.pruneSession();
+    this.prints.push({ t: atMs, price, size, side, level });
+    if (this.prints.length - this.printsHead > FP_MAX_PRINTS) {
+      this.printsHead += this.prints.length - this.printsHead - FP_MAX_PRINTS;
+      this.truncated = true;
+    }
+    if (this.printsHead > 20000) {
+      this.prints = this.prints.slice(this.printsHead); this.printsHead = 0;
+    }
+    this.prevPrice = price;
+    if (side === 'buy' || side === 'sell') this.prevSide = side;
+    this.lastPrice = price;
+    return { side, method, level };
+  }
+  pruneSession() {
+    // drop lowest-volume levels farthest from last price; POC area survives
+    const rows = [...this.session.entries()].sort((a, b) =>
+      (a[1].total - b[1].total) ||
+      (Math.abs(b[0] - (this.lastPrice || 0)) -
+       Math.abs(a[0] - (this.lastPrice || 0))));
+    for (const [level] of rows.slice(0, this.session.size - FP_MAX_SESSION_LEVELS))
+      this.session.delete(level);
+  }
+  profile() {
+    const rows = [...this.session.entries()]
+      .map(([price, v]) => ({ price, ...volOut(v) }))
+      .sort((a, b) => a.price - b.price);
+    const totalVolume = rows.reduce((s, r) => s + r.total, 0);
+    if (!rows.length || !totalVolume)
+      return { poc: null, vah: null, val: null, totalVolume: 0,
+               levelsTraded: 0, nodes: [] };
+    let pocIdx = 0;
+    rows.forEach((r, i) => { if (r.total > rows[pocIdx].total) pocIdx = i; });
+    // 70% value area expanding from POC toward the heavier neighbor
+    let lo = pocIdx, hi = pocIdx, covered = rows[pocIdx].total;
+    const target = totalVolume * ABSORPTION_PRIORS.valueAreaShare;
+    while (covered < target && (lo > 0 || hi < rows.length - 1)) {
+      const down = lo > 0 ? rows[lo - 1].total : -1;
+      const up = hi < rows.length - 1 ? rows[hi + 1].total : -1;
+      if (up >= down) { hi++; covered += rows[hi].total; }
+      else { lo--; covered += rows[lo].total; }
+    }
+    // high-volume nodes: local maxima vs +/-2 buckets, top 8 by volume
+    const byPrice = new Map(rows.map(r => [r.price, r]));
+    const nodes = rows.filter(r => {
+      for (let k = -2; k <= 2; k++) {
+        if (!k) continue;
+        const n = byPrice.get(r2(r.price + k * this.bucket));
+        if (n && n.total > r.total) return false;
+      }
+      return r.total >= totalVolume * 0.01;
+    }).sort((a, b) => b.total - a.total).slice(0, 8)
+      .map(r => ({ price: r.price, total: r.total, buy: r.buy,
+                   sell: r.sell, delta: r.delta }));
+    return { poc: rows[pocIdx].price, vah: rows[hi].price,
+             val: rows[lo].price, totalVolume,
+             levelsTraded: rows.length, nodes };
+  }
+  compute(nowMs) {
+    const cutoff = nowMs - FP_WINDOWS_S[2] * 1000;
+    while (this.printsHead < this.prints.length &&
+           this.prints[this.printsHead].t < cutoff) this.printsHead++;
+    const winAgg = FP_WINDOWS_S.map(() => ({
+      levels: new Map(), meta: new Map(), vol: blankVol(),
+      first: null, last: null,
+      high: null, low: null,
+    }));
+    for (let i = this.printsHead; i < this.prints.length; i++) {
+      const pr = this.prints[i], ageS = (nowMs - pr.t) / 1000;
+      FP_WINDOWS_S.forEach((w, wi) => {
+        if (ageS > w) return;
+        const a = winAgg[wi];
+        let lv = a.levels.get(pr.level);
+        if (!lv) { lv = blankVol(); a.levels.set(pr.level, lv); }
+        lv[pr.side] += pr.size; lv.total += pr.size;
+        let mt = a.meta.get(pr.level);
+        if (!mt) { mt = { first: pr.price, firstT: pr.t,
+                          last: pr.price, lastT: pr.t };
+                   a.meta.set(pr.level, mt); }
+        mt.last = pr.price; mt.lastT = pr.t;
+        a.vol[pr.side] += pr.size; a.vol.total += pr.size;
+        if (a.first == null) a.first = pr.price;
+        a.last = pr.price;
+        a.high = a.high == null ? pr.price : Math.max(a.high, pr.price);
+        a.low = a.low == null ? pr.price : Math.min(a.low, pr.price);
+      });
+    }
+    const prof = this.profile();
+    const winNames = ['m1', 'm5', 'm15'];
+    const windows = {};
+    winAgg.forEach((a, wi) => {
+      windows[winNames[wi]] = { ...volOut(a.vol),
+        priceProgressPts: a.first == null ? null : r2(a.last - a.first),
+        high: a.high, low: a.low };
+    });
+    // ladder: levels near last price, highest first (footprint visual)
+    const levels = [];
+    if (this.lastPrice != null) {
+      const center = this.levelOf(this.lastPrice);
+      const half = Math.floor(FP_LEVELS_NEAR_LAST / 2);
+      for (let k = half; k >= -half; k--) {
+        const price = r2(center + k * this.bucket);
+        const row = { price };
+        winAgg.forEach((a, wi) => {
+          row[winNames[wi]] = volOut(a.levels.get(price) || blankVol());
+        });
+        row.session = volOut(this.session.get(price) || blankVol());
+        row.isPoc = price === prof.poc;
+        row.isVah = price === prof.vah;
+        row.isVal = price === prof.val;
+        row.isNode = prof.nodes.some(n => n.price === price);
+        levels.push(row);
+      }
+    }
+    const active = this.detectAbsorption(nowMs, winAgg, winNames, prof);
+    const classified = this.methodVolume.quote + this.methodVolume.tick;
+    const methodTotal = classified + this.methodVolume.midpoint +
+      this.methodVolume.unknown;
+    return {
+      asOfMs: nowMs, bucketPts: this.bucket, lastPrice: this.lastPrice,
+      sessionStartMs: this.sessionStartMs, truncated: this.truncated,
+      methodVolume: { ...this.methodVolume },
+      methodCount: { ...this.methodCount },
+      classifiedPct: methodTotal ? r2(100 * classified / methodTotal) : null,
+      windows, levels, profile: prof,
+      absorption: { active, shadow: true, vote: false,
+        note: 'uncalibrated priors; inferred aggressor (quote/tick rule); ' +
+              '0.1s feed aggregation may merge prints, size sums valid' },
+    };
+  }
+  detectAbsorption(nowMs, winAgg, winNames, prof) {
+    const active = [];
+    if (this.lastPrice == null) return active;
+    const candidates = new Set(prof.nodes.map(n => n.price));
+    for (const p of [prof.poc, prof.vah, prof.val])
+      if (p != null) candidates.add(p);
+    if (!candidates.size) return active;
+    const P = ABSORPTION_PRIORS;
+    winAgg.forEach((a, wi) => {
+      if (a.first == null) return;
+      const totals = [...a.levels.values()].map(v => v.total)
+        .filter(t => t > 0).sort((x, y) => x - y);
+      if (!totals.length) return;
+      const median = totals[Math.floor(totals.length / 2)];
+      const heavyBar = Math.max(P.minOneSidedContracts[this.product] || 100,
+                                P.baselineMultiple * median);
+      for (const level of candidates) {
+        if (Math.abs(this.lastPrice - (level + this.bucket / 2)) >
+            P.nearBuckets * this.bucket + this.bucket / 2) continue;
+        const lv = a.levels.get(level);
+        if (!lv) continue;
+        // progress measured on prints near THIS level, so background
+        // flow elsewhere in the window cannot mask a trapped side
+        let firstNear = null, firstT = Infinity,
+            lastNear = null, lastT = -Infinity;
+        for (let k = -P.nearBuckets; k <= P.nearBuckets; k++) {
+          const mt = a.meta.get(r2(level + k * this.bucket));
+          if (!mt) continue;
+          if (mt.firstT < firstT) { firstT = mt.firstT; firstNear = mt.first; }
+          if (mt.lastT > lastT) { lastT = mt.lastT; lastNear = mt.last; }
+        }
+        if (firstNear == null) continue;
+        const progress = lastNear - firstNear;
+        const classified = lv.buy + lv.sell;
+        if (!classified) continue;
+        let trapped = null;
+        if (lv.buy >= heavyBar && lv.buy / classified >= P.dominanceShare &&
+            progress <= P.maxProgressPts[this.product]) trapped = 'buyers';
+        else if (lv.sell >= heavyBar &&
+                 lv.sell / classified >= P.dominanceShare &&
+                 progress >= -P.maxProgressPts[this.product]) trapped = 'sellers';
+        if (!trapped) continue;
+        const alert = { product: this.product, trapped, level,
+          buyVol: lv.buy, sellVol: lv.sell, window: winNames[wi],
+          priceProgressPts: r2(progress), heavyBar: r2(heavyBar),
+          lastPrice: this.lastPrice, ts: nowMs, shadow: true };
+        active.push(alert);
+        const key = [this.product, trapped, level, winNames[wi]].join('|');
+        if (nowMs - (this.lastAlertAt.get(key) || 0) >= P.cooldownMs) {
+          this.lastAlertAt.set(key, nowMs);
+          absorptionLog.push(alert);
+          if (absorptionLog.length > ABSORPTION_LOG_MAX)
+            absorptionLog.splice(0, absorptionLog.length - ABSORPTION_LOG_MAX);
+        }
+      }
+    });
+    return active;
+  }
+}
+
+const footprints = { ES: new Footprint('ES'), NQ: new Footprint('NQ') };
+const fpCache = {};   // product -> {atMs, block}
+function footprintBlock(product, nowMs) {
+  const c = fpCache[product];
+  if (c && nowMs - c.atMs < FP_CACHE_MS) return c.block;
+  const block = footprints[product].compute(nowMs);
+  fpCache[product] = { atMs: nowMs, block };
+  return block;
 }
 
 /* ---------------- candle handling --------------------------------------- */
@@ -245,9 +542,11 @@ function parseFeedData(frame, fieldsMap) {
     if (label === 'Quote') {
       inst.bid = num(ev.bidPrice); inst.bidSize = num(ev.bidSize);
       inst.ask = num(ev.askPrice); inst.askSize = num(ev.askSize);
+      footprints[product].onQuote(inst.bid, inst.ask, receivedMs);
       inst.receivedAtMs = receivedMs; markDirty(product);
     } else if (label === 'Trade') {
       inst.last = num(ev.price); inst.lastSize = num(ev.size);
+      footprints[product].onTrade(inst.last, inst.lastSize, receivedMs);
       inst.dayVolume = num(ev.dayVolume);
       inst.tradeTimeMs = num(ev.time) ? Math.trunc(num(ev.time)) : null;
       inst.receivedAtMs = receivedMs; markDirty(product);
@@ -348,6 +647,10 @@ async function startFeed() {
       instruments[p].streamerSymbol = contracts[p]['streamer-symbol'];
       instruments[p].expiration = contracts[p]['expiration-date'];
       symbolToProduct[contracts[p]['streamer-symbol']] = p;
+      if (footprints[p].contract !== contracts[p].symbol) {
+        footprints[p].contract = contracts[p].symbol;
+        footprints[p].resetSession(Date.now());
+      }
     }
     const { token, url } = await quoteToken(accessToken);
     const ws = await connectDxLink(url, token, contracts);
@@ -381,9 +684,13 @@ function startMock() {
       px[p] += (Math.random() - 0.48) * step * 2;
       px[p] = Math.round(px[p] / step) * step;
       const i = instruments[p];
-      i.last = px[p]; i.lastSize = 1 + Math.floor(Math.random() * 9);
       i.bid = px[p] - step; i.ask = px[p] + step;
       i.bidSize = 10; i.askSize = 12;
+      footprints[p].onQuote(i.bid, i.ask, now);
+      const roll = Math.random();
+      i.last = roll < 0.45 ? i.ask : roll < 0.9 ? i.bid : px[p];
+      i.lastSize = 1 + Math.floor(Math.random() * 9);
+      footprints[p].onTrade(i.last, i.lastSize, now);
       i.dayVolume = (i.dayVolume || 100000) + i.lastSize;
       i.tradeTimeMs = now; i.receivedAtMs = now;
       feed.lastEventAtMs = now;
@@ -406,7 +713,7 @@ function startMock() {
 }
 
 /* stale watchdog: label, never fake freshness */
-setInterval(() => {
+if (require.main === module) setInterval(() => {
   if (MOCK || feed.status === 'down' || feed.status === 'starting') return;
   const age = feed.lastEventAtMs ? Date.now() - feed.lastEventAtMs : Infinity;
   if (age > STALE_MS && feed.status === 'up')
@@ -470,14 +777,18 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 /* drop dead clients */
-setInterval(() => {
+if (require.main === module) setInterval(() => {
   for (const ws of clients) {
     if (ws.readyState !== 1) { clients.delete(ws); continue; }
     try { ws.ping(); } catch { clients.delete(ws); }
   }
 }, 30000);
 
-server.listen(PORT, () => {
-  log('relay listening on :' + PORT, MOCK ? '(MOCK feed)' : '');
-  startFeed();
-});
+if (require.main === module) {
+  server.listen(PORT, () => {
+    log('relay listening on :' + PORT, MOCK ? '(MOCK feed)' : '');
+    startFeed();
+  });
+}
+module.exports = { classifyTrade, Footprint, footprints, footprintBlock,
+                   ABSORPTION_PRIORS, absorptionLog, snapshot, instruments };
