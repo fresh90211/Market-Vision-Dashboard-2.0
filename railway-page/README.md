@@ -53,6 +53,7 @@ checks Whop membership only, not Discord directly.
 ## Files
 
 - `server.py` — stdlib-only host (`/`, `/index.html`, `/health`, raw proxy).
+- `market-vision-hero.png` — v1 logo hero shown on the locked page (`/hero.png`).
 - `index.html` — bundled fallback copy of `site/index.html`.
 - `railway.json` — Nixpacks, `python3 server.py`, healthcheck `/health`.
 - `test_mock.py` — local test, no network needed for the fallback checks.

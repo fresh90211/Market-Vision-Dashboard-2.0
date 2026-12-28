@@ -158,13 +158,21 @@ try:
     status, _, body = get_cookie(base + "/", expired)
     checks.append(("expired preview locked page",
                    status == 401 and b"free preview has ended" in body
-                   and b"See the market clearly. Trade with a plan." in body
-                   and b"$19.99" in body and b"Log in with Whop" in body))
+                   and b'src="/hero.png"' in body
+                   and b"Trading is hard when you're guessing" not in body
+                   and b"$19.99 / month" in body
+                   and b"Get access on Whop" in body
+                   and b"Log in with Whop" in body
+                   and b"Not financial advice" in body))
     status, _, _ = get_cookie(base + "/data.json", expired)
     checks.append(("expired preview asset 401", status == 401))
     status, headers, body = get(op, base + "/logo.jpg")
     checks.append(("logo route open unauthenticated",
                    status == 200 and body[:2] == b"\xff\xd8"))
+    status, headers, body = get(op, base + "/hero.png")
+    checks.append(("hero route open unauthenticated",
+                   status == 200 and body[:8] == b"\x89PNG\r\n\x1a\n"
+                   and headers.get_content_type() == "image/png"))
 
     op, status, _, _ = login_as("user_member")
     checks.append(("member callback redirects home", status == 302))
