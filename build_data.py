@@ -228,6 +228,10 @@ def refresh_tape(data):
         build_biotech_flow(data)
     except Exception as e:
         print("biotech flow failed (keeping prior block):", e)
+    try:
+        build_stocks_on_watch(data)
+    except Exception as e:
+        print("stocks on watch failed (keeping prior block):", e)
     build_day_brief(data)
     build_catalysts(data)
     try:
@@ -2576,6 +2580,42 @@ def latest_dos_brief(today):
             "staleNote": None if date == today else
                          f"Latest D.O.S. Morning Brief is {date} ET — not today's yet.",
             "url": "https://muse.ai/s/d-o-s-morning-brief-yh6xcxtxv3qxvxbe/gHR2NWd4csT1GZzKVz6-dzrU1bPAOAExfoMLYH6Z76E"}
+
+
+def build_stocks_on_watch(data):
+    """Stocks on Watch (spec stocks_on_watch_spec.md): load curated
+    stocks_on_watch.json into payload.stocksOnWatch. Fail-open: keep prior
+    block; card falls back to dated embedded list. Tiny file read, so NOT
+    light-mode gated. Picks the newest asOf among candidate copies (repo
+    root / site / publish / railway-seed collectors layouts differ)."""
+    p = data["payload"]
+    cands = [os.path.join(BASE, "stocks_on_watch.json"),
+             os.path.join(SITE, "stocks_on_watch.json"),
+             os.path.join(BASE, "publish", "stocks_on_watch.json"),
+             os.path.join(BASE, "..", "stocks_on_watch.json"),
+             os.path.join(BASE, "railway-seed", "collectors", "stocks_on_watch.json"),
+             os.path.join(BASE, "railway-seed", "stocks_on_watch.json")]
+    best = None
+    for path in cands:
+        try:
+            w = json.load(open(path))
+            if isinstance(w, dict) and w.get("names"):
+                if best is None or str(w.get("asOf") or "") > str(best.get("asOf") or ""):
+                    best = w
+        except Exception:
+            continue
+    if best is None:
+        return p.get("stocksOnWatch")
+    try:
+        from zoneinfo import ZoneInfo
+        from datetime import datetime
+        today = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+        best = dict(best)
+        best["stale"] = str(best.get("asOf") or "") != today
+    except Exception:
+        pass
+    p["stocksOnWatch"] = best
+    return best
 
 
 def build_day_brief(data):
