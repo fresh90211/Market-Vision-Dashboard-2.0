@@ -6044,7 +6044,7 @@ if(v){const e=document.getElementById('live-BTC');if(e){const old=livePx.BTC;e.t
 if(old&&v!==old){e.classList.remove('tickup','tickdn');void e.offsetWidth;e.classList.add(v>old?'tickup':'tickdn');}}livePx.BTC=v;}}catch(e){}
 }catch(e){}}
 const MV_SEED_URL='https://seed-production-5efb4d15.up.railway.app/seed.json';
-async function load(){try{let r=null;if(MV_SEED_URL){try{r=await fetch(MV_SEED_URL+'?v='+Date.now(),{cache:'no-store'});if(!r.ok)r=null;}catch(e){r=null;}}if(!r)r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});SEED=await r.json();applyLive();liveTick();}
+async function load(){try{let r=null;if(MV_SEED_URL){try{r=await fetch(MV_SEED_URL+'?v='+Date.now(),{cache:'no-store'});if(!r.ok)r=null;}catch(e){r=null;}}if(!r)r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});SEED=await r.json();try{const br=await fetch('https://seed-production-5efb4d15.up.railway.app/brief.json?v='+Date.now(),{cache:'no-store'});if(br.ok){const bj=await br.json();const db=SEED.payload&&SEED.payload.dayBrief;if(db&&bj.markdown&&(bj.dateET||'')>=((db.dosBrief||{}).dateET||''))db.dosBrief=bj;}}catch(e){const db=SEED.payload&&SEED.payload.dayBrief;if(db&&db.dosBrief){db.dosBrief.stale=db.dosBrief.dateET!==new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});if(db.dosBrief.stale)db.dosBrief.staleNote='Brief fetch failed — showing '+(db.dosBrief.dateET||'unknown date')+', not today.';}}applyLive();liveTick();}
 catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';}}
 /* Exact-headline fast path: poll exact_cme.json every 15s. A newer exact
  * snapshot updates ONLY the exact headline/bid/ask/age (via re-render with

@@ -34,3 +34,12 @@ Optional variables: `MV_SEED_LOOP_SECONDS` (default 60),
 
 `python3 test_mock.py` — no-keys smoke test: health, seed shape,
 CORS, degraded labeling. All pass required before deploy changes.
+
+## D.O.S. Morning Brief auto-push (Dec 28, 2026)
+Seed serves `GET /brief.json` and merges it into `/seed.json`
+(`payload.dayBrief.dosBrief`), stale-labeled vs today ET. Dashboard also
+fetches `/brief.json` directly; fetch failure keeps prior brief, labeled stale.
+Initial `brief_latest.json` seeds the first deploy. Daily ingest:
+`POST /brief` with `Authorization: Bearer $MV_BRIEF_INGEST_TOKEN`
+(Fresh sets same value in Railway seed Variables + secure vault; never chat).
+Cron runs `push_brief.py <brief.md> <date>` — no Share-sync tap after setup.

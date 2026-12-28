@@ -14,7 +14,9 @@ Missing FINNHUB_API_KEY never crashes and never fakes data: the last
 seed is served labeled degraded in /health and response headers.
 No GitHub writes. Analysis/display only; no order endpoints anywhere.
 """
-import json, os, subprocess, sys, threading, time
+import hmac, json, os, re, subprocess, sys, threading, time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -25,7 +27,7 @@ LOOP_SECONDS = int(os.environ.get("MV_SEED_LOOP_SECONDS", "60"))
 COLLECT_TIMEOUT = int(os.environ.get("MV_SEED_COLLECT_TIMEOUT", "55"))
 ALLOWED_ORIGINS = {o.strip() for o in os.environ.get(
     "MV_SEED_ALLOWED_ORIGINS",
-    "https://fresh90211.github.io,http://localhost,http://127.0.0.1",
+    "https://fresh90211.github.io,https://marketvision.up.railway.app,http://localhost,http://127.0.0.1",
 ).split(",") if o.strip()}
 
 state = {
@@ -34,6 +36,40 @@ state = {
     "runs": 0, "successes": 0, "build": None, "seedAsOf": None,
 }
 lock = threading.Lock()
+BRIEF_FILE = os.path.join(HERE, "brief_latest.json")
+BRIEF_URL = "https://muse.ai/s/d-o-s-morning-brief-yh6xcxtxv3qxvxbe/gHR2NWd4csT1GZzKVz6-dzrU1bPAOAExfoMLYH6Z76E"
+_brief = None
+
+def today_et():
+    return datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+
+def load_brief():
+    global _brief
+    if _brief is None:
+        try:
+            _brief = json.load(open(BRIEF_FILE))
+        except Exception:
+            _brief = {"dateET": None, "markdown": "", "url": BRIEF_URL}
+    b = dict(_brief); today = today_et()
+    b["stale"] = b.get("dateET") != today
+    b["staleNote"] = None if not b["stale"] else (
+        "Latest D.O.S. Morning Brief is %s ET — not today's yet." % b.get("dateET"))
+    b.setdefault("url", BRIEF_URL)
+    return b
+
+def merge_brief(seed):
+    try:
+        db = seed["payload"]["dayBrief"]
+        cur = db.get("dosBrief") or {}
+        live = load_brief()
+        if live.get("markdown") and (live.get("dateET") or "") >= (cur.get("dateET") or ""):
+            db["dosBrief"] = live
+        elif cur:
+            cur["stale"] = cur.get("dateET") != today_et()
+    except Exception:
+        pass
+    return seed
+
 
 
 def read_seed():
@@ -115,6 +151,9 @@ def health():
             "exactCme": "via railway-relay websocket, not this service",
         },
         "stale": not bool(fresh),
+        "brief": {"dateET": load_brief().get("dateET"),
+                  "stale": load_brief().get("stale"),
+                  "ingestConfigured": bool(os.environ.get("MV_BRIEF_INGEST_TOKEN"))},
     }
 
 
@@ -139,9 +178,12 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/health":
             self._send(200, json.dumps(health()).encode())
+        elif path == "/brief.json":
+            self._send(200, json.dumps(load_brief()).encode())
         elif path in ("/seed.json", "/data.json"):
             try:
-                raw, _ = read_seed()
+                _, seed_obj = read_seed()
+                raw = json.dumps(merge_brief(seed_obj)).encode()
             except Exception as e:
                 self._send(503, json.dumps(
                     {"error": "seed unavailable", "detail": str(e)}).encode())
@@ -159,15 +201,43 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(raw)
         elif path == "/":
-            self._send(200, b"Market Vision seed service. GET /seed.json, /health\n",
+            self._send(200, b"Market Vision seed service. GET /seed.json, /brief.json, /health\n",
                        "text/plain")
         else:
             self._send(404, b'{"error":"not found"}')
 
+    def do_POST(self):
+        if self.path.split("?")[0] != "/brief":
+            self._send(404, b'{"error":"not found"}'); return
+        token = os.environ.get("MV_BRIEF_INGEST_TOKEN", "")
+        auth = self.headers.get("Authorization", "")
+        if not token or not hmac.compare_digest(auth, "Bearer " + token):
+            self._send(401, b'{"error":"unauthorized"}'); return
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if n <= 0 or n > 65536: raise ValueError("size")
+            data = json.loads(self.rfile.read(n))
+            date, md = data.get("dateET"), data.get("markdown") or ""
+            if not re.fullmatch(r"20\d\d-\d\d-\d\d", date or "") or len(md) < 200:
+                raise ValueError("shape")
+            cur = load_brief()
+            if cur.get("dateET") and date < cur["dateET"]:
+                self._send(409, b'{"error":"older than current brief"}'); return
+            global _brief
+            _brief = {"dateET": date, "markdown": md[:24000],
+                      "sourceFile": data.get("sourceFile") or "ingest",
+                      "url": BRIEF_URL, "ingestedAt": int(time.time()*1000)}
+            try:
+                with open(BRIEF_FILE, "w") as f: json.dump(_brief, f)
+            except Exception: pass  # ephemeral FS; memory copy serves
+            self._send(200, json.dumps({"ok": True, "dateET": date}).encode())
+        except Exception as e:
+            self._send(400, json.dumps({"error": str(e)}).encode())
+
     def do_OPTIONS(self):
         self.send_response(204)
         self._cors()
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.end_headers()
 
     def log_message(self, *a):
