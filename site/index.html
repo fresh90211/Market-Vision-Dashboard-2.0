@@ -3595,7 +3595,14 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       }
     });
     var days = Object.keys(byDay).sort();
-    if (!days.length) return null;
+    if (!days.length) {
+      if (expectMarkedAt && nowMs >= expectMarkedAt)
+        return { partial: true, openMs: expectMarkedAt - 15 * 60000,
+          markedAt: expectMarkedAt, missingMinutes: 15, expectedMinutes: 15,
+          presentMinutes: 0, gapOverlap: false,
+          reason: "exact ORB window missing — 0/15 minutes present (relay restarted / backfill did not fill the 9:30-9:45 window)" };
+      return null;
+    }
     var orbBars = byDay[days[days.length - 1]].sort(function (a, b) { return a.t - b.t; });
     var openMs = orbBars[0].t - (function () {
       var hm = hmEt(orbBars[0].t).split(":");
@@ -6019,13 +6026,81 @@ document.addEventListener('click',e=>{if(window._alertMenuOpen&&!e.target.closes
  window._alertMenuOpen=false;render();}});
 let livePx={};
 let SEED=null,LIVE=null;
+/* ORB self-check fallback (Fresh Dec 28): after 9:45 ET, if ORB has no
+ * high/low, diagnose why (exact bars in window / seed age / live error),
+ * recover 9:30-9:45 range from public Hyperliquid xyz proxy candles
+ * (labeled recovered proxy, shifted to futures scale by exact-last basis
+ * when available, NEVER exact CME), and reconstruct breakout/confirmation
+ * state from recovered bars. Throttled 60s; exact/proxy ORB always wins. */
+let _orbRec={at:0,running:false,bySym:{}};
+function orbSelfCheck(){
+  const now=Date.now(); if(!D||!D.payload||!window.MVEngine)return;
+  const sess=MVEngine.sessionInfo(now),od=sess.orbDay;
+  const openMs=MVEngine.etWallToMs(od.y,od.m,od.d,9,30),markedAt=openMs+15*60000;
+  if(now<markedAt||now>openMs+8*3600000)return;
+  const need=D.payload.instruments.filter(i=>['ES','NQ'].includes(i.symbol)&&
+    (!i.orb||i.orb.high==null||i.orb.low==null||['awaiting','no-data'].includes(i.orb.phase)));
+  // patch from cache first (survives applyLive rebuilds)
+  let patched=false;
+  for(const i of need){const r=_orbRec.bySym[i.symbol];
+    if(r&&r.markedAt===markedAt){i.orb=Object.assign({},i.orb,r.orb);patched=true;}}
+  if(patched&&need.every(i=>i.orb.high!=null))return;
+  if(_orbRec.running||now-_orbRec.at<60000)return;
+  _orbRec.at=now;_orbRec.running=true;
+  const seedAge=D.payload.asOf?Math.round((now-D.payload.asOf)/60000):null;
+  Promise.all(need.map(async i=>{
+    const coin=i.symbol==='ES'?'xyz:SP500':'xyz:XYZ100';
+    const exactBars=((i.exactCme&&i.exactCme.candles1m)||[]).filter(b=>b[0]>=openMs&&b[0]<markedAt).length;
+    const diag=`exact ${exactBars}/15 min in window`+(i.orb&&i.orb.exactPartial?`; ${i.orb.exactPartial}`:'')+
+      (seedAge!=null?`; seed ${seedAge}m old`:'')+
+      (window.MVLive&&MVLive.state.lastError?`; live engine: ${MVLive.state.lastError}`:'');
+    try{
+      const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({type:'candleSnapshot',req:{coin,interval:'1m',startTime:openMs-5*60000,endTime:now}})});
+      const raw=await r.json();
+      let bars=(raw||[]).map(c=>({t:+c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c})).filter(c=>isFinite(c.c)&&c.c>0).sort((a,b)=>a.t-b.t);
+      const orbBars=bars.filter(c=>c.t>=openMs&&c.t<markedAt);
+      if(orbBars.length<10)throw new Error(`backup proxy only ${orbBars.length}/15 ORB minutes`);
+      const exactLast=i.exactCme&&i.exactCme.last,proxyLast=bars[bars.length-1].c;
+      const shift=exactLast!=null?exactLast-proxyLast:(i.futuresShift||0);
+      bars=bars.map(c=>({t:c.t,o:c.o+shift,h:c.h+shift,l:c.l+shift,c:c.c+shift}));
+      const scan=window.MVExtras&&MVExtras.exactOrbScan?MVExtras.exactOrbScan(bars,now,null,markedAt):null;
+      if(!scan||scan.partial)throw new Error('backup scan partial: '+((scan&&scan.reason)||'no scan'));
+      const dec=i.symbol==='ES'?1:0,rd=v=>Math.round(v*10**dec)/10**dec;
+      const orb={high:rd(scan.high),low:rd(scan.low),mid:rd(scan.mid),range:rd(scan.range),
+        phase:scan.phase,source:'recovered-proxy',official:false,markedAt,
+        isCurrentSession:true,dateLabel:i.orb?i.orb.dateLabel:'',
+        statusLabel:(scan.phase==='armed'?'ORB IN PLAY — levels marked, awaiting confirmation':scan.phase.toUpperCase())+' (recovered proxy, reconstructed)',
+        detail:`⚠ Self-check: ORB was blank after 9:45 ET (${diag}). Range recovered from public ${coin} proxy 1m candles shifted ${shift>=0?'+':''}${shift.toFixed(dec)} pts to futures scale — reconstructed, NOT exact CME. Breakout/confirmation state rebuilt from recovered bars; exact levels replace these when relay coverage completes.`,
+        direction:scan.direction||0,confirmCount:scan.confirmCount||0,confirmDirection:scan.confirmDirection||0,
+        confirmCandles:scan.confirmCandles||[],confirmedAt:scan.confirmedAt||null,
+        confirmationPrice:scan.confirmationPrice||null,brokenLevel:scan.brokenLevel||null,
+        outcome:scan.outcome||null,retest:'reconstructed — verify on exact chart',
+        distToHigh:exactLast!=null?rd(exactLast-scan.high):null,
+        distToLow:exactLast!=null?rd(exactLast-scan.low):null,
+        targetUpHalf:rd(scan.high+scan.range*.5),targetUp1:rd(scan.high+scan.range),
+        targetDownHalf:rd(scan.low-scan.range*.5),targetDown1:rd(scan.low-scan.range),
+        upTargets:[.5,1,1.5,2].map(m=>({multiple:m,price:rd(scan.high+scan.range*m),reached:false})),
+        downTargets:[.5,1,1.5,2].map(m=>({multiple:m,price:rd(scan.low-scan.range*m),reached:false})),
+        fiveMin:'reconstructed from recovered proxy bars',healthyRule:'Healthy = full body beyond the line, body ≥60% of candle (reconstructed on proxy bars).',
+        selfCheck:{at:now,diag,coin,shift,orbMinutes:orbBars.length}};
+      _orbRec.bySym[i.symbol]={markedAt,orb};
+      const live=D.payload.instruments.find(x=>x.symbol===i.symbol);
+      if(live&&(!live.orb||live.orb.high==null))live.orb=Object.assign({},live.orb,orb);
+    }catch(e){
+      const live=D.payload.instruments.find(x=>x.symbol===i.symbol);
+      if(live&&live.orb)live.orb.detail=`⚠ Self-check after 9:45 ET: ORB blank (${diag}); backup recovery failed: ${e.message}. No levels estimated.`;
+    }
+  })).then(()=>{_orbRec.running=false;render();});
+}
+
 function applyLive(){if(!SEED)return;D=JSON.parse(JSON.stringify(SEED));const p=D.payload;
 if(LIVE){p.instruments=LIVE.instruments;p.environment=LIVE.environment;p.session=LIVE.session;
 p.sessionClock=LIVE.sessionClock;if(LIVE.mag7)p.mag7=LIVE.mag7;p.btc=LIVE.btc||null;p.cross.agreement=LIVE.agreement;
 p.liveEngine={asOf:LIVE.asOf,ok:true};
 if(p.dayBrief&&p.dayBrief.plans)for(const pl of p.dayBrief.plans){const i=LIVE.instruments.find(x=>x.symbol===pl.symbol);
 if(i){pl.signal=i.signal;pl.grade=i.grade;pl.regime=i.regime;pl.regimeScore=i.regimeScore;pl.price=i.price;pl.vwap=i.vwap;pl.target=i.target;pl.invalidation=i.invalidation;pl.bounce=i.bounce?{state:i.bounce.state,label:i.bounce.label,detail:i.bounce.detail}:pl.bounce;}}}
-render();tick();try{checkAreaWarningAlerts()}catch(e){}}
+try{orbSelfCheck()}catch(e){}render();tick();try{checkAreaWarningAlerts()}catch(e){}}
 async function liveTick(){if(!SEED||!window.MVLive||MVLive.state.running)return;MVLive.state.running=true;
 try{LIVE=await MVLive.computeLive(SEED);applyLive();}
 catch(e){MVLive.state.liveOk=false;MVLive.state.lastError=String(e&&e.message||e);if(D)render();}
@@ -6381,7 +6456,7 @@ const targets=dir<0?(o.downTargets||[]):(o.upTargets||[]);
 const ext=o.extensionMultiple;
 return `<div class="card" style="background:${bg};border:2px solid ${ring}">
 <div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
-<span class="mono mut small">${esc(o.dateLabel)} · ${o.source==='exact-cme'?'exact CME tastytrade ticks':o.source==='proxy-fallback'?'⚠ exact partial — seed/proxy fallback':'live proxy candles'} · levels ${o.official?'OFFICIAL':'not official yet'}</span></div>
+<span class="mono mut small">${esc(o.dateLabel)} · ${o.source==='exact-cme'?'exact CME tastytrade ticks':o.source==='recovered-proxy'?'⚠ recovered proxy backup — reconstructed, not exact CME':o.source==='proxy-fallback'?'⚠ exact partial — seed/proxy fallback':'live proxy candles'} · levels ${o.official?'OFFICIAL':'not official yet'}</span></div>
 <div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:${tone}">${dir>0?'▲ ':dir<0?'▼ ':''}${esc(o.statusLabel)}</span>
 ${o.inPlay?`<span class="chip" style="border:1px solid ${ring};color:${tone}">IN PLAY</span>`:''}</div>
 <p style="margin:6px 0">${esc(o.detail||'')}</p>

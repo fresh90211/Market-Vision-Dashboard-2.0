@@ -642,10 +642,9 @@ function onCandle(product, ev) {
   if (t == null || o == null || h == null || l == null || c == null || c <= 0) return;
   const bar = [Math.trunc(t), o, h, l, c, num(ev.volume) || 0, num(ev.vwap)];
   const map = candleMaps[product];
-  const isNewMinute = !map.has(bar[0]) &&
-    [...map.keys()].every(k => k < bar[0]);
-  if (isNewMinute && map.size) {
-    const prevT = Math.max(...map.keys());
+  const prevT = map.size ? Math.max(...map.keys()) : null;
+  const isNewMinute = !map.has(bar[0]) && prevT != null && bar[0] > prevT;
+  if (isNewMinute) {
     broadcast({ type: 'candleClose', asOfMs: Date.now(), symbol: product,
                 candle: mergedCandles(product, Date.now())
                   .find(b => b[0] === prevT) || map.get(prevT),
@@ -723,16 +722,26 @@ async function quoteToken(accessToken) {
   return { token: d.token, url: d['dxlink-url'] };
 }
 
-/* Candle backfill start: prior trading day 9:25 AM ET (same as collector). */
+/* Candle backfill start (Dec 28 fix): prior-day 9:25 ET asked dxFeed for
+ * ~1800 bars after every restart; backfill arrived sparse (100-min
+ * spacing) and never filled today's 9:30-9:45 ORB window before the
+ * next restart. Only today matters (ORB + 63m absorption lookback):
+ * start at today's 9:25 ET on weekdays, capped to last 8 hours. */
 function historyFromMs() {
   const now = new Date();
   const et = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
-  et.setDate(et.getDate() - 1); et.setHours(9, 25, 0, 0);
+  const dow = et.getDay();
+  if (dow >= 1 && dow <= 5 && (et.getHours() > 9 ||
+      (et.getHours() === 9 && et.getMinutes() >= 25))) {
+    et.setHours(9, 25, 0, 0);
+  } else {
+    et.setDate(et.getDate() - 1); et.setHours(9, 25, 0, 0);
+  }
   // convert ET wall time back to epoch via the offset at that moment
   const asUtc = Date.UTC(et.getFullYear(), et.getMonth(), et.getDate(), 9, 25);
   const etAtUtc = new Date(new Date(asUtc)
     .toLocaleString('en-US', { timeZone: 'America/New_York' }));
-  return asUtc + (asUtc - etAtUtc.getTime());
+  return Math.max(asUtc + (asUtc - etAtUtc.getTime()), Date.now() - 8 * 3600000);
 }
 
 /* ---------------- DXLink feed ------------------------------------------- */
@@ -1209,6 +1218,8 @@ if (require.main === module) setInterval(() => {
 }, 30000);
 
 if (require.main === module) {
+  process.on('uncaughtException', e => log('uncaught (kept alive):', sanitize(e && e.message)));
+  process.on('unhandledRejection', e => log('unhandled rejection (kept alive):', sanitize(e && e.message)));
   server.listen(PORT, () => {
     log('relay listening on :' + PORT, MOCK ? '(MOCK feed)' : '');
     startFeed();
