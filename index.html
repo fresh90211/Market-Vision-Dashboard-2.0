@@ -94,10 +94,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 .fpCallout{border:2px solid var(--amb);background:rgba(69,26,3,.55);border-radius:10px;padding:10px 12px;margin:8px 0;font-weight:700}
 @media(max-width:560px){.fpGrid{grid-template-columns:56px 1fr 1fr 64px;font-size:11px}.fpCell{padding:3px 4px}}
 /* Card drag-to-reorder (Fresh Dec 28 2026) */
-.mvDragHandle{position:absolute;top:8px;right:8px;z-index:60;width:40px;height:40px;min-height:40px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:10px;background:rgba(13,18,28,.88);color:var(--dim);font-size:18px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;opacity:.85}
+.mvDragHandle{position:absolute;top:8px;right:8px;z-index:60;width:44px;height:44px;min-height:44px;-webkit-tap-highlight-color:transparent;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:10px;background:rgba(13,18,28,.88);color:var(--dim);font-size:18px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;opacity:.85}
 .mvDragHandle:hover,.mvDragHandle:focus-visible{opacity:1;color:var(--accent);border-color:var(--accent);outline:none}
 .mvDragHandle:active{cursor:grabbing}
-.mvDragging{opacity:.92;outline:2px solid var(--accent);outline-offset:2px;z-index:50;position:relative;will-change:transform;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.mvDragging{opacity:.97;outline:2px solid var(--accent);outline-offset:2px;z-index:9999;will-change:transform;box-shadow:0 18px 44px rgba(0,0,0,.65);pointer-events:none}
+.mvPlaceholder{border:2px dashed var(--accent);border-radius:14px;background:rgba(34,211,238,.07);flex:none;box-sizing:border-box}
 .mvDragging>.mvDragHandle{opacity:1;color:#06202a;background:var(--accent);border-color:var(--accent)}
 #mvSideNav details{margin:2px 0}
 #mvSideNav summary{cursor:pointer;font:600 13px Inter,sans-serif;color:var(--tx);padding:6px 9px;border-radius:9px;list-style:none}
@@ -8842,6 +8843,7 @@ function baseKey(el,movableIdx){
 function sections(){
   var kids=[].slice.call(app.children),seen={},out=[],mi=0;
   kids.forEach(function(el,i){
+    if(el.classList&&el.classList.contains('mvPlaceholder'))return;
     if(pinned(el,i,kids.length))return;
     var k=baseKey(el,mi);mi++;
     if(seen[k]){seen[k]++;k=k+'#'+seen[k];}else seen[k]=1;
@@ -8888,64 +8890,70 @@ function addGrip(el){
     else if(e.key==='ArrowDown'){e.preventDefault();if(move(el,1))refocus(el);}
   });
   b.addEventListener('contextmenu',function(e){e.preventDefault();});
-  b.addEventListener('pointerdown',function(e){
-    if(e.button!==undefined&&e.button!==0)return;
-    e.preventDefault();e.stopPropagation();
-    /* Snapshot layout at drag start: swap triggers stay stable even
-     * as the DOM reorders under the finger. A short drag past the
-     * neighbouring card's near edge (48px) swaps — no need to cross
-     * a tall card's midpoint. */
-    var secs0=sections(),startY=e.clientY,startTop=el.getBoundingClientRect().top;
-    /* Grip sits at the top of a tall card, so a pure position trigger
-     * would need a drag the full height of the card to swap down.
-     * Cap each neighbour's trigger at 110px of drag per slot. */
-    var startIdx=secs0.indexOf(el),triggers=[];
-    secs0.forEach(function(x,i){
-      if(x===el)return;
-      var r=x.getBoundingClientRect(),k=Math.abs(i-startIdx);
-      triggers.push({key:x.dataset.mvKey,y:i>startIdx?
-        Math.min(r.top+48,startY+110*k):
-        Math.max(r.bottom-48,startY-110*k)});
-    });
+  /* Native touch + mouse, NOT Pointer Events: iOS Safari pointermove
+   * proved unreliable here (grip held, card stayed put). Card lifts
+   * to position:fixed and follows the finger; a dashed placeholder
+   * holds its slot and swaps live past sibling midpoints. */
+  var startDrag=function(clientY){
+    var rect=el.getBoundingClientRect();
+    var ph=document.createElement('div');
+    ph.className='mvPlaceholder';ph.style.height=rect.height+'px';
+    app.insertBefore(ph,el);
     dragging=el;el.classList.add('mvDragging');
-    try{b.setPointerCapture(e.pointerId)}catch(err){}
-    var lastTransform=0;
-    /* Listeners on window, not the grip: reordering moves the card in
-     * the DOM, which drops pointer capture and would kill a
-     * grip-local pointermove after the first swap. */
-    var moveEv=function(ev){
+    el.style.position='fixed';el.style.left=rect.left+'px';
+    el.style.top=rect.top+'px';el.style.width=rect.width+'px';
+    el.style.margin='0';
+    var startY=clientY,grabOffset=clientY-rect.top;
+    function orderAtPlaceholder(){
+      var secs=sections(),keys=[],placed=false;
+      [].slice.call(app.children).forEach(function(n){
+        if(n===ph){keys.push(el.dataset.mvKey);placed=true;}
+        else if(secs.indexOf(n)>=0&&n!==el)keys.push(n.dataset.mvKey);
+      });
+      if(!placed)keys.push(el.dataset.mvKey);
+      return keys;
+    }
+    function onMove(y){
       if(dragging!==el)return;
-      ev.preventDefault();
-      if(ev.clientY<70)window.scrollBy(0,-14);
-      else if(ev.clientY>window.innerHeight-70)window.scrollBy(0,14);
-      var dy=ev.clientY-startY;
-      var idx=triggers.filter(function(t){return ev.clientY>t.y}).length;
-      var secs=sections(),cur=secs.indexOf(el);
-      if(cur>=0&&idx!==cur){
-        var keys=secs.map(function(x){return x.dataset.mvKey});
-        keys.splice(cur,1);keys.splice(idx,0,el.dataset.mvKey);
-        reorderTo(keys);saveOrder(keys);buildList();
+      if(y<70)window.scrollBy(0,-14);
+      else if(y>window.innerHeight-70)window.scrollBy(0,14);
+      var top=y-grabOffset;
+      el.style.transform='translateY('+(top-rect.top)+'px) scale(1.015)';
+      var center=top+rect.height/2,secs=sections();
+      for(var i=0;i<secs.length;i++){
+        var x=secs[i];if(x===el)continue;
+        var r=x.getBoundingClientRect(),mid=r.top+r.height/2;
+        var phBefore=!!(ph.compareDocumentPosition(x)&Node.DOCUMENT_POSITION_FOLLOWING);
+        if(phBefore&&center>mid){app.insertBefore(ph,x.nextSibling);saveOrder(orderAtPlaceholder());break;}
+        if(!phBefore&&center<mid){app.insertBefore(ph,x);saveOrder(orderAtPlaceholder());break;}
       }
-      /* Card follows the finger visually from the first pixel. */
-      var layoutTop=el.getBoundingClientRect().top-lastTransform;
-      lastTransform=(startTop+dy)-layoutTop;
-      el.style.transform='translateY('+lastTransform+'px)';
-    };
-    var upEv=function(){
-      window.removeEventListener('pointermove',moveEv);
-      window.removeEventListener('pointerup',upEv);
-      window.removeEventListener('pointercancel',upEv);
-      var connected=document.contains(el);
-      dragging=null;el.classList.remove('mvDragging');el.style.transform='';
-      /* If a 30s re-render replaced #app mid-drag, el is detached:
-       * don't persist its stale order over the saved one — apply()
-       * re-adds grips and restores the saved order on the new DOM. */
+    }
+    function onEnd(){
+      window.removeEventListener('touchmove',tm);window.removeEventListener('touchend',te);
+      window.removeEventListener('touchcancel',te);
+      window.removeEventListener('mousemove',mm);window.removeEventListener('mouseup',te);
+      var connected=document.contains(el)&&document.contains(ph);
+      if(connected)app.insertBefore(el,ph);
+      if(ph.parentNode)ph.parentNode.removeChild(ph);
+      dragging=null;el.classList.remove('mvDragging');
+      el.style.transform='';el.style.position='relative';
+      el.style.left='';el.style.top='';el.style.width='';el.style.margin='';
       if(connected)persist();
       apply();
-    };
-    window.addEventListener('pointermove',moveEv,{passive:false});
-    window.addEventListener('pointerup',upEv);
-    window.addEventListener('pointercancel',upEv);
+    }
+    var tm=function(ev){ev.preventDefault();if(ev.touches&&ev.touches[0])onMove(ev.touches[0].clientY);};
+    var mm=function(ev){ev.preventDefault();onMove(ev.clientY);};
+    var te=function(){onEnd();};
+    window.addEventListener('touchmove',tm,{passive:false});
+    window.addEventListener('touchend',te);window.addEventListener('touchcancel',te);
+    window.addEventListener('mousemove',mm);window.addEventListener('mouseup',te);
+  };
+  b.addEventListener('touchstart',function(e){
+    e.preventDefault();e.stopPropagation();
+    if(e.touches&&e.touches[0])startDrag(e.touches[0].clientY);
+  },{passive:false});
+  b.addEventListener('mousedown',function(e){
+    if(e.button!==0)return;e.preventDefault();e.stopPropagation();startDrag(e.clientY);
   });
 }
 function reorderSwap(el,target,before){
