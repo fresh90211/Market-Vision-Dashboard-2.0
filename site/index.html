@@ -93,6 +93,19 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 .fpTag{font-size:9px;font-weight:800;letter-spacing:.05em;padding:0 4px;border-radius:3px;border:1px solid var(--accent);color:var(--accent)}
 .fpCallout{border:2px solid var(--amb);background:rgba(69,26,3,.55);border-radius:10px;padding:10px 12px;margin:8px 0;font-weight:700}
 @media(max-width:560px){.fpGrid{grid-template-columns:56px 1fr 1fr 64px;font-size:11px}.fpCell{padding:3px 4px}}
+/* Card drag-to-reorder (Fresh Dec 28 2026) */
+.mvDragHandle{position:absolute;top:8px;right:8px;z-index:6;width:30px;height:30px;min-height:30px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:8px;background:rgba(13,18,28,.72);color:var(--dim);font-size:16px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;opacity:.55}
+.mvDragHandle:hover,.mvDragHandle:focus-visible{opacity:1;color:var(--accent);border-color:var(--accent);outline:none}
+.mvDragHandle:active{cursor:grabbing}
+.mvDragging{opacity:.75;outline:2px solid var(--accent);outline-offset:2px;z-index:5}
+#mvSideNav details{margin:2px 0}
+#mvSideNav summary{cursor:pointer;font:600 13px Inter,sans-serif;color:var(--tx);padding:6px 9px;border-radius:9px;list-style:none}
+#mvSideNav summary:hover{background:rgba(34,211,238,.08)}
+.mvOrderRow{display:flex;align-items:center;gap:4px;margin:2px 0}
+.mvOrderName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--dim);padding-left:4px}
+#mvSideNav .mvOrderRow button{width:30px;flex:none;text-align:center;padding:4px 0;margin:0}
+#mvSideNav .mvOrderRow button:disabled{opacity:.3;cursor:default}
+#mvOrderReset{border-color:var(--border)!important;text-align:center!important;color:var(--accent)!important}
 </style></head><body><nav id="mvSideNav" aria-label="Quick jump to section"><div class="mvNavTitle">Jump to</div>
 <button data-mvnav="market-status" data-short="MS" title="Market Status">Market Status</button>
 <button data-mvnav="signals" data-short="SIG" title="Signals">Signals</button>
@@ -110,6 +123,12 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 <button data-mvnav="tape" data-short="TAPE" title="Tape">Tape</button>
 <button data-mvnav="details" data-short="CHT" title="Details">Charts &amp; Detail</button>
 <button data-mvnav="report-card" data-short="RC" title="Report Card">Report Card</button>
+<div class="mvNavSep"></div>
+<details id="mvOrderDetails"><summary>↕ Card order</summary>
+<div class="mvNavTitle" style="margin-top:6px">Drag ⠿ on a card, or use ↑↓</div>
+<div id="mvOrderList"></div>
+<button id="mvOrderReset" type="button">Reset order</button>
+</details>
 <div class="mvNavSep"></div>
 <a class="mvNavLink" data-short="EARN" href="earnings.html">📅 Earnings</a>
 <a class="mvNavLink" data-short="PLAN" href="trading-plan.html" target="_blank" rel="noopener">🧭 Trading Plan</a>
@@ -8783,6 +8802,182 @@ function highlight(){ticking=false;assign();var best=null,bestTop=-1e9;
 window.addEventListener('scroll',function(){if(!ticking){ticking=true;requestAnimationFrame(highlight);}},{passive:true});
 new MutationObserver(function(){assign();highlight();}).observe(document.getElementById('app'),{childList:true});
 assign();highlight();
+})();
+</script>
+<script>
+/* Card drag-to-reorder (Fresh Dec 28 2026): grip handle on each
+ * top-level card/section, drag up/down on the main screen; side-menu
+ * list with up/down buttons as backup; order saved per mode in
+ * localStorage; Reset order restores the rendered default. Header,
+ * banners and footer stay pinned. Render rebuilds #app, so a
+ * MutationObserver reapplies grips + saved order after each render. */
+(function(){
+var KEY='mv-card-order-v1',app=document.getElementById('app');
+if(!app)return;
+var applying=false,defaultOrder=[],dragging=null;
+function mode(){try{return localStorage.getItem('mv-mode')||'index'}catch(e){return 'index'}}
+function loadSaved(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){return{}}}
+function saveOrder(keys){var all=loadSaved();all[mode()]=keys;
+  try{localStorage.setItem(KEY,JSON.stringify(all))}catch(e){}}
+function pinned(el,i,total){
+  if(i===0)return true; /* header */
+  if(el.tagName==='P')return true; /* footer note */
+  if(/^(stale|premarket|closed)-banner$/.test(el.id||''))return true;
+  if(/CME closed/.test(el.textContent||'')&&el.children.length===0)return true;
+  return false;
+}
+function label(el){
+  var h=el.querySelector('h2');if(h&&h.textContent.trim())return h.textContent.trim().slice(0,44);
+  var d=el.querySelector('.disp');if(d&&d.textContent.trim())return d.textContent.trim().slice(0,44);
+  if(el.id)return el.id;
+  return (el.textContent||'Section').trim().replace(/\s+/g,' ').slice(0,44)||'Section';
+}
+function baseKey(el,movableIdx){
+  if(el.id)return 'id:'+el.id;
+  var h=el.querySelector('h2');
+  if(h&&h.textContent.trim())return 'h:'+h.textContent.trim().toLowerCase().replace(/\s+/g,' ').slice(0,80);
+  return 'pos:'+movableIdx;
+}
+function sections(){
+  var kids=[].slice.call(app.children),seen={},out=[],mi=0;
+  kids.forEach(function(el,i){
+    if(pinned(el,i,kids.length))return;
+    var k=baseKey(el,mi);mi++;
+    if(seen[k]){seen[k]++;k=k+'#'+seen[k];}else seen[k]=1;
+    el.dataset.mvKey=k;el.dataset.mvLabel=label(el);
+    out.push(el);
+  });
+  return out;
+}
+function reorderTo(keys){
+  var secs=sections(),byKey={};
+  secs.forEach(function(el){byKey[el.dataset.mvKey]=el});
+  var ordered=keys.map(function(k){return byKey[k]}).filter(Boolean);
+  secs.forEach(function(el){if(ordered.indexOf(el)<0)ordered.push(el)});
+  /* fill movable slots in place via placeholder anchors;
+   * pinned nodes never move */
+  applying=true;
+  var slots=secs.map(function(el){
+    var c=document.createComment('mv-slot');app.insertBefore(c,el);return c;
+  });
+  ordered.forEach(function(el,i){app.insertBefore(el,slots[i]);});
+  slots.forEach(function(c){c.remove();});
+  applying=false;
+  return ordered;
+}
+function currentKeys(){return sections().map(function(el){return el.dataset.mvKey})}
+function persist(){saveOrder(currentKeys());buildList();}
+function move(el,dir){
+  var secs=sections(),i=secs.indexOf(el),j=i+dir;
+  if(i<0||j<0||j>=secs.length)return false;
+  var keys=secs.map(function(s){return s.dataset.mvKey});
+  keys.splice(j,0,keys.splice(i,1)[0]);
+  reorderTo(keys);persist();return true;
+}
+function addGrip(el){
+  if(el.querySelector(':scope > .mvDragHandle'))return;
+  if(getComputedStyle(el).position==='static')el.style.position='relative';
+  var b=document.createElement('button');
+  b.type='button';b.className='mvDragHandle';b.textContent='⠿';
+  b.title='Drag to reorder · arrow keys move';
+  b.setAttribute('aria-label','Drag to reorder: '+(el.dataset.mvLabel||'card'));
+  el.appendChild(b);
+  b.addEventListener('keydown',function(e){
+    if(e.key==='ArrowUp'){e.preventDefault();if(move(el,-1))refocus(el);}
+    else if(e.key==='ArrowDown'){e.preventDefault();if(move(el,1))refocus(el);}
+  });
+  b.addEventListener('pointerdown',function(e){
+    if(e.button!==undefined&&e.button!==0)return;
+    e.preventDefault();dragging=el;el.classList.add('mvDragging');
+    try{b.setPointerCapture(e.pointerId)}catch(err){}
+    var moveEv=function(ev){
+      if(dragging!==el)return;
+      if(ev.clientY<70)window.scrollBy(0,-14);
+      else if(ev.clientY>window.innerHeight-70)window.scrollBy(0,14);
+      var secs=sections(),i=secs.indexOf(el);
+      for(var n=0;n<secs.length;n++){
+        if(secs[n]===el)continue;
+        var r=secs[n].getBoundingClientRect(),mid=r.top+r.height/2;
+        if(n<i&&ev.clientY<mid){reorderSwap(el,secs[n],true);break;}
+        if(n>i&&ev.clientY>mid){reorderSwap(el,secs[n],false);break;}
+      }
+    };
+    var upEv=function(){
+      dragging=null;el.classList.remove('mvDragging');
+      b.removeEventListener('pointermove',moveEv);
+      b.removeEventListener('pointerup',upEv);
+      b.removeEventListener('pointercancel',upEv);
+      persist();
+    };
+    b.addEventListener('pointermove',moveEv);
+    b.addEventListener('pointerup',upEv);
+    b.addEventListener('pointercancel',upEv);
+  });
+}
+function reorderSwap(el,target,before){
+  var secs=sections(),keys=secs.map(function(s){return s.dataset.mvKey});
+  keys.splice(keys.indexOf(el.dataset.mvKey),1);
+  var ti=keys.indexOf(target.dataset.mvKey);
+  keys.splice(before?ti:ti+1,0,el.dataset.mvKey);
+  reorderTo(keys);
+}
+function refocus(el){var g=el.querySelector(':scope > .mvDragHandle');if(g)g.focus();}
+function buildList(){
+  var list=document.getElementById('mvOrderList');if(!list)return;
+  var secs=sections();list.innerHTML='';
+  secs.forEach(function(el,i){
+    var row=document.createElement('div');row.className='mvOrderRow';
+    var name=document.createElement('span');name.className='mvOrderName';
+    name.textContent=el.dataset.mvLabel||el.dataset.mvKey;name.title=name.textContent;
+    var up=document.createElement('button');up.type='button';up.textContent='↑';
+    up.setAttribute('aria-label','Move up: '+name.textContent);up.disabled=i===0;
+    up.addEventListener('click',function(){move(el,-1);});
+    var dn=document.createElement('button');dn.type='button';dn.textContent='↓';
+    dn.setAttribute('aria-label','Move down: '+name.textContent);dn.disabled=i===secs.length-1;
+    dn.addEventListener('click',function(){move(el,1);});
+    row.appendChild(name);row.appendChild(up);row.appendChild(dn);
+    list.appendChild(row);
+  });
+}
+function resetOrder(){
+  var all=loadSaved();delete all[mode()];
+  try{localStorage.setItem(KEY,JSON.stringify(all))}catch(e){}
+  if(defaultOrder.length)reorderTo(defaultOrder);
+  buildList();
+}
+var resetBtn=document.getElementById('mvOrderReset');
+if(resetBtn)resetBtn.addEventListener('click',resetOrder);
+function apply(){
+  if(applying||dragging)return;
+  var secs=sections();
+  if(!secs.length)return;
+  /* DOM arrives in rendered default order each render: capture it
+   * before applying any saved order, so Reset always works. */
+  var domKeys=secs.map(function(el){return el.dataset.mvKey});
+  var saved=(loadSaved()[mode()]||[]).filter(function(k){return domKeys.indexOf(k)>=0});
+  /* Fresh render arrives in default order (DOM != saved user order);
+   * after a drag/menu move DOM == saved, so don't recapture then. */
+  if(!saved.length||domKeys.join('|')!==saved.join('|'))defaultOrder=domKeys;
+  secs.forEach(addGrip);
+  if(saved.length&&saved.join('|')!==domKeys.join('|')){
+    /* merge: saved order wins; cards new since saving keep their
+     * default relative spot instead of dropping to the end */
+    var merged=saved.slice();
+    domKeys.forEach(function(k,i){
+      if(merged.indexOf(k)>=0)return;
+      var at=merged.length;
+      for(var j=i+1;j<domKeys.length;j++){
+        var p=merged.indexOf(domKeys[j]);if(p>=0){at=p;break;}
+      }
+      merged.splice(at,0,k);
+    });
+    reorderTo(merged);
+  }
+  buildList();
+}
+new MutationObserver(function(){apply();}).observe(app,{childList:true});
+apply();
+window.mvCardOrder={reset:resetOrder,keys:currentKeys,move:move,apply:apply};
 })();
 </script>
 </body></html>
