@@ -6210,7 +6210,7 @@ function relayApply(updates){
       rl&&rl.candles&&rl.candles.length?{candles1m:rl.candles,candleMeta:rl.meta}:{});changed=true;
   }
   if(changed&&!relayRenderTimer)
-    relayRenderTimer=setTimeout(()=>{relayRenderTimer=null;applyLive();},250);
+    relayRenderTimer=setTimeout(()=>{relayRenderTimer=null;if(!document.hidden)applyLive();},1500); /* was 250ms: full-page innerHTML rebuild 4x/sec pegged CPU (Dec 28 unresponsive) */
 }
 function connectRelay(){
   if(!MV_RELAY_URL)return;
@@ -8880,6 +8880,11 @@ function reorderTo(keys){
   secs.forEach(function(el){byKey[el.dataset.mvKey]=el});
   var ordered=keys.map(function(k){return byKey[k]}).filter(Boolean);
   secs.forEach(function(el){if(ordered.indexOf(el)<0)ordered.push(el)});
+  /* No-op guard (Dec 28 unresponsive-page fix): moving nodes that
+   * are already in place still fires the MutationObserver, which
+   * called apply() again — with a saved order missing a newer card
+   * that looped forever and pegged the CPU. */
+  if(ordered.length===secs.length&&ordered.every(function(el,i){return el===secs[i]}))return ordered;
   /* fill movable slots in place via placeholder anchors;
    * pinned nodes never move */
   applying=true;
@@ -8888,7 +8893,10 @@ function reorderTo(keys){
   });
   ordered.forEach(function(el,i){app.insertBefore(el,slots[i]);});
   slots.forEach(function(c){c.remove();});
-  applying=false;
+  /* Observer callbacks are microtasks queued by the moves above;
+   * clear the guard in a later microtask so our own reorder does
+   * not retrigger apply(). */
+  queueMicrotask(function(){applying=false;});
   return ordered;
 }
 function currentKeys(){return sections().map(function(el){return el.dataset.mvKey})}
@@ -9026,9 +9034,13 @@ function refocus(el){var g=el.querySelector('.mvDragHandle');if(g)g.focus();}
 function updateArrows(){var secs=sections();secs.forEach(function(el,i){
   var up=el.querySelector('.mvMoveUp'),dn=el.querySelector('.mvMoveDown');
   if(up)up.disabled=i===0;if(dn)dn.disabled=i===secs.length-1;});}
+var lastListSig='';
 function buildList(){
   var list=document.getElementById('mvOrderList');if(!list)return;
-  var secs=sections();list.innerHTML='';
+  var secs=sections();
+  var sig=secs.map(function(el){return el.dataset.mvKey}).join('|');
+  if(sig===lastListSig&&list.children.length===secs.length)return;
+  lastListSig=sig;list.innerHTML='';
   secs.forEach(function(el,i){
     var row=document.createElement('div');row.className='mvOrderRow';
     var name=document.createElement('span');name.className='mvOrderName';
@@ -9083,11 +9095,15 @@ function apply(){
       }
       merged.splice(at,0,k);
     });
-    reorderTo(merged);
+    if(merged.join('|')!==domKeys.join('|'))reorderTo(merged);
   }
   buildList();updateArrows();
 }
-new MutationObserver(function(){apply();}).observe(app,{childList:true});
+var applyQueued=false;
+new MutationObserver(function(){
+  if(applying||applyQueued)return;applyQueued=true;
+  requestAnimationFrame(function(){applyQueued=false;if(!applying)apply();});
+}).observe(app,{childList:true});
 apply();
 window.mvCardOrder={reset:resetOrder,keys:currentKeys,move:move,apply:apply};
 })();
