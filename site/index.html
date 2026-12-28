@@ -6427,7 +6427,7 @@ localStorage.setItem('mv-trades',JSON.stringify(local));render();};
 function orbCard(i){const o=i.orb,dec=decOf(i),dir=o.direction;
 const _todayET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
 const _etKey=ms=>ms?new Date(ms).toLocaleDateString('en-CA',{timeZone:'America/New_York'}):null;
-const _awaiting=o.phase==='awaiting'||(o.nextOrbAt&&Date.now()<o.nextOrbAt&&_etKey(o.markedAt)!==_etKey(o.nextOrbAt));
+const _awaiting=o.high==null&&o.low==null&&(o.phase==='awaiting'||(o.markedAt&&Date.now()<o.markedAt)); /* levels present => never awaiting, even though nextOrbAt is tomorrow */
 if(_awaiting){const _nextMs=o.nextOrbAt||o.markedAt;const _nextDay=_nextMs?new Date(_nextMs).toLocaleDateString('en-US',{timeZone:'America/New_York',weekday:'long'}):'next session';const prior='ORB reset at the 6:00 PM ET futures-day open — prior day result cleared. Awaiting next ORB — '+_nextDay+' morning.';
 return `<div class="card" style="background:#2a1e05;border:2px solid #f59e0b">
 <div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
