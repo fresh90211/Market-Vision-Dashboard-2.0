@@ -94,10 +94,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 .fpCallout{border:2px solid var(--amb);background:rgba(69,26,3,.55);border-radius:10px;padding:10px 12px;margin:8px 0;font-weight:700}
 @media(max-width:560px){.fpGrid{grid-template-columns:56px 1fr 1fr 64px;font-size:11px}.fpCell{padding:3px 4px}}
 /* Card drag-to-reorder (Fresh Dec 28 2026) */
-.mvDragHandle{position:absolute;top:8px;right:8px;z-index:6;width:30px;height:30px;min-height:30px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:8px;background:rgba(13,18,28,.72);color:var(--dim);font-size:16px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;opacity:.55}
+.mvDragHandle{position:absolute;top:8px;right:8px;z-index:60;width:40px;height:40px;min-height:40px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:10px;background:rgba(13,18,28,.88);color:var(--dim);font-size:18px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;opacity:.85}
 .mvDragHandle:hover,.mvDragHandle:focus-visible{opacity:1;color:var(--accent);border-color:var(--accent);outline:none}
 .mvDragHandle:active{cursor:grabbing}
-.mvDragging{opacity:.75;outline:2px solid var(--accent);outline-offset:2px;z-index:5}
+.mvDragging{opacity:.92;outline:2px solid var(--accent);outline-offset:2px;z-index:50;position:relative;will-change:transform;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.mvDragging>.mvDragHandle{opacity:1;color:#06202a;background:var(--accent);border-color:var(--accent)}
 #mvSideNav details{margin:2px 0}
 #mvSideNav summary{cursor:pointer;font:600 13px Inter,sans-serif;color:var(--tx);padding:6px 9px;border-radius:9px;list-style:none}
 #mvSideNav summary:hover{background:rgba(34,211,238,.08)}
@@ -8886,32 +8887,65 @@ function addGrip(el){
     if(e.key==='ArrowUp'){e.preventDefault();if(move(el,-1))refocus(el);}
     else if(e.key==='ArrowDown'){e.preventDefault();if(move(el,1))refocus(el);}
   });
+  b.addEventListener('contextmenu',function(e){e.preventDefault();});
   b.addEventListener('pointerdown',function(e){
     if(e.button!==undefined&&e.button!==0)return;
-    e.preventDefault();dragging=el;el.classList.add('mvDragging');
+    e.preventDefault();e.stopPropagation();
+    /* Snapshot layout at drag start: swap triggers stay stable even
+     * as the DOM reorders under the finger. A short drag past the
+     * neighbouring card's near edge (48px) swaps — no need to cross
+     * a tall card's midpoint. */
+    var secs0=sections(),startY=e.clientY,startTop=el.getBoundingClientRect().top;
+    /* Grip sits at the top of a tall card, so a pure position trigger
+     * would need a drag the full height of the card to swap down.
+     * Cap each neighbour's trigger at 110px of drag per slot. */
+    var startIdx=secs0.indexOf(el),triggers=[];
+    secs0.forEach(function(x,i){
+      if(x===el)return;
+      var r=x.getBoundingClientRect(),k=Math.abs(i-startIdx);
+      triggers.push({key:x.dataset.mvKey,y:i>startIdx?
+        Math.min(r.top+48,startY+110*k):
+        Math.max(r.bottom-48,startY-110*k)});
+    });
+    dragging=el;el.classList.add('mvDragging');
     try{b.setPointerCapture(e.pointerId)}catch(err){}
+    var lastTransform=0;
+    /* Listeners on window, not the grip: reordering moves the card in
+     * the DOM, which drops pointer capture and would kill a
+     * grip-local pointermove after the first swap. */
     var moveEv=function(ev){
       if(dragging!==el)return;
+      ev.preventDefault();
       if(ev.clientY<70)window.scrollBy(0,-14);
       else if(ev.clientY>window.innerHeight-70)window.scrollBy(0,14);
-      var secs=sections(),i=secs.indexOf(el);
-      for(var n=0;n<secs.length;n++){
-        if(secs[n]===el)continue;
-        var r=secs[n].getBoundingClientRect(),mid=r.top+r.height/2;
-        if(n<i&&ev.clientY<mid){reorderSwap(el,secs[n],true);break;}
-        if(n>i&&ev.clientY>mid){reorderSwap(el,secs[n],false);break;}
+      var dy=ev.clientY-startY;
+      var idx=triggers.filter(function(t){return ev.clientY>t.y}).length;
+      var secs=sections(),cur=secs.indexOf(el);
+      if(cur>=0&&idx!==cur){
+        var keys=secs.map(function(x){return x.dataset.mvKey});
+        keys.splice(cur,1);keys.splice(idx,0,el.dataset.mvKey);
+        reorderTo(keys);saveOrder(keys);buildList();
       }
+      /* Card follows the finger visually from the first pixel. */
+      var layoutTop=el.getBoundingClientRect().top-lastTransform;
+      lastTransform=(startTop+dy)-layoutTop;
+      el.style.transform='translateY('+lastTransform+'px)';
     };
     var upEv=function(){
-      dragging=null;el.classList.remove('mvDragging');
-      b.removeEventListener('pointermove',moveEv);
-      b.removeEventListener('pointerup',upEv);
-      b.removeEventListener('pointercancel',upEv);
-      persist();
+      window.removeEventListener('pointermove',moveEv);
+      window.removeEventListener('pointerup',upEv);
+      window.removeEventListener('pointercancel',upEv);
+      var connected=document.contains(el);
+      dragging=null;el.classList.remove('mvDragging');el.style.transform='';
+      /* If a 30s re-render replaced #app mid-drag, el is detached:
+       * don't persist its stale order over the saved one — apply()
+       * re-adds grips and restores the saved order on the new DOM. */
+      if(connected)persist();
+      apply();
     };
-    b.addEventListener('pointermove',moveEv);
-    b.addEventListener('pointerup',upEv);
-    b.addEventListener('pointercancel',upEv);
+    window.addEventListener('pointermove',moveEv,{passive:false});
+    window.addEventListener('pointerup',upEv);
+    window.addEventListener('pointercancel',upEv);
   });
 }
 function reorderSwap(el,target,before){
@@ -8948,7 +8982,15 @@ function resetOrder(){
 var resetBtn=document.getElementById('mvOrderReset');
 if(resetBtn)resetBtn.addEventListener('click',resetOrder);
 function apply(){
-  if(applying||dragging)return;
+  if(applying)return;
+  if(dragging){
+    /* Re-render mid-drag replaced the dragged card: drop the stale
+     * drag and fall through so grips + saved order are restored.
+     * Still connected: just make sure every card keeps its grip —
+     * returning here is what made grips vanish on tap. */
+    if(!document.contains(dragging)){dragging=null;}
+    else{sections().forEach(addGrip);return;}
+  }
   var secs=sections();
   if(!secs.length)return;
   /* DOM arrives in rendered default order each render: capture it
