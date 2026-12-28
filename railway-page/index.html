@@ -79,11 +79,45 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 @media(min-width:1100px){body{padding-right:178px}}
 @media(max-width:1099px){#mvNavToggle{display:block}#mvSideNav{top:auto;bottom:76px;right:14px;width:190px;transform:translateX(calc(100% + 24px));transition:transform .25s ease}#mvSideNav.open{transform:translateX(0)}}
 @media (prefers-reduced-motion:reduce){#mvSideNav{transition:none}}
+/* Footprint card (Fresh Dec 27) — sold x bought ladder, shadow/no vote */
+.fpGrid{display:grid;grid-template-columns:64px 1fr 1fr 92px;gap:3px;align-items:stretch;font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-size:12px}
+.fpGrid .fpH{color:var(--dim);font-size:10px;letter-spacing:.1em;text-transform:uppercase;padding:2px 6px}
+.fpPx{display:flex;align-items:center;gap:4px;padding:3px 6px;color:var(--dim);white-space:nowrap}
+.fpPx b{color:var(--tx);font-weight:600}
+.fpCell{padding:3px 8px;border-radius:5px;text-align:center;color:var(--tx);border:1px solid transparent;min-height:22px}
+.fpCell.imb{border-color:var(--amb);box-shadow:inset 0 0 0 1px var(--amb)}
+.fpProf{position:relative;background:rgba(0,0,0,.35);border-radius:5px;overflow:hidden;min-height:22px}
+.fpProf i{position:absolute;left:0;top:0;bottom:0;background:rgba(34,211,238,.28)}
+.fpProf span{position:absolute;right:5px;top:50%;transform:translateY(-50%);font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--accent)}
+.fpRowLast .fpPx{background:rgba(34,211,238,.14);border-radius:5px;color:var(--accent)}
+.fpTag{font-size:9px;font-weight:800;letter-spacing:.05em;padding:0 4px;border-radius:3px;border:1px solid var(--accent);color:var(--accent)}
+.fpCallout{border:2px solid var(--amb);background:rgba(69,26,3,.55);border-radius:10px;padding:10px 12px;margin:8px 0;font-weight:700}
+@media(max-width:560px){.fpGrid{grid-template-columns:56px 1fr 1fr 64px;font-size:11px}.fpCell{padding:3px 4px}}
+/* Card drag-to-reorder (Fresh Dec 28 2026) */
+.mvCardCtl{position:absolute;top:8px;right:8px;z-index:60;display:flex;gap:4px}
+.mvDragHandle,.mvMoveBtn{position:relative;width:40px;height:40px;min-height:40px;-webkit-tap-highlight-color:transparent;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:10px;background:rgba(13,18,28,.88);color:var(--dim);font-size:17px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;opacity:.9}
+.mvMoveBtn{cursor:pointer;font-weight:700}
+.mvMoveBtn:active{background:var(--accent);color:#06202a;border-color:var(--accent)}
+.mvMoveBtn:disabled{opacity:.25;cursor:default}
+.mvDragHandle:hover,.mvDragHandle:focus-visible{opacity:1;color:var(--accent);border-color:var(--accent);outline:none}
+.mvDragHandle:active{cursor:grabbing}
+.mvDragging{opacity:.97;outline:2px solid var(--accent);outline-offset:2px;z-index:9999;will-change:transform;box-shadow:0 18px 44px rgba(0,0,0,.65);pointer-events:none}
+.mvPlaceholder{border:2px dashed var(--accent);border-radius:14px;background:rgba(34,211,238,.07);flex:none;box-sizing:border-box}
+.mvDragging>.mvCardCtl .mvDragHandle{opacity:1;color:#06202a;background:var(--accent);border-color:var(--accent)}
+#mvSideNav details{margin:2px 0}
+#mvSideNav summary{cursor:pointer;font:600 13px Inter,sans-serif;color:var(--tx);padding:6px 9px;border-radius:9px;list-style:none}
+#mvSideNav summary:hover{background:rgba(34,211,238,.08)}
+.mvOrderRow{display:flex;align-items:center;gap:4px;margin:2px 0}
+.mvOrderName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--dim);padding-left:4px}
+#mvSideNav .mvOrderRow button{width:30px;flex:none;text-align:center;padding:4px 0;margin:0}
+#mvSideNav .mvOrderRow button:disabled{opacity:.3;cursor:default}
+#mvOrderReset{border-color:var(--border)!important;text-align:center!important;color:var(--accent)!important}
 </style></head><body><nav id="mvSideNav" aria-label="Quick jump to section"><div class="mvNavTitle">Jump to</div>
 <button data-mvnav="market-status" data-short="MS" title="Market Status">Market Status</button>
 <button data-mvnav="signals" data-short="SIG" title="Signals">Signals</button>
 <button data-mvnav="environment" data-short="ENV" title="Environment">Environment</button>
 <button data-mvnav="spring-meter" data-short="🌀" title="Absorption Meter">🌀 Absorption Meter</button>
+<button data-mvnav="footprint-card" data-short="FP" title="Footprint">👣 Footprint</button>
 <button data-mvnav="cowboy-card" data-short="🤠" title="Cowboy Card">🤠 Cowboy Card</button>
 <button data-mvnav="stocks-on-watch" data-short="👀" title="Stocks On Watch">👀 Stocks on Watch</button>
 <button data-mvnav="daily-brief" data-short="📰" title="Daily Brief">Daily Brief</button>
@@ -95,6 +129,12 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 <button data-mvnav="tape" data-short="TAPE" title="Tape">Tape</button>
 <button data-mvnav="details" data-short="CHT" title="Details">Charts &amp; Detail</button>
 <button data-mvnav="report-card" data-short="RC" title="Report Card">Report Card</button>
+<div class="mvNavSep"></div>
+<details id="mvOrderDetails"><summary>↕ Card order</summary>
+<div class="mvNavTitle" style="margin-top:6px">Drag ⠿ on a card, or use ↑↓</div>
+<div id="mvOrderList"></div>
+<button id="mvOrderReset" type="button">Reset order</button>
+</details>
 <div class="mvNavSep"></div>
 <a class="mvNavLink" data-short="EARN" href="earnings.html">📅 Earnings</a>
 <a class="mvNavLink" data-short="PLAN" href="trading-plan.html" target="_blank" rel="noopener">🧭 Trading Plan</a>
@@ -239,11 +279,24 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     } else {
       nextWindow = "Next: London Silver Bullet 3–4 AM ET (next trading day)";
     }
+    /* ORB resets at the 6:00 PM ET futures-day open (Fresh Dec 27):
+     * Sun-Thu evenings belong to the NEXT RTH date, so the old day's
+     * result clears at 18:00 and the card reads awaiting-data until
+     * the new 9:30-9:45 range forms. Fri evening/Sat/Sun pre-18:00
+     * still show Friday (weekend; reset is Sunday 18:00). */
     let orbDay = { y: p.y, m: p.m, d: p.d };
     let orbForming = false;
-    if (weekday && mins >= 9 * 60 + 30) {
-      orbForming = mins < 9 * 60 + 45;
-    } else {
+    if (mins >= 18 * 60 && p.dow >= 0 && p.dow <= 4) {
+      let fwd = 1;
+      for (;; ) {
+        const cand = addDaysEt(p.y, p.m, p.d, fwd);
+        if (cand.dow >= 1 && cand.dow <= 5) {
+          orbDay = { y: cand.y, m: cand.m, d: cand.d };
+          break;
+        }
+        fwd++;
+      }
+    } else if (!weekday) {
       let back = 1;
       for (;; ) {
         const cand = addDaysEt(p.y, p.m, p.d, -back);
@@ -254,7 +307,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         back++;
       }
     }
-    return { phase, cmeOpen, rth, silverBullet, nextWindow, orbDay, orbForming };
+    orbForming = weekday && mins >= 9 * 60 + 30 && mins < 9 * 60 + 45 &&
+      orbDay.y === p.y && orbDay.m === p.m && orbDay.d === p.d;
+    const orbAwaiting = now < etWallToMs(orbDay.y, orbDay.m, orbDay.d, 9, 30);
+    return { phase, cmeOpen, rth, silverBullet, nextWindow, orbDay, orbForming, orbAwaiting };
   }
   var etDateKey = (ms) => {
     const p = etParts(ms);
@@ -801,7 +857,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         low: null,
         mid: null,
         range: null,
-        state: "no ORB data (proxy candles missing for that session)",
+        state: now < orbOpenMs ? "awaiting data — new futures day (reset 6:00 PM ET)" : "no ORB data (candles missing for that session)",
         distToHigh: null,
         distToLow: null,
         targetUp1: null,
@@ -810,9 +866,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         targetDownHalf: null,
         failedBreakout: null,
         forming: sess.orbForming,
-        phase: "no-data",
-        statusLabel: "ORB — NO DATA",
-        detail: "Proxy candles for the 9:30–9:45 ET window are missing this refresh, so no levels are marked. Nothing is estimated in their place.",
+        phase: now < orbOpenMs ? "awaiting" : "no-data",
+        statusLabel: now < orbOpenMs ? `ORB AWAITING DATA — range draws ${fmtEtDay(orbOpenMs)} 9:30–9:45 AM ET` : "ORB — NO DATA",
+        detail: now < orbOpenMs ? "New futures day (ORB reset at the 6:00 PM ET open) — the prior day's result is cleared. No levels until the 9:30–9:45 AM ET opening range forms; confirmation then needs two healthy full-body 1m candles beyond a line." : "Candles for the 9:30–9:45 ET window are missing this refresh, so no levels are marked. Nothing is estimated in their place.",
         direction: 0,
         inPlay: false,
         official: false,
@@ -1177,8 +1233,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     }
     if (climax)
       reasons.push(climax);
-    const orbUpcomingToday = !orb.isCurrentSession && orb.nextOrbAt && now < orb.nextOrbAt && etDateKey(orb.nextOrbAt) === etDateKey(now);
-    reasons.push(orbUpcomingToday ? `ORB: today's range draws 9:30–9:45 AM ET (prior session: ${orb.statusLabel})` : `ORB: ${orb.statusLabel}${orb.isCurrentSession ? "" : " (prior session)"}` + (orb.confirmQuality ? ` · ${orb.confirmQuality}` : "") + (orb.testNote && orb.phase !== "testing" ? ` · ${orb.testNote}` : ""));
+    reasons.push(orb.phase === "awaiting" ? `ORB: awaiting data — reset at 6:00 PM ET futures open, range draws ${orb.dateLabel}` : `ORB: ${orb.statusLabel}${orb.isCurrentSession ? "" : " (prior session)"}` + (orb.confirmQuality ? ` · ${orb.confirmQuality}` : "") + (orb.testNote && orb.phase !== "testing" ? ` · ${orb.testNote}` : ""));
     const risk = args.risk;
     if (risk.hardStopHit) {
       signal = "NO TRADE";
@@ -2521,6 +2576,9 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var p = etParts(ms);
     return (p.hour < 10 ? "0" : "") + p.hour + ":" + (p.minute < 10 ? "0" : "") + p.minute;
   }
+  function etDateKeyX(ms) {
+    return new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  }
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                 "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   function dateLabelEt(ms) { // Python "%b %-d"
@@ -3550,15 +3608,56 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
    * regime label untouched. Runs on the 1m live tick; exact inputs only
    * change at collector cadence, so score cannot flip faster than that.
    * External env inputs (macro/breadth/calendar/headlines) unchanged. */
-  function exactOrbScan(bars, nowMs) {
-    var orbBars = bars.filter(function (c) {
-      var hm = hmEt(c.t); return hm >= "09:30" && hm < "09:45";
+  function exactOrbScan(bars, nowMs, meta, expectMarkedAt) {
+    /* Latest 9:30-9:45 ET window on ONE ET date (never a stale prior
+     * day after the 6 PM reset: expectMarkedAt pins the session). */
+    var byDay = {};
+    bars.forEach(function (c) {
+      var hm = hmEt(c.t);
+      if (hm >= "09:30" && hm < "09:45") {
+        var k = etDateKeyX(c.t);
+        (byDay[k] = byDay[k] || []).push(c);
+      }
     });
-    if (orbBars.length < 10) return null;
+    var days = Object.keys(byDay).sort();
+    if (!days.length) {
+      if (expectMarkedAt && nowMs >= expectMarkedAt)
+        return { partial: true, openMs: expectMarkedAt - 15 * 60000,
+          markedAt: expectMarkedAt, missingMinutes: 15, expectedMinutes: 15,
+          presentMinutes: 0, gapOverlap: false,
+          reason: "exact ORB window missing — 0/15 minutes present (relay restarted / backfill did not fill the 9:30-9:45 window)" };
+      return null;
+    }
+    var orbBars = byDay[days[days.length - 1]].sort(function (a, b) { return a.t - b.t; });
+    var openMs = orbBars[0].t - (function () {
+      var hm = hmEt(orbBars[0].t).split(":");
+      return ((+hm[0]) * 60 + (+hm[1]) - 570) * 60000;
+    })();
+    if (expectMarkedAt && openMs + 15 * 60000 !== expectMarkedAt) return null;
+    if (nowMs < openMs) return null;
+    var expected = Math.min(15, Math.floor((nowMs - openMs) / 60000) + 1);
+    if (nowMs >= openMs + 15 * 60000) expected = 15;
+    var present = {};
+    orbBars.forEach(function (c) { present[c.t] = true; });
+    var missing = [];
+    for (var mi = 0; mi < expected; mi++)
+      if (!present[openMs + mi * 60000]) missing.push(openMs + mi * 60000);
+    var gaps = (meta && meta.gaps) || [];
+    var gapHit = gaps.filter(function (g) {
+      return g.toMs > openMs && g.fromMs < Math.min(nowMs, openMs + 15 * 60000);
+    });
+    if (missing.length || orbBars.length < Math.min(10, expected)) {
+      return { partial: true, openMs: openMs, markedAt: openMs + 15 * 60000,
+        missingMinutes: missing.length, expectedMinutes: expected,
+        presentMinutes: orbBars.length, gapOverlap: gapHit.length > 0,
+        reason: "exact ORB window partial — " + orbBars.length + "/" + expected +
+          " minutes present" + (gapHit.length ? ", relay gap overlaps the range" : "") +
+          " (relay started mid-range or reconnected; backfill did not fill it)" };
+    }
     var high = Math.max.apply(null, orbBars.map(function (c) { return c.h; }));
     var low = Math.min.apply(null, orbBars.map(function (c) { return c.l; }));
     var range = high - low, mid = (high + low) / 2;
-    var markedAt = orbBars[0].t + 15 * 60000;
+    var markedAt = openMs + 15 * 60000;
     var out = { high: high, low: low, mid: mid, range: range,
       markedAt: markedAt, phase: nowMs < markedAt ? "forming" : "armed",
       direction: 0, confirmCount: 0, confirmDirection: 0, confirmedAt: null,
@@ -3698,13 +3797,39 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 
   function applyExactOrbEnv(i, nowMs) {
     nowMs = nowOr(nowMs);
+    /* ORB measurement gate (Fresh Dec 27): fresh exact ticks + bars for
+     * THIS session's window. Decoupled from the env-vote gate below so
+     * the range marks exact from 9:30 even before 30 bars accumulate;
+     * other votes/composite keep their existing exact gate unchanged. */
+    var orbExact = null;
+    if (i && (i.symbol === "ES" || i.symbol === "NQ") && i.exactCme &&
+        i.exactCme.last != null && i.exactCme.receivedAtMs &&
+        nowMs - i.exactCme.receivedAtMs <= 7 * 60000 && i.orb &&
+        i.orb.phase !== "awaiting") {
+      var ob = candleObjs(i.exactCme.candles1m || []).filter(function (c) {
+        return isFinite(c.t) && isFinite(c.o) && isFinite(c.h) &&
+          isFinite(c.l) && isFinite(c.c) && c.c > 0 && c.t <= nowMs + 60000;
+      }).sort(function (a, b) { return a.t - b.t; });
+      if (ob.length && nowMs - ob[ob.length - 1].t <= 10 * 60000)
+        orbExact = { ex: i.exactCme, px: i.exactCme.last, bars: ob };
+    }
     var exact = exactBounceInputs(i, nowMs);
-    if (!exact) { if (i) i.envSource = "proxy"; return false; }
-    var ex = exact.ex, px = exact.px, bars = exact.bars;
+    if (!exact && !orbExact) { if (i) i.envSource = "proxy"; return false; }
+    var ex = (exact || orbExact).ex, px = (exact || orbExact).px,
+        bars = (exact || orbExact).bars;
     var dec = i.symbol === "ES" ? 1 : 0;
     var closed = bars.filter(function (c) { return c.t + 60000 <= nowMs + 5000; });
     // --- ORB ---
-    var scan = exactOrbScan(bars, nowMs);
+    var scan = orbExact ? exactOrbScan(orbExact.bars, nowMs,
+      orbExact.ex.candleMeta, i.orb && i.orb.markedAt) : null;
+    if (scan && scan.partial && i.orb) {
+      /* Partial exact window: keep seed/proxy ORB, label it plainly. */
+      i.orb.source = "proxy-fallback";
+      i.orb.exactPartial = scan.reason;
+      i.orb.statusLabel = i.orb.statusLabel + " · exact partial — proxy fallback";
+      i.orb.detail = "⚠ " + scan.reason + ". Showing seed/proxy ORB levels until exact coverage is complete. " + (i.orb.detail || "");
+      scan = null;
+    }
     if (scan && i.orb) {
       var dir = scan.direction;
       var range = scan.range;
@@ -3740,7 +3865,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         high: pyRound(scan.high, dec), low: pyRound(scan.low, dec),
         mid: pyRound(scan.mid, dec), range: pyRound(range, dec),
         phase: scan.phase, statusLabel: status, state: status,
-        detail: "Exact CME opening range via tastytrade DXLink. " +
+        detail: "Exact CME opening range — 1m candles built in the relay from tastytrade Trade ticks (dxFeed backfill fills relay gaps). " +
           (scan.outcome || "Two healthy full-body 1m candles beyond a line confirm; weak/wick candles do not count."),
         direction: dir, confirmCount: scan.confirmCount,
         confirmDirection: scan.confirmDirection,
@@ -3771,9 +3896,13 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         voteWeight: voteWeight, voteScore: voteScore,
         vote: scan.phase === "complete" && liveWindow ? "sit"
           : voteScore > 0 ? "bullish" : voteScore < 0 ? "bearish" : "neutral",
-        source: "exact-cme"
+        source: "exact-cme", exactPartial: null
       });
+      if (i.orb.fiveMin && i.orb.fiveMin.statusLabel &&
+          i.orb.fiveMin.statusLabel.indexOf("(proxy)") < 0)
+        i.orb.fiveMin.statusLabel += " (proxy)";
     }
+    if (!exact) return true; /* ORB-only exact; env votes keep prior gate */
     // --- Regime score components (core weights, exact inputs) ---
     var closes = closed.map(function (c) { return c.c; });
     var c5 = agg5(closed), closes5 = c5.map(function (c) { return c.c; });
@@ -3968,10 +4097,12 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
           dist: pyRound(price - px, dec), source: "exact CME (tastytrade DXLink)" });
     }
     addLevel("VWAP", ex.sessionVwap);
-    if (ex.orb) {
-      addLevel("ORB high", ex.orb.high);
-      addLevel("ORB mid", (ex.orb.high + ex.orb.low) / 2);
-      addLevel("ORB low", ex.orb.low);
+    var orbLv = (i.orb && i.orb.source === "exact-cme" && i.orb.high != null)
+      ? i.orb : ex.orb;
+    if (orbLv) {
+      addLevel("ORB high", orbLv.high);
+      addLevel("ORB mid", (orbLv.high + orbLv.low) / 2);
+      addLevel("ORB low", orbLv.low);
     }
     addLevel("Session high", Math.max.apply(null, bars.map(function (c) { return c.h; })));
     addLevel("Session low", Math.min.apply(null, bars.map(function (c) { return c.l; })));
@@ -4002,10 +4133,10 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     }
     if (dir !== 0 && i.target != null) {
       var tgt = px + dir * P.target, note = null;
-      if (/ORB .*extension/.test(i.targetNote || "") && ex.orb) {
-        var range = ex.orb.high - ex.orb.low;
-        var exts = dir > 0 ? [ex.orb.high + 0.5 * range, ex.orb.high + range]
-                           : [ex.orb.low - 0.5 * range, ex.orb.low - range];
+      if (/ORB .*extension/.test(i.targetNote || "") && orbLv) {
+        var range = orbLv.high - orbLv.low;
+        var exts = dir > 0 ? [orbLv.high + 0.5 * range, orbLv.high + range]
+                           : [orbLv.low - 0.5 * range, orbLv.low - range];
         var nxt = exts.filter(function (t) { return dir > 0 ? t > px : t < px; })[0];
         if (nxt != null) { tgt = nxt; note = "ORB extension target from exact CME ORB (range " + pyRound(range, dec) + " pts)"; }
       }
@@ -4976,6 +5107,18 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
             ['armed','testing','forming'].includes(i.orb.phase)) i.orb = so;
         var seedExact = (seedInst[i.symbol] || {}).exactCme;
         if (seedExact) i.exactCme = seedExact;
+        /* Relay exact (tick-built candles) persists across seed reloads
+         * in window._exactLive; it outranks seed exact for ORB. */
+        var rl = (typeof window !== "undefined" && window._exactLive &&
+                  window._exactLive[i.symbol]) || null;
+        if (rl && rl.candles && rl.candles.length) {
+          i.exactCme = Object.assign({}, i.exactCme || {}, {
+            candles1m: rl.candles.slice(-420), candleMeta: rl.meta || null,
+            last: rl.last != null ? rl.last : (i.exactCme || {}).last,
+            receivedAtMs: Math.max(rl.receivedAtMs || 0,
+              (i.exactCme || {}).receivedAtMs || 0) || null,
+            relayFeed: true });
+        }
         try { X.applyExactOrbEnv(i, now); } catch (e) { /* proxy stands */ }
       });
       var es = instruments[0], nq = instruments[1];
@@ -5783,12 +5926,12 @@ const ALERT_CATS=[['session','Session phase'],['catalyst','Catalysts'],
  ['btcSignal','BTC signal'],['indexSignal','ES/NQ signals'],
  ['bounce','Bounce / Reversion'],['loaded','Absorption LOADED 🐦'],
  ['springing','Absorption SPRINGING'],['pattern','Pattern confirmed/broken'],
- ['confidence','Confidence strike']];
+ ['confidence','Confidence strike'],['footprint','Footprint trapped 🧱']];
 let alertPrefs={};try{alertPrefs=JSON.parse(localStorage.getItem('mv-alert-prefs')||'{}')||{}}catch(e){alertPrefs={}}
 window._alertMenuOpen=false;
 const _alertCool={},_prevSpring={},_prevPattern={},_prevRev={};let _prevConf=null;
 const ALERT_COOLDOWN={session:60000,catalyst:60000,btcSignal:60000,indexSignal:60000,
- bounce:120000,loaded:300000,springing:300000,pattern:300000,confidence:180000};
+ bounce:120000,loaded:300000,springing:300000,pattern:300000,confidence:180000,footprint:300000};
 function alertCatOn(k){return alertsOn&&alertPrefs[k]!==false}
 function alertChirp(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),
  o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime;
@@ -5809,16 +5952,77 @@ function alertSoft(){try{const ctx=new(window.AudioContext||window.webkitAudioCo
  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.04,t+.04);
  g.gain.exponentialRampToValueAtTime(.0001,t+.35);
  o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.38);}catch(e){}}
-function alertFire(cat,key,title,sound){if(!alertCatOn(cat))return false;
+/* Sound split (Fresh Dec 27): ES/NQ keep the bright family above
+   (880Hz beep, 1800->3400 chirp, 140Hz buzz, 660 soft). BTC gets a
+   lower, warmer triangle two-tone family with the SAME rhythms, so
+   urgency reads the same but the instrument is unmistakable
+   eyes-closed. Footprint trapped = wall knock (two low thuds),
+   pitched per instrument family. */
+function alertTone(o){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),
+ osc=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+(o.delay||0);
+ osc.type=o.type||'triangle';osc.frequency.setValueAtTime(o.f0,t);
+ if(o.f1)osc.frequency.exponentialRampToValueAtTime(o.f1,t+(o.dur||.2));
+ g.gain.setValueAtTime(.0001,t);
+ g.gain.exponentialRampToValueAtTime(o.gain||.09,t+.03);
+ g.gain.exponentialRampToValueAtTime(.0001,t+(o.dur||.2));
+ osc.connect(g);g.connect(ctx.destination);osc.start(t);
+ osc.stop(t+(o.dur||.2)+.03);}catch(e){}}
+function btcBeep(delay){/* warm low two-tone: G4 -> D5 */
+ alertTone({f0:392,dur:.16,delay:delay||0});
+ alertTone({f0:587,dur:.22,delay:(delay||0)+.15});}
+function alertWall(btc){/* footprint: knock-knock on the wall */
+ const f=btc?147:220;
+ alertTone({type:'sine',f0:f,f1:f*.8,dur:.14,gain:.14});
+ alertTone({type:'sine',f0:f,f1:f*.8,dur:.18,gain:.14,delay:.22});}
+function alertSound(sound,inst){
+ const btc=inst==='BTC';
+ if(sound==='wall'){alertWall(btc);}
+ else if(sound==='chirp'){if(btc){const c=()=>alertTone({f0:700,f1:1100,dur:.18});
+   c();setTimeout(c,260);}else{alertChirp();setTimeout(alertChirp,260);}}
+ else if(sound==='urgent'){if(btc){btcBeep(0);btcBeep(.42);}
+   else{beep();setTimeout(beep,220);}}
+ else if(sound==='buzz'){if(btc)alertTone({type:'sawtooth',f0:98,dur:.45,gain:.1});
+   else alertBuzz();}
+ else if(sound==='soft'){if(btc)alertTone({f0:440,dur:.35,gain:.05});
+   else alertSoft();}
+ else if(sound==='double'){if(btc){btcBeep(0);btcBeep(.55);}
+   else{beep();setTimeout(beep,350);}}
+ else if(btc)btcBeep(0);
+ else beep();}
+function alertToast(title){try{
+ let el=document.getElementById('mvAlertToast');
+ if(!el){el=document.createElement('div');el.id='mvAlertToast';
+  el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:10000;max-width:92vw;background:#11161f;border:1px solid var(--accent,#2dd4bf);color:#e6fff8;border-radius:12px;padding:10px 14px;font-size:15px;font-weight:700;box-shadow:0 10px 34px rgba(0,0,0,.55);text-align:center';
+  document.body.appendChild(el);}
+ el.textContent=title;el.style.display='block';
+ clearTimeout(window._alertToastT);
+ window._alertToastT=setTimeout(()=>{el.style.display='none';},6000);
+}catch(e){}}
+/* Footprint absorption alerts (shadow): transition-only on NEW active
+   trapped-side entries from the live relay payload (never mock).
+   First payload per symbol seeds silently (no refresh spam);
+   alertFire cooldown (5m per instrument/side/level/window) stops
+   re-fire spam while a wall persists or flickers. */
+const _prevFpActive={};
+function fpAlertCheck(sym,fp){
+ const act=(fp&&fp.absorption&&fp.absorption.active)||[];
+ const keys=act.map(a=>a.trapped+':'+a.level+':'+(a.window||''));
+ const prev=_prevFpActive[sym];
+ _prevFpActive[sym]=new Set(keys);
+ if(!prev)return;
+ act.forEach((a,i)=>{if(prev.has(keys[i]))return;
+  const dec=sym==='ES'?2:0;
+  const lvl=Number(a.level).toLocaleString('en-US',
+   {minimumFractionDigits:dec,maximumFractionDigits:dec});
+  const title='🧱 '+(a.trapped==='buyers'?'Buyers':'Sellers')+' trapped '
+   +sym+' '+lvl+' — '+(a.trapped==='buyers'?'short':'long')+' watch (shadow)';
+  if(alertFire('footprint',sym+':'+keys[i],title,'wall',sym))
+   alertToast(title);});}
+function alertFire(cat,key,title,sound,inst){if(!alertCatOn(cat))return false;
  const ck=cat+':'+key,now=Date.now();
  if(_alertCool[ck]&&now-_alertCool[ck]<(ALERT_COOLDOWN[cat]||60000))return false;
  _alertCool[ck]=now;
- if(sound==='chirp'){alertChirp();setTimeout(alertChirp,260);}
- else if(sound==='urgent'){beep();setTimeout(beep,220);}
- else if(sound==='buzz'){alertBuzz();}
- else if(sound==='soft'){alertSoft();}
- else if(sound==='double'){beep();setTimeout(beep,350);}
- else beep();
+ alertSound(sound,inst);
  if('Notification'in window&&Notification.permission==='granted')new Notification(title);
  return true}
 function alertsMenuHtml(){const n=ALERT_CATS.filter(([k])=>alertPrefs[k]!==false).length;
@@ -5829,7 +6033,7 @@ ${window._alertMenuOpen?`<span style="position:absolute;right:0;top:calc(100% + 
 ${row('master','<b>All alerts</b>',alertsOn&&n===ALERT_CATS.length,'setAlertMaster(this.checked)')}
 <span style="display:block;border-top:1px solid var(--border);margin:6px 0"></span>
 ${ALERT_CATS.map(([k,label])=>row(k,label,alertPrefs[k]!==false,`setAlertPref('${k}',this.checked)`)).join('')}
-<span class="mut small" style="display:block;margin-top:6px">🐦 LOADED = chirp · SPRINGING = urgent double-beep · pattern broken = low buzz · confidence flip = soft tone. Absorption/Pattern/Confidence are shadow, uncalibrated.</span>
+<span class="mut small" style="display:block;margin-top:6px">🐦 LOADED = chirp · SPRINGING = urgent double-beep · pattern broken = low buzz · confidence flip = soft tone · 🧱 footprint trapped = wall knock. BTC sounds are low/warm two-tone; ES/NQ stay bright. Absorption/Pattern/Confidence/Footprint are shadow, uncalibrated.</span>
 </span>`:''}</span>`}
 window.toggleAlertsMenu=()=>{window._alertMenuOpen=!window._alertMenuOpen;render();};
 function saveAlertState(){try{localStorage.setItem('mv-alerts',alertsOn?'1':'0');
@@ -5847,13 +6051,81 @@ document.addEventListener('click',e=>{if(window._alertMenuOpen&&!e.target.closes
  window._alertMenuOpen=false;render();}});
 let livePx={};
 let SEED=null,LIVE=null;
+/* ORB self-check fallback (Fresh Dec 28): after 9:45 ET, if ORB has no
+ * high/low, diagnose why (exact bars in window / seed age / live error),
+ * recover 9:30-9:45 range from public Hyperliquid xyz proxy candles
+ * (labeled recovered proxy, shifted to futures scale by exact-last basis
+ * when available, NEVER exact CME), and reconstruct breakout/confirmation
+ * state from recovered bars. Throttled 60s; exact/proxy ORB always wins. */
+let _orbRec={at:0,running:false,bySym:{}};
+function orbSelfCheck(){
+  const now=Date.now(); if(!D||!D.payload||!window.MVEngine)return;
+  const sess=MVEngine.sessionInfo(now),od=sess.orbDay;
+  const openMs=MVEngine.etWallToMs(od.y,od.m,od.d,9,30),markedAt=openMs+15*60000;
+  if(now<markedAt||now>openMs+8*3600000)return;
+  const need=D.payload.instruments.filter(i=>['ES','NQ'].includes(i.symbol)&&
+    (!i.orb||i.orb.high==null||i.orb.low==null||['awaiting','no-data'].includes(i.orb.phase)));
+  // patch from cache first (survives applyLive rebuilds)
+  let patched=false;
+  for(const i of need){const r=_orbRec.bySym[i.symbol];
+    if(r&&r.markedAt===markedAt){i.orb=Object.assign({},i.orb,r.orb);patched=true;}}
+  if(patched&&need.every(i=>i.orb.high!=null))return;
+  if(_orbRec.running||now-_orbRec.at<60000)return;
+  _orbRec.at=now;_orbRec.running=true;
+  const seedAge=D.payload.asOf?Math.round((now-D.payload.asOf)/60000):null;
+  Promise.all(need.map(async i=>{
+    const coin=i.symbol==='ES'?'xyz:SP500':'xyz:XYZ100';
+    const exactBars=((i.exactCme&&i.exactCme.candles1m)||[]).filter(b=>b[0]>=openMs&&b[0]<markedAt).length;
+    const diag=`exact ${exactBars}/15 min in window`+(i.orb&&i.orb.exactPartial?`; ${i.orb.exactPartial}`:'')+
+      (seedAge!=null?`; seed ${seedAge}m old`:'')+
+      (window.MVLive&&MVLive.state.lastError?`; live engine: ${MVLive.state.lastError}`:'');
+    try{
+      const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({type:'candleSnapshot',req:{coin,interval:'1m',startTime:openMs-5*60000,endTime:now}})});
+      const raw=await r.json();
+      let bars=(raw||[]).map(c=>({t:+c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c})).filter(c=>isFinite(c.c)&&c.c>0).sort((a,b)=>a.t-b.t);
+      const orbBars=bars.filter(c=>c.t>=openMs&&c.t<markedAt);
+      if(orbBars.length<10)throw new Error(`backup proxy only ${orbBars.length}/15 ORB minutes`);
+      const exactLast=i.exactCme&&i.exactCme.last,proxyLast=bars[bars.length-1].c;
+      const shift=exactLast!=null?exactLast-proxyLast:(i.futuresShift||0);
+      bars=bars.map(c=>({t:c.t,o:c.o+shift,h:c.h+shift,l:c.l+shift,c:c.c+shift}));
+      const scan=window.MVExtras&&MVExtras.exactOrbScan?MVExtras.exactOrbScan(bars,now,null,markedAt):null;
+      if(!scan||scan.partial)throw new Error('backup scan partial: '+((scan&&scan.reason)||'no scan'));
+      const dec=i.symbol==='ES'?1:0,rd=v=>Math.round(v*10**dec)/10**dec;
+      const orb={high:rd(scan.high),low:rd(scan.low),mid:rd(scan.mid),range:rd(scan.range),
+        phase:scan.phase,source:'recovered-proxy',official:false,markedAt,
+        isCurrentSession:true,dateLabel:i.orb?i.orb.dateLabel:'',
+        statusLabel:(scan.phase==='armed'?'ORB IN PLAY — levels marked, awaiting confirmation':scan.phase.toUpperCase())+' (recovered proxy, reconstructed)',
+        detail:`⚠ Self-check: ORB was blank after 9:45 ET (${diag}). Range recovered from public ${coin} proxy 1m candles shifted ${shift>=0?'+':''}${shift.toFixed(dec)} pts to futures scale — reconstructed, NOT exact CME. Breakout/confirmation state rebuilt from recovered bars; exact levels replace these when relay coverage completes.`,
+        direction:scan.direction||0,confirmCount:scan.confirmCount||0,confirmDirection:scan.confirmDirection||0,
+        confirmCandles:scan.confirmCandles||[],confirmedAt:scan.confirmedAt||null,
+        confirmationPrice:scan.confirmationPrice||null,brokenLevel:scan.brokenLevel||null,
+        outcome:scan.outcome||null,retest:'reconstructed — verify on exact chart',
+        distToHigh:exactLast!=null?rd(exactLast-scan.high):null,
+        distToLow:exactLast!=null?rd(exactLast-scan.low):null,
+        targetUpHalf:rd(scan.high+scan.range*.5),targetUp1:rd(scan.high+scan.range),
+        targetDownHalf:rd(scan.low-scan.range*.5),targetDown1:rd(scan.low-scan.range),
+        upTargets:[.5,1,1.5,2].map(m=>({multiple:m,price:rd(scan.high+scan.range*m),reached:false})),
+        downTargets:[.5,1,1.5,2].map(m=>({multiple:m,price:rd(scan.low-scan.range*m),reached:false})),
+        fiveMin:'reconstructed from recovered proxy bars',healthyRule:'Healthy = full body beyond the line, body ≥60% of candle (reconstructed on proxy bars).',
+        selfCheck:{at:now,diag,coin,shift,orbMinutes:orbBars.length}};
+      _orbRec.bySym[i.symbol]={markedAt,orb};
+      const live=D.payload.instruments.find(x=>x.symbol===i.symbol);
+      if(live&&(!live.orb||live.orb.high==null))live.orb=Object.assign({},live.orb,orb);
+    }catch(e){
+      const live=D.payload.instruments.find(x=>x.symbol===i.symbol);
+      if(live&&live.orb)live.orb.detail=`⚠ Self-check after 9:45 ET: ORB blank (${diag}); backup recovery failed: ${e.message}. No levels estimated.`;
+    }
+  })).then(()=>{_orbRec.running=false;render();});
+}
+
 function applyLive(){if(!SEED)return;D=JSON.parse(JSON.stringify(SEED));const p=D.payload;
 if(LIVE){p.instruments=LIVE.instruments;p.environment=LIVE.environment;p.session=LIVE.session;
 p.sessionClock=LIVE.sessionClock;if(LIVE.mag7)p.mag7=LIVE.mag7;p.btc=LIVE.btc||null;p.cross.agreement=LIVE.agreement;
 p.liveEngine={asOf:LIVE.asOf,ok:true};
 if(p.dayBrief&&p.dayBrief.plans)for(const pl of p.dayBrief.plans){const i=LIVE.instruments.find(x=>x.symbol===pl.symbol);
 if(i){pl.signal=i.signal;pl.grade=i.grade;pl.regime=i.regime;pl.regimeScore=i.regimeScore;pl.price=i.price;pl.vwap=i.vwap;pl.target=i.target;pl.invalidation=i.invalidation;pl.bounce=i.bounce?{state:i.bounce.state,label:i.bounce.label,detail:i.bounce.detail}:pl.bounce;}}}
-render();tick();try{checkAreaWarningAlerts()}catch(e){}}
+try{orbSelfCheck()}catch(e){}render();tick();try{checkAreaWarningAlerts()}catch(e){}}
 async function liveTick(){if(!SEED||!window.MVLive||MVLive.state.running)return;MVLive.state.running=true;
 try{LIVE=await MVLive.computeLive(SEED);applyLive();}
 catch(e){MVLive.state.liveOk=false;MVLive.state.lastError=String(e&&e.message||e);if(D)render();}
@@ -5872,8 +6144,27 @@ if(v){const e=document.getElementById('live-BTC');if(e){const old=livePx.BTC;e.t
 if(old&&v!==old){e.classList.remove('tickup','tickdn');void e.offsetWidth;e.classList.add(v>old?'tickup':'tickdn');}}livePx.BTC=v;}}catch(e){}
 }catch(e){}}
 const MV_SEED_URL='https://seed-production-5efb4d15.up.railway.app/seed.json';
-async function load(){try{let r=null;if(MV_SEED_URL){try{r=await fetch(MV_SEED_URL+'?v='+Date.now(),{cache:'no-store'});if(!r.ok)r=null;}catch(e){r=null;}}if(!r)r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});SEED=await r.json();applyLive();liveTick();}
-catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';}}
+let _loadBusy=false;
+async function fetchT(url,ms){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);
+ try{return await fetch(url,{cache:'no-store',signal:c.signal});}finally{clearTimeout(t);}}
+async function load(){if(_loadBusy)return;_loadBusy=true;
+ try{let r=null;
+  /* Timeouts are load-bearing: a restarting seed service can leave a
+   * fetch hanging indefinitely, which froze the page on "Loading live
+   * snapshot" (Dec 28). Seed gets 8s, brief 4s, then fall back. */
+  if(MV_SEED_URL){try{r=await fetchT(MV_SEED_URL+'?v='+Date.now(),8000);if(!r.ok)r=null;}catch(e){r=null;}}
+  if(!r)r=await fetchT('data.json?v='+Date.now(),8000);
+  SEED=await r.json();
+  try{const br=await fetchT('https://seed-production-5efb4d15.up.railway.app/brief.json?v='+Date.now(),4000);
+   if(br.ok){const bj=await br.json();const db=SEED.payload&&SEED.payload.dayBrief;
+    if(db&&bj.markdown&&(bj.dateET||'')>=((db.dosBrief||{}).dateET||''))db.dosBrief=bj;}}
+  catch(e){const db=SEED.payload&&SEED.payload.dayBrief;
+   if(db&&db.dosBrief){db.dosBrief.stale=db.dosBrief.dateET!==new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+    if(db.dosBrief.stale)db.dosBrief.staleNote='Brief fetch failed — showing '+(db.dosBrief.dateET||'unknown date')+', not today.';}}
+  applyLive();liveTick();}
+ catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';
+  const app=$('#app');if(app&&!D)app.innerHTML='<div class="card"><b>Market Vision Dashboard</b><div class="mut small">Data feed unreachable — retrying every 30s. If this persists, the seed service is down; signals are NOT live.</div></div>';}
+ finally{_loadBusy=false;}}
 /* Exact-headline fast path: poll exact_cme.json every 15s. A newer exact
  * snapshot updates ONLY the exact headline/bid/ask/age (via re-render with
  * the same live signal state); signal/grade recomputation stays on the
@@ -5889,13 +6180,34 @@ async function pollExact(){if(!SEED)return;try{const r=await fetch('exact_cme.js
  * Relay down => pollExact() seed path continues untouched. */
 const MV_RELAY_URL='wss://market-vision-dashboard-20-production.up.railway.app/ws';
 let relayBackoff=1000,relayRenderTimer=null;
+window._fpLive={};/* footprint payloads by symbol (shadow, no vote) */
+window._exactLive={};/* relay exact candles/meta by symbol; survives seed reloads */
+function exactLiveStore(sym,u){
+  if(!u)return;const cur=window._exactLive[sym]||{byT:{}};
+  const put=b=>{if(Array.isArray(b)&&b.length>=5&&isFinite(+b[0]))cur.byT[b[0]]=b;};
+  (u.candles1m||[]).forEach(put);put(u.candle1m);put(u.candle);
+  if(u.candleMeta)cur.meta=u.candleMeta;
+  if(u.last!=null)cur.last=u.last;
+  if(u.receivedAtMs)cur.receivedAtMs=Math.max(cur.receivedAtMs||0,u.receivedAtMs);
+  cur.candles=Object.keys(cur.byT).map(k=>cur.byT[k]).sort((a,b)=>a[0]-b[0]).slice(-420);
+  const keep={};cur.candles.forEach(b=>keep[b[0]]=b);cur.byT=keep;
+  window._exactLive[sym]=cur;
+}
 function relayApply(updates){
   if(!SEED||!updates)return;let changed=false;
+  if(updates.BTC&&updates.BTC.footprint){
+    window._fpLive.BTC={fp:updates.BTC.footprint,at:Date.now()};
+    try{fpAlertCheck('BTC',updates.BTC.footprint);}catch(e){}}
+  for(const sym of['ES','NQ'])if(updates[sym])exactLiveStore(sym,updates[sym]);
   for(const i of SEED.payload.instruments){
     const u=updates[i.symbol];if(!u||u.receivedAtMs==null)continue;
     const cur=i.exactCme||{};
+    if(u.footprint){window._fpLive[i.symbol]={fp:u.footprint,at:Date.now()};
+      try{fpAlertCheck(i.symbol,u.footprint);}catch(e){}}
     if(cur.receivedAtMs&&u.receivedAtMs<cur.receivedAtMs)continue;
-    i.exactCme=Object.assign({},cur,u,{relayFeed:true});changed=true;
+    const rl=window._exactLive[i.symbol];
+    i.exactCme=Object.assign({},cur,u,{relayFeed:true},
+      rl&&rl.candles&&rl.candles.length?{candles1m:rl.candles,candleMeta:rl.meta}:{});changed=true;
   }
   if(changed&&!relayRenderTimer)
     relayRenderTimer=setTimeout(()=>{relayRenderTimer=null;applyLive();},250);
@@ -5909,11 +6221,13 @@ function connectRelay(){
     let m;try{m=JSON.parse(ev.data);}catch(e){return;}
     if(m.type==='snapshot'&&m.instruments){
       const updates={};
-      for(const s of['ES','NQ']){const x=m.instruments[s];
+      for(const s of['ES','NQ','BTC']){const x=m.instruments[s];
         if(x&&x.receivedAtMs)updates[s]=x;}
       relayApply(updates);
     }else if(m.type==='tick'){relayApply(m.updates);}
-    else if(m.type==='candleClose'){liveTick();}
+    else if(m.type==='candleClose'){
+      if(m.symbol)exactLiveStore(m.symbol,{candle:m.candle,candleMeta:m.candleMeta,receivedAtMs:Date.now()});
+      liveTick();}
     /* status frames: feed down/stale needs no action — exact age label
        already ages honestly and pollExact() keeps the seed path live. */
   };
@@ -6157,16 +6471,16 @@ localStorage.setItem('mv-trades',JSON.stringify(local));render();};
 function orbCard(i){const o=i.orb,dec=decOf(i),dir=o.direction;
 const _todayET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
 const _etKey=ms=>ms?new Date(ms).toLocaleDateString('en-CA',{timeZone:'America/New_York'}):null;
-const _upcoming=o.nextOrbAt&&Date.now()<o.nextOrbAt&&_etKey(o.nextOrbAt)===_todayET&&_etKey(o.markedAt)!==_todayET;
-if(_upcoming){const prior=o.high!=null?`Prior session (${esc(o.dateLabel||'')}): ${esc(o.statusLabel||'')} · high ${fmt(o.high,dec)} / mid ${fmt(o.mid,dec)} / low ${fmt(o.low,dec)}`:`Prior session: ${esc(o.statusLabel||'no ORB data')}`;
+const _awaiting=o.high==null&&o.low==null&&(o.phase==='awaiting'||(o.markedAt&&Date.now()<o.markedAt)); /* levels present => never awaiting, even though nextOrbAt is tomorrow */
+if(_awaiting){const _nextMs=o.nextOrbAt||o.markedAt;const _nextDay=_nextMs?new Date(_nextMs).toLocaleDateString('en-US',{timeZone:'America/New_York',weekday:'long'}):'next session';const prior='ORB reset at the 6:00 PM ET futures-day open — prior day result cleared. Awaiting next ORB — '+_nextDay+' morning.';
 return `<div class="card" style="background:#2a1e05;border:2px solid #f59e0b">
 <div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
-<span class="mono mut small">Today · levels draw 9:30–9:45 AM ET · live proxy candles</span></div>
-<div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:#fbbf24">ORB UPCOMING — range draws 9:30–9:45 AM ET</span></div>
-<p style="margin:6px 0">Premarket — today's opening range has not formed yet. Levels mark at 9:45 AM ET from the first 15 minutes of proxy candles, then confirmation tracking starts (two consecutive healthy 1m candles beyond the line).</p>
+<span class="mono mut small">${esc(o.dateLabel||'')} · exact CME tastytrade ticks</span></div>
+<div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:#fbbf24">ORB AWAITING DATA — range draws 9:30–9:45 AM ET</span></div>
+<p style="margin:6px 0">New futures day — opening range has not formed yet. Levels mark at 9:45 AM ET from exact CME 1m candles built from tastytrade ticks, then confirmation tracking starts (two consecutive healthy 1m candles beyond the line).</p>
 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
 <div class="inset"><div class="lbl">ORB high</div><div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24">—</div><div class="mono mut small">draws 9:30–9:45</div></div>
-<div class="inset"><div class="lbl">ORB mid · failure line</div><div class="mono" style="font-size:18px;font-weight:900">—</div><div class="mono mut small">range pending</div></div>
+<div class="inset"><div class="lbl">ORB mid · failure line</div><div class="mono" style="font-size:18px;font-weight:900">—</div><div class="mono mut small">range 0 pts · pending</div></div>
 <div class="inset"><div class="lbl">ORB low</div><div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24">—</div><div class="mono mut small">draws 9:30–9:45</div></div></div>
 <div class="inset" style="margin-top:10px"><div class="lbl">Confirmation — two consecutive healthy 1m candles</div>
 <div class="row"><span style="font-size:20px;color:#fbbf24"><span style="color:var(--border)">▮▮</span></span>
@@ -6186,7 +6500,7 @@ const targets=dir<0?(o.downTargets||[]):(o.upTargets||[]);
 const ext=o.extensionMultiple;
 return `<div class="card" style="background:${bg};border:2px solid ${ring}">
 <div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
-<span class="mono mut small">${esc(o.dateLabel)} · live proxy candles · levels ${o.official?'OFFICIAL':'not official yet'}</span></div>
+<span class="mono mut small">${esc(o.dateLabel)} · ${o.source==='exact-cme'?'exact CME tastytrade ticks':o.source==='recovered-proxy'?'⚠ recovered proxy backup — reconstructed, not exact CME':o.source==='proxy-fallback'?'⚠ exact partial — seed/proxy fallback':'live proxy candles'} · levels ${o.official?'OFFICIAL':'not official yet'}</span></div>
 <div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:${tone}">${dir>0?'▲ ':dir<0?'▼ ':''}${esc(o.statusLabel)}</span>
 ${o.inPlay?`<span class="chip" style="border:1px solid ${ring};color:${tone}">IN PLAY</span>`:''}</div>
 <p style="margin:6px 0">${esc(o.detail||'')}</p>
@@ -6197,9 +6511,9 @@ ${o.inPlay?`<span class="chip" style="border:1px solid ${ring};color:${tone}">IN
 <div class="inset" style="margin-top:10px"><div class="lbl">Confirmation — two consecutive healthy 1m candles</div>
 <div class="row"><span style="font-size:20px;color:${tone}">${'▮'.repeat(Math.min(2,o.confirmCount||0))}<span style="color:var(--border)">${'▮'.repeat(Math.max(0,2-(o.confirmCount||0)))}</span></span>
 <span class="mono">${o.confirmCount||0}/2</span><span class="mono mut small">${esc(typeof o.fiveMin==='string'?o.fiveMin:(o.fiveMin?.statusLabel||''))}</span></div>
-${(o.confirmCandles||[]).map(c=>`<div class="row small" style="flex-wrap:nowrap"><span class="mono mut">${esc(c.time||etTime(c.at))}</span>
+${(o.confirmCandles||[]).map(c=>`<div class="row small" style="flex-wrap:nowrap"><span class="mono mut">${esc(c.time||etTime(c.at||c.t))}</span>
 <span class="minibar" style="flex:1;width:auto"><span class="fill" style="left:0;width:${Math.min(100,c.bodyPct||0)}%;background:${tone}"></span></span>
-<b>${fmt(c.bodyPct,0)}% body</b><span class="mono mut">close ${fmt(c.close,dec)}</span></div>`).join('')}
+<b>${fmt(c.bodyPct,0)}% body</b><span class="mono mut">close ${fmt(c.close!=null?c.close:c.c,dec)}</span></div>`).join('')}
 ${o.confirmQuality?`<div style="font-weight:600;color:${tone}">${esc(o.confirmQuality)}</div>`:''}
 ${o.testNote?`<div class="small warn">${esc(o.testNote)}</div>`:''}
 <div class="mut small">${esc(o.healthyRule||'Healthy = full body beyond the line, body ≥60% of candle; a mostly-wick/struggling candle does not count.')}</div></div>
@@ -7416,6 +7730,7 @@ if(!b||!b.instrument)return `<div class="card" style="border:2px solid #f59e0b">
 <div class="grid2md">${btcFibCard(p)}${btcKalshiCard(p)}</div>${btcMacroCard(p)}${btcNewsCard(p)}`;
 const i=b.instrument;
 return `${btcBanner(i,p)}
+${footprintCard(p,'BTC')}
 ${btcEnvCard(p)}
 ${goldCard(p)}
 ${readCards(p,b.environment)}
@@ -7999,8 +8314,10 @@ ${q&&q.chart?`<canvas id="cowboy-chart-qs" style="width:100%;height:200px;displa
    NO signal/grade/sizing/ORB/Market Status/Cowboy impact. Same
    absorption-coil read as the BTC Absorption Meter (quiet coil on a shelf,
    volume gathers, springs the other way; shelf dictates direction),
-   adapted to ES/NQ scale. Proxy candles (Hyperliquid xyz) — display/
-   shadow only, never a signal input. Thresholds uncalibrated priors.
+   adapted to ES/NQ scale. Exact tastytrade 1m candles (relay candles1m)
+   preferred (Fresh Dec 27); Hyperliquid xyz proxy candles only as a
+   labeled fallback when exact is absent/stale/partial. Display/shadow
+   only, never a signal input. Thresholds uncalibrated priors.
    LOADED episodes log to localStorage per symbol, grade +5m/+15m approx
    from later renders. Standalone logger: spring_meter_logger.py. */
 function indexSpringSession(p,now){
@@ -8021,17 +8338,50 @@ function indexSpring(i,p,nowOverride){
  const base={sym,dec,session:sess,score:null,state:'NO DATA',dir:'none',
   shelf:null,coilHi:null,coilLo:null,coilMins:0,px:null,parts:null,bias:null,biasNote:'',biasParts:[],biasFactors:'',
   shelfNotes:[],hasVolume:false,volRatio:null,volBps:null,atrRatio:null,
-  netPct:null,ageMin:null,pattern:null,
-  reason:'Not enough 1m proxy candles yet.'};
+  netPct:null,ageMin:null,pattern:null,source:'none',
+  sourceLabel:'no candles yet',
+  reason:'Not enough 1m candles yet (exact or proxy).'};
  if(!i||(sym!=='ES'&&sym!=='NQ'))return base;
- const c1=(i.candles1m||[]).map(c=>Array.isArray(c)?c:
+ const norm=arr=>(arr||[]).map(c=>Array.isArray(c)?c:
    (c&&typeof c==='object'?[c.t,c.o,c.h,c.l,c.c,c.v||0]:null))
-  .filter(c=>c&&isFinite(+c[0])&&isFinite(+c[4])&&+c[4]>0)
-  .sort((a,b)=>+a[0]-+b[0]);
- if(c1.length<40)return base;
+  .filter(c=>c&&isFinite(+c[0])&&isFinite(+c[1])&&isFinite(+c[2])&&
+   isFinite(+c[3])&&isFinite(+c[4])&&+c[4]>0&&+c[0]<=now+60000)
+  .sort((a,b)=>+a[0]-+b[0])
+  .filter((c,k,a)=>k===0||+c[0]!==+a[k-1][0]);
+ const proxyC=norm(i.candles1m);
+ const ex=i.exactCme||{};
+ const exactC=norm(ex.candles1m);
+ const ageOf=a=>a.length?(now-(+a.at(-1)[0]+60000))/60000:Infinity;
+ /* Exact window must be near-continuous over the coil lookback; a relay
+    gap that backfill didn't fill = partial, proxy fallback labeled. */
+ const tail=exactC.slice(-63);
+ const exactGaps=tail.length>1?Math.round((+tail.at(-1)[0]-+tail[0][0])/60000)+1-tail.length:0;
+ const exactFresh=exactC.length>=40&&ageOf(exactC)<=5&&exactGaps<=3&&
+  (!ex.receivedAtMs||now-ex.receivedAtMs<=7*60000);
+ let c1,source,sourceLabel;
+ if(exactFresh){c1=exactC;source='exact-cme';
+  sourceLabel='exact CME tastytrade 1m candles';}
+ else if(proxyC.length>=40){c1=proxyC;source='proxy-fallback';
+  sourceLabel=exactC.length>=40
+   ?'⚠ exact '+(exactGaps>3?'partial':'stale')+' — proxy fallback candles'
+   :'⚠ exact unavailable — proxy fallback candles';}
+ else if(exactC.length>=40){c1=exactC;source='exact-cme';
+  sourceLabel='exact CME tastytrade 1m candles';}
+ else{base.sourceLabel=exactC.length
+   ?'exact candles building ('+exactC.length+'/40) — proxy thin too'
+   :'exact unavailable — proxy candles thin';
+  base.reason='Not enough 1m candles yet — exact '+exactC.length+
+   ', proxy '+proxyC.length+' (need 40).';return base;}
+ base.source=source;base.sourceLabel=sourceLabel;
  const lastT=+c1.at(-1)[0];
  const ageMin=(now-(lastT+60000))/60000; /* minutes past last candle close */
- base.ageMin=ageMin;base.px=livePx[sym]||i.price||+c1.at(-1)[4];
+ base.ageMin=ageMin;
+ /* Exact candles are futures-scale; proxy price/livePx is offset by
+    futuresShift — never mix scales for px or shelf references. */
+ const shift=(source==='exact-cme'&&isFinite(+i.futuresShift))?+i.futuresShift:0;
+ base.px=source==='exact-cme'
+  ?(ex.last!=null&&isFinite(+ex.last)?+ex.last:+c1.at(-1)[4])
+  :(livePx[sym]||i.price||+c1.at(-1)[4]);
  /* Stale self-neutralizes: never show a live-looking score on old candles */
  if(ageMin>5){base.state='STALE';
   base.reason='Last candle '+Math.round(ageMin)+'m ago — no score on stale data.';
@@ -8068,16 +8418,22 @@ function indexSpring(i,p,nowOverride){
  const coilPx=+coil.at(-1)[4];
  let up=0,down=0;const shelfNotes=[];
  const f=v=>fmt(v,dec);
- if(i.vwap){if(coilPx>=i.vwap){up+=2;shelfNotes.push('coil above VWAP '+f(i.vwap));}
-  else{down+=2;shelfNotes.push('coil below VWAP '+f(i.vwap));}}
- const o=i.orb||{};
+ const vwapRef=i.vwap!=null?i.vwap+(i.envSource==='exact-cme'?0:shift):null;
+ if(vwapRef){if(coilPx>=vwapRef){up+=2;shelfNotes.push('coil above VWAP '+f(vwapRef));}
+  else{down+=2;shelfNotes.push('coil below VWAP '+f(vwapRef));}}
+ const orbShift=(i.orb&&i.orb.source==='exact-cme')?0:shift;
+ const o=i.orb?Object.assign({},i.orb,{
+  high:i.orb.high!=null?i.orb.high+orbShift:null,
+  low:i.orb.low!=null?i.orb.low+orbShift:null,
+  mid:i.orb.mid!=null?i.orb.mid+orbShift:null}):{};
  if(o.high!=null&&o.low!=null){
   const w=o.isCurrentSession?2:1,tag=o.isCurrentSession?'ORB':'prior-session ORB';
   if(coilPx>=o.high){up+=w;shelfNotes.push('coil above '+tag+' high '+f(o.high));}
   else if(coilPx<=o.low){down+=w;shelfNotes.push('coil below '+tag+' low '+f(o.low));}
   else if(o.mid!=null&&coilPx>=o.mid){up+=1;shelfNotes.push('inside '+tag+', upper half — '+tag+' low '+f(o.low)+' is the shelf');}
   else{down+=1;shelfNotes.push('inside '+tag+', lower half — '+tag+' high '+f(o.high)+' is the ceiling');}}
- const lvl=n=>{const L=(i.levels||[]).find(x=>x&&x.name===n);return L&&isFinite(+L.price)?+L.price:null;};
+ const lvl=n=>{const L=(i.levels||[]).find(x=>x&&x.name===n);
+  return L&&isFinite(+L.price)?+L.price+(i.envSource==='exact-cme'?0:shift):null;};
  const near=px*0.0004; /* within 4bp counts as at the level */
  [['Prior day low','prior day low'],['Prior day close','prior day close'],
   ['Overnight low','overnight low']].forEach(([n,lbl])=>{const v=lvl(n);
@@ -8128,8 +8484,10 @@ function indexSpring(i,p,nowOverride){
    :'Quiet coil, direction undecided.');
  let msState=null;try{msState=marketStatus(p,now).state;}catch(e){}
  const pattern=springPattern(c1,px,sym);
- const biasR=springBias({sym,dir,px,candles:c1,vwap:i.vwap,ema21:i.ema?.m5?.[1],ema50:i.ema?.m5?.[2],
-  orb:i.orb,envScore:p?.environment?.score,statusState:msState,now,
+ const biasR=springBias({sym,dir,px,candles:c1,vwap:vwapRef,
+  ema21:i.ema?.m5?.[1]!=null?i.ema.m5[1]+shift:null,
+  ema50:i.ema?.m5?.[2]!=null?i.ema.m5[2]+shift:null,
+  orb:o,envScore:p?.environment?.score,statusState:msState,now,
   priorEpisodes:springPriorEpisodes('mv-spring-log-esnq',sym)});
  return Object.assign(base,{score,state,dir,breakDir,shelf,coilHi,coilLo,trigUp:coilHi+buf,trigDn:coilLo-buf,coilMins,px,pattern,patternCandles:c1.slice(-90).map(c=>+c[4]),
   bias:biasR.bias,biasNote:biasR.biasNote,biasParts:biasR.biasParts,biasFactors:biasR.biasFactors,
@@ -8150,7 +8508,7 @@ function indexSpringLog(s){
    const dup=log.some(e=>e.sym===s.sym&&e.dir===s.dir&&now-e.ts<30*60000);
    if(!dup){log.push({sym:s.sym,ts:now,
     et:new Date(now).toLocaleString('en-US',{timeZone:'America/New_York'}),
-    score:s.score,dir:s.dir,shelf:+s.shelf.toFixed(s.dec),
+    score:s.score,dir:s.dir,source:s.source,shelf:+s.shelf.toFixed(s.dec),
     coilLo:+s.coilLo.toFixed(s.dec),coilHi:+s.coilHi.toFixed(s.dec),
     spot:+s.px.toFixed(s.dec),session:s.session.label,
     volRatio:s.volRatio?+s.volRatio.toFixed(2):null,
@@ -8173,7 +8531,7 @@ function indexSpringPanel(i,p){
 <span style="font-size:20px;font-weight:800;color:${color}">${esc(s.state)}</span>
 <span class="mono mut">—/100</span></div>
 <div class="mut">${esc(s.reason)}</div>
-<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · shadow, no vote</div></div>`;
+<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · ${esc(s.sourceLabel)} · shadow, no vote</div></div>`;
  const log=indexSpringLog(s);
  const graded=log.filter(e=>e.grade15),hits=graded.filter(e=>e.grade15.hit).length;
  return `<div class="inset" style="padding:10px 14px">
@@ -8187,9 +8545,116 @@ function indexSpringPanel(i,p){
 <div>${esc(s.reason)}</div>
 <div class="small" style="display:inline-block;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:5px 10px;margin:4px 0">Triggers: break &gt;<span style="color:#4ade80;background:rgba(74,222,128,.15);font-weight:800;padding:1px 6px;border-radius:5px">${fmt(s.trigUp,dec)}</span> = springing up · break &lt;<span style="color:#f87171;background:rgba(248,113,113,.15);font-weight:800;padding:1px 6px;border-radius:5px">${fmt(s.trigDn,dec)}</span> = springing down</div>
 ${springPatternHtml(s,dec)}
-<div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'proxy vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'proxy vol thin — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
-<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
+<div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?(s.source==='exact-cme'?'exact vol ':'proxy vol ')+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':(s.source==='exact-cme'?'exact vol thin — scored 0':'proxy vol thin — scored 0')}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
+<div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · ${esc(s.sourceLabel)} · Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div></div>`;
 }
+
+/* ---------- Footprint card (Fresh Dec 27) ----------
+ * Sold x bought contracts per price level from the Railway relay
+ * (quote-rule inferred aggressor). Shadow/display only: NO vote,
+ * no signal/grade/size effect. Flow: Absorption -> Footprint -> Cowboy. */
+window._fpOpen=localStorage.getItem('mv-fp-open')!=='0';
+window._fpSym=localStorage.getItem('mv-fp-sym')||'NQ';
+window._fpWin=localStorage.getItem('mv-fp-win')||'m5';
+window.toggleFootprint=()=>{window._fpOpen=!window._fpOpen;
+  localStorage.setItem('mv-fp-open',window._fpOpen?'1':'0');
+  if(mode==='btc'){window._fpOpen=true;window._fpSym='BTC';
+    localStorage.setItem('mv-fp-open','1');
+    localStorage.setItem('mv-fp-sym','BTC');render();}
+  else if(mode!=='index'){window._fpOpen=true;localStorage.setItem('mv-fp-open','1');setMode('index');}
+  else render();
+  if(window._fpOpen)setTimeout(()=>{const e=document.getElementById('footprint-card');
+    if(e)e.scrollIntoView({behavior:'smooth',block:'start'});},60);};
+window.setFpSym=s=>{window._fpSym=s;localStorage.setItem('mv-fp-sym',s);fpPaint();};
+window.setFpWin=w=>{window._fpWin=w;localStorage.setItem('mv-fp-win',w);fpPaint();};
+function fpMock(sym){/* Sunday preview only — labeled MOCK, replaced by live */
+  const base=sym==='BTC'?50200:sym==='NQ'?21486:7490.25,
+    step=sym==='BTC'?25:sym==='NQ'?1:0.25,levels=[];
+  const prof={poc:base-24*step,vah:base,val:base-40*step,totalVolume:0,nodes:[]};
+  for(let k=20;k>=-20;k--){const price=+(base+k*step).toFixed(2);
+    const near=Math.exp(-Math.pow(k+12,2)/90),lid=k===0?1:k===-1?.72:k===1?.4:0;
+    const floor=k===-40?0:0;
+    const unit=sym==='BTC'?0.01:1;
+    const mk=f=>{const sell=Math.round((8+70*near)*f*(k>2?1.5:.7))*unit;
+      const buy=Math.round((8+70*near)*f*(k<=0?1.2:.6)+lid*74*f)*unit;
+      return{buy,sell,unknown:0,total:buy+sell,delta:buy-sell};};
+    const row={price,m1:mk(.25),m5:mk(1),m15:mk(2.6),session:mk(9),
+      isPoc:price===prof.poc,isVah:k===0,isVal:price===prof.val,
+      isNode:k===0||k===-12};
+    prof.totalVolume+=row.session.total;levels.push(row);}
+  prof.nodes=[{price:base,total:900,buy:640,sell:260,delta:380}];
+  const win=f=>{let buy=0,sell=0;levels.forEach(r=>{buy+=r[f].buy;sell+=r[f].sell;});
+    return{buy,sell,unknown:0,total:buy+sell,delta:buy-sell,priceProgressPts:0,high:base,low:base-30*step};};
+  return{asOfMs:Date.now(),bucketPts:step,lastPrice:base-2*step,
+    sessionStartMs:Date.now()-3600000,classifiedPct:96,
+    windows:{m1:win('m1'),m5:win('m5'),m15:win('m15')},levels,profile:prof,
+    venue:sym==='BTC'?'Coinbase + Kraken + Bitstamp + Gemini BTC-USD (aggregated)':'CME via tastytrade',
+    ...(sym==='BTC'?{venues:{coinbase:{label:'Coinbase',status:'mock',sessionSharePct:55},kraken:{label:'Kraken',status:'mock',sessionSharePct:25},bitstamp:{label:'Bitstamp',status:'mock',sessionSharePct:12},gemini:{label:'Gemini',status:'mock',sessionSharePct:8}}}:{}),
+    absorption:{active:[{product:sym,trapped:'buyers',level:base,
+      buyVol:sym==='BTC'?1.99:199,sellVol:sym==='BTC'?0.31:31,
+      ...(sym==='BTC'?{buyUsd:99898,sellUsd:15562}:{}),
+      window:'m5',priceProgressPts:0,shadow:true}],shadow:true,vote:false}};}
+function fpPaint(){const e=document.getElementById('footprint-card');
+  if(e)e.outerHTML=footprintCard(D?D.payload:null);}
+function footprintCard(p,forceSym){
+  if(!window._fpOpen)return'';
+  const sym=forceSym||(['ES','NQ','BTC'].includes(window._fpSym)
+    ?window._fpSym:'NQ'),win=window._fpWin;
+  const isBtc=sym==='BTC';
+  const live=window._fpLive&&window._fpLive[sym];
+  const isLive=!!(live&&live.fp&&live.fp.profile&&live.fp.profile.totalVolume>0
+    &&live.fp.levels&&live.fp.levels.length);
+  const fp=isLive?live.fp:fpMock(sym);
+  const dec=sym==='ES'?2:0,vdec=isBtc?2:0;
+  const ageS=isLive?Math.max(0,Math.round((Date.now()-live.at)/1000)):null;
+  const stale=isLive&&ageS>20;
+  const quiet=isLive&&fp.windows&&fp.windows.m15&&fp.windows.m15.total===0;
+  const rows=fp.levels.slice(10,31);
+  let maxCell=1,maxProf=1;
+  rows.forEach(r=>{maxCell=Math.max(maxCell,r[win].buy,r[win].sell);
+    maxProf=Math.max(maxProf,r.session.total);});
+  const heat=(v,rgb)=>'background:rgba('+rgb+','+(v?(.08+.5*Math.sqrt(v/maxCell)).toFixed(2):0)+')';
+  const imb=isBtc?(a,b)=>a>=0.2&&b>0&&a/b>=3||a>=0.6&&b===0
+    :(a,b)=>a>=20&&b>0&&a/b>=3||a>=60&&b===0;
+  const cell=(v,other,rgb)=>`<div class="fpCell${imb(v,other)?' imb':''}" style="${heat(v,rgb)}">${v?fmt(v,vdec):'·'}</div>`;
+  const grid=rows.map(r=>{const w=r[win];
+    const tags=[r.isVah?'VAH':r.isVal?'VAL':r.isPoc?'POC':r.isNode?'HVN':''].filter(Boolean);
+    const isLast=fp.lastPrice!=null&&Math.abs(r.price-fp.lastPrice)<=fp.bucketPts/2;
+    return `<div class="fpPx${isLast?' fpRowLast':''}" style="display:contents">
+<span class="fpPx"><b>${fmt(r.price,dec)}</b></span>
+${cell(w.sell,w.buy,'248,113,113')}${cell(w.buy,w.sell,'74,222,128')}
+<span class="fpProf"><i style="width:${Math.round(100*r.session.total/maxProf)}%"></i>${tags.length?`<span>${tags[0]}</span>`:''}</span></div>`;}).join('');
+  const act=(fp.absorption&&fp.absorption.active)||[];
+  const callout=act.length?act.slice(0,2).map(a=>`<div class="fpCallout">
+${a.trapped==='buyers'?'🧱 Buyers trapped at '+fmt(a.level,dec)+' — short watch'
+  :'🧱 Sellers trapped at '+fmt(a.level,dec)+' — long watch'}
+<span class="mut small"> · ${fmt(a.buyVol,vdec)}${isBtc?' BTC':''} bought × ${fmt(a.sellVol,vdec)}${isBtc?' BTC':''} sold${isBtc&&a.buyUsd!=null?' (~$'+fmt(a.buyUsd,0)+' × $'+fmt(a.sellUsd,0)+')':''} (${a.window}) · price not moving · shadow, no vote</span></div>`).join(''):'';
+  const wtot=win==='session'?null:fp.windows[win];
+  const delta=win==='session'?rows.reduce((s,r)=>s+r.session.delta,0):(wtot?wtot.delta:0);
+  const btn=(v,label,fn,cur)=>`<button class="${cur===v?'on':'cy'}" onclick="${fn}('${v}')">${label}</button>`;
+  const venueLine=isBtc&&fp.venues?`<div class="small mut" style="margin:2px 0 6px">${Object.values(fp.venues).map(v=>{
+    const dot=v.status==='up'||v.status==='mock'?'#4ade80':v.status==='down'||v.status==='off'?'#f87171':'#fbbf24';
+    const share=v.sessionSharePct!=null?' '+fmt(v.sessionSharePct,0)+'%':'';
+    const age=v.lastPrintAgeMs!=null&&v.lastPrintAgeMs>120000?' · quiet '+Math.round(v.lastPrintAgeMs/60000)+'m':'';
+    return `<span style="color:${dot}">●</span> ${esc(v.label)}${share}${age}`;}).join(' &nbsp; ')}</div>`:'';
+  return `<div class="card" id="footprint-card" style="padding:10px 14px">
+<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
+<span class="small mut" style="letter-spacing:.08em;font-weight:700">👣 FOOTPRINT — SOLD × BOUGHT AT EACH LEVEL</span>
+<span class="small mut">${isLive?(stale?'⚠ stale '+ageS+'s':quiet?'live · no prints last 15m':'live · '+ageS+'s'):'<b style="color:var(--amb)">MOCK DATA</b> · waiting for prints'} · shadow, no vote</span></div>
+<div class="row" style="gap:6px;margin:8px 0;flex-wrap:wrap">
+${btn('NQ','NQ','setFpSym',sym)}${btn('ES','ES','setFpSym',sym)}${btn('BTC','₿ BTC','setFpSym',sym)}
+<span style="width:10px"></span>
+${btn('m1','1m','setFpWin',win)}${btn('m5','5m','setFpWin',win)}${btn('m15','15m','setFpWin',win)}${btn('session','Session','setFpWin',win)}
+<span class="small mut" style="margin-left:auto">delta <b class="${delta>=0?'pos':'neg'}">${delta>=0?'+':''}${fmt(delta,vdec)}${isBtc?' BTC':''}</b> · POC ${fmt(fp.profile.poc,dec)} · VAH ${fmt(fp.profile.vah,dec)} · VAL ${fmt(fp.profile.val,dec)}</span></div>
+${venueLine}${callout}
+<div class="fpGrid"><span class="fpH">Price</span><span class="fpH" style="text-align:center">Sold</span><span class="fpH" style="text-align:center">Bought</span><span class="fpH">Profile</span>
+${grid}</div>
+<div class="small mut" style="margin-top:8px">Left = sold, right = bought. Bright = heavy. Amber outline = one side 3× the other. Heavy buying at the lid + price won't move = buyers trapped. ${isBtc
+  ?'Coinbase + Kraken + Bitstamp + Gemini aggregated into one ladder — exact taker side from each venue. Profile = UTC-day volume since relay connect. Closer to the Kalshi composite index, but not the settlement index itself.'
+  :'Profile = session volume since relay connect'+(isLive&&fp.classifiedPct!=null?' · '+fmt(fp.classifiedPct,0)+'% classified':'')+'. Buy/sell inferred from bid/ask.'}</div>
+</div>`;
+}
+
 function springCard(p){
  const insts=p.instruments||[];
  const panels=['ES','NQ'].map(sym=>insts.find(i=>i.symbol===sym))
@@ -8199,7 +8664,7 @@ function springCard(p){
  return `<div class="card" id="spring-meter" style="padding:10px 14px">
 <div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
 <span class="small mut" style="letter-spacing:.08em;font-weight:700">🌀 ABSORPTION METER — ES/NQ COIL</span>
-<span class="small mut">shadow, no vote · proxy candles</span></div>
+<span class="small mut">shadow, no vote · exact tastytrade candles · proxy fallback labeled</span></div>
 <div class="small mut" style="margin:4px 0 8px">Quiet coil on a shelf — shelf sets direction.</div>
 <div class="grid2md" style="gap:10px">${panels.join('')}</div>
 </div>`;
@@ -8207,7 +8672,7 @@ function springCard(p){
 
 
 function refreshWindowOpen(now=new Date()){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);const get=t=>parts.find(x=>x.type===t)?.value;const mins=(+get('hour'))*60+(+get('minute'));return !['Sat','Sun'].includes(get('weekday'))&&mins>=510&&mins<975}
-function render(){const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const _etP=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _etG=t=>_etP.find(x=>x.type===t)?.value;const _etMins=(+_etG('hour'))*60+(+_etG('minute'));const _weekday=!['Sat','Sun'].includes(_etG('weekday'));const premarketBanner=mode!=='btc'&&_weekday&&_etMins<570;const closedSnapshot=mode!=='btc'&&!refreshWindowOpen()&&!premarketBanner;window._bannerKind=staleLive?'stale':closedSnapshot?'closed':premarketBanner?'premarket':'none';
+function render(){if(window.__mvCardDragging){window.__mvRenderPending=true;return;}const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const _etP=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _etG=t=>_etP.find(x=>x.type===t)?.value;const _etMins=(+_etG('hour'))*60+(+_etG('minute'));const _weekday=!['Sat','Sun'].includes(_etG('weekday'));const premarketBanner=mode!=='btc'&&_weekday&&_etMins<570;const closedSnapshot=mode!=='btc'&&!refreshWindowOpen()&&!premarketBanner;window._bannerKind=staleLive?'stale':closedSnapshot?'closed':premarketBanner?'premarket':'none';
 const ph=p.sessionClock?.phase;
 if(window._prevPhase&&ph&&window._prevPhase!==ph)
  alertFire('session',ph,ph==='ORB HUNT'?'ORB Hunt — confirmation required':ph==='EURO CLOSE / LUNCH — SIT HANDS'?'Lunch — sit hands / A-only':'Session: '+ph,'double');
@@ -8217,15 +8682,15 @@ const key='mv-cat-'+cnx.at+'-'+cnx.title;
 if(m<=15&&m>=-1&&!localStorage.getItem(key)){localStorage.setItem(key,'1');
  alertFire('catalyst',key,'Catalyst in ~'+Math.max(0,Math.round(m))+'m: '+cnx.title+' '+cnx.timeET,'double');}}
 if(p.btc?.instrument&&prevState.BTC&&prevState.BTC!==p.btc.instrument.signal)
- alertFire('btcSignal',p.btc.instrument.signal,'BTC → '+p.btc.instrument.signal);
+ alertFire('btcSignal',p.btc.instrument.signal,'BTC → '+p.btc.instrument.signal,null,'BTC');
 for(const i of p.instruments){
  if(prevState[i.symbol]&&prevState[i.symbol]!==i.signal)
-  alertFire('indexSignal',i.symbol+':'+i.signal,i.symbol+' → '+i.signal);
+  alertFire('indexSignal',i.symbol+':'+i.signal,i.symbol+' → '+i.signal,null,i.symbol);
  if(i.bounce&&prevBounce[i.symbol]&&prevBounce[i.symbol]!==i.bounce.state&&['ALERT','TRIGGERED','FAILED'].includes(i.bounce.state))
-  alertFire('bounce',i.symbol+':'+i.bounce.state,i.symbol+' '+i.bounce.label,'double');
+  alertFire('bounce',i.symbol+':'+i.bounce.state,i.symbol+' '+i.bounce.label,'double',i.symbol);
  const rv=i.bounce?.reversion;
  if(rv&&rv.phase&&_prevRev[i.symbol]&&_prevRev[i.symbol]!==rv.phase&&['BOUNCE WATCH','REVERTING','FAILED'].includes(rv.phase))
-  alertFire('bounce',i.symbol+':rev:'+rv.phase,i.symbol+' Reversion '+rv.phase+' '+(rv.dir==='up'?'↑':'↓'),'double');
+  alertFire('bounce',i.symbol+':rev:'+rv.phase,i.symbol+' Reversion '+rv.phase+' '+(rv.dir==='up'?'↑':'↓'),'double',i.symbol);
  if(rv&&rv.phase)_prevRev[i.symbol]=rv.phase;}
 /* Shadow alert transitions: Absorption LOADED (chirp) / SPRINGING
    (urgent double-beep), Pattern confirmed (double-beep) / broken-
@@ -8236,15 +8701,15 @@ try{const springs=[];
  for(const sp of springs){const sym=sp.sym,prev=_prevSpring[sym];
   if(prev&&prev!==sp.state){
    if(sp.state.indexOf('LOADED')===0)
-    alertFire('loaded',sym+':'+sp.state,sym+' Absorption LOADED '+(sp.dir==='up'?'↑ up bias':sp.dir==='down'?'↓ down bias':'')+' · coil '+sp.score+(sp.bias!=null?' · bias '+sp.bias:'')+' (shadow)','chirp');
+    alertFire('loaded',sym+':'+sp.state,sym+' Absorption LOADED '+(sp.dir==='up'?'↑ up bias':sp.dir==='down'?'↓ down bias':'')+' · coil '+sp.score+(sp.bias!=null?' · bias '+sp.bias:'')+' (shadow)','chirp',sym);
    else if(sp.state.indexOf('SPRINGING')===0)
-    alertFire('springing',sym+':'+sp.state,sym+' Absorption '+sp.state+' · coil '+sp.score+' (shadow)','urgent');}
+    alertFire('springing',sym+':'+sp.state,sym+' Absorption '+sp.state+' · coil '+sp.score+' (shadow)','urgent',sym);}
   _prevSpring[sym]=sp.state;
   const pat=sp.pattern;
   if(pat&&pat.state&&pat.state!=='none'){
    const pk=pat.name+':'+pat.state+':'+Math.round(pat.level||0);
    if(_prevPattern[sym]&&_prevPattern[sym]!==pk&&['confirmed','broken-through'].includes(pat.state))
-    alertFire('pattern',sym+':'+pk,sym+' Pattern: '+pat.note+' (shadow)',pat.state==='broken-through'?'buzz':'double');
+    alertFire('pattern',sym+':'+pk,sym+' Pattern: '+pat.note+' (shadow)',pat.state==='broken-through'?'buzz':'double',sym);
    _prevPattern[sym]=pk;}}}catch(e){}
 /* Confidence strike flip: only when a strike is entered and BTC
    confidence context is live; same strike + same hour only. */
@@ -8257,7 +8722,7 @@ try{const cStrike=parseFloat(localStorage.getItem('mv-conf-strike')||'');
   if(_prevConf&&_prevConf.strike===cur.strike&&_prevConf.hourKey===cur.hourKey&&
      (_prevConf.touch!==cur.touch||_prevConf.settle!==cur.settle))
    alertFire('confidence',cStrike+':'+hi.hourKey+':'+cur.touch+':'+cur.settle,
-    'Confidence $'+Math.round(cStrike)+' flip — touch '+(cur.touch?'YES':'NO')+' '+r.touch+'% · settle '+(cur.settle?'YES':'NO')+' '+r.settle+'% (shadow)','soft');
+    'Confidence $'+Math.round(cStrike)+' flip — touch '+(cur.touch?'YES':'NO')+' '+r.touch+'% · settle '+(cur.settle?'YES':'NO')+' '+r.settle+'% (shadow)','soft','BTC');
   _prevConf=cur;}else _prevConf=null;}catch(e){}
 const html=`
 <div class="card"><div class="row spread"><div><div class="disp" style="font-size:20px;font-weight:700;letter-spacing:.02em">Market Vision <span style="color:var(--accent)">Dashboard</span> <span class="chip mono" style="border:1px solid var(--accent);color:var(--accent);vertical-align:middle" title="Build number — increments every data refresh push, like Smackers">Build ${d.build}</span> <span class="chip mono" style="border:1px solid var(--border);color:var(--dim);vertical-align:middle" title="Page version — if you see this stamp, you have the latest page">page v2026-12-23.2</span></div>
@@ -8272,6 +8737,7 @@ const html=`
 <button class="${mode==='index'?'on':'cy'}" onclick="setMode('index')">📈 Index</button>
 <button class="${mode==='mag7'?'on':'cy'}" onclick="setMode('mag7')">MAG 7</button>
 <button class="${mode==='btc'?'on':'cy'}" onclick="setMode('btc')">₿ BTC</button>
+<button class="${window._fpOpen?'on':'cy'}" onclick="toggleFootprint()" title="Footprint — contracts sold x bought at each level (shadow, no vote)">👣 Footprint</button>
 <button class="cy" onclick="toggleBrief()">📰 Daily Brief</button>
 <a href="report-cards/"><button class="cy">📋 Report Card</button></a>
 <a href="earnings.html"><button class="cy">📅 Earnings Playbook</button></a>
@@ -8297,6 +8763,7 @@ ${marketStatusStrip(p)}
 <div class="grid2" ${staleLive?'style="opacity:.55;filter:grayscale(.6)"':''}>${p.instruments.map(banner).join('')}</div>
 ${envCard(p)}
 ${springCard(p)}
+${footprintCard(p)}
 ${cowboyCard(p)}
 ${stocksWatchCard(p)}
 ${dayBriefCard(p)}
@@ -8334,7 +8801,7 @@ load();setInterval(load,30000);setInterval(liveTick,60000);setInterval(tick,5000
 </script><script>
 /* Quick-jump side nav: assign anchors by heading (render-proof), smooth scroll, active highlight */
 (function(){
-var MAP=[['environment',/Environment composite/],['daily-brief',/Daily Brief|Day Brief — overnight/],['orb',/opening range · ORB/],['goal',/Daily goal & stops/],['gamma',/dealer gamma/],['mag7',/MAG-7 environment/],['tape',/Cross-confirmation/],['details',/chart — drawn from live proxy|BTC chart/],['report-card',/Signal report card/]];
+var MAP=[['environment',/Environment composite/],['footprint-card',/FOOTPRINT/],['daily-brief',/Daily Brief|Day Brief — overnight/],['orb',/opening range · ORB/],['goal',/Daily goal & stops/],['gamma',/dealer gamma/],['mag7',/MAG-7 environment/],['tape',/Cross-confirmation/],['details',/chart — drawn from live proxy|BTC chart/],['report-card',/Signal report card/]];
 function assign(){
   var live=document.getElementById('live-ES')||document.getElementById('live-BTC');
   if(live){var g=live.closest('.grid2')||live.closest('.card');if(g&&!g.id)g.id='signals';}
@@ -8360,6 +8827,269 @@ function highlight(){ticking=false;assign();var best=null,bestTop=-1e9;
 window.addEventListener('scroll',function(){if(!ticking){ticking=true;requestAnimationFrame(highlight);}},{passive:true});
 new MutationObserver(function(){assign();highlight();}).observe(document.getElementById('app'),{childList:true});
 assign();highlight();
+})();
+</script>
+<script>
+/* Card drag-to-reorder (Fresh Dec 28 2026): grip handle on each
+ * top-level card/section, drag up/down on the main screen; side-menu
+ * list with up/down buttons as backup; order saved per mode in
+ * localStorage; Reset order restores the rendered default. Header,
+ * banners and footer stay pinned. Render rebuilds #app, so a
+ * MutationObserver reapplies grips + saved order after each render. */
+(function(){
+var KEY='mv-card-order-v1',app=document.getElementById('app');
+if(!app)return;
+var applying=false,defaultOrder=[],dragging=null;
+function mode(){try{return localStorage.getItem('mv-mode')||'index'}catch(e){return 'index'}}
+function loadSaved(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){return{}}}
+function saveOrder(keys){var all=loadSaved();all[mode()]=keys;
+  try{localStorage.setItem(KEY,JSON.stringify(all))}catch(e){}}
+function pinned(el,i,total){
+  if(i===0)return true; /* header */
+  if(el.tagName==='P')return true; /* footer note */
+  if(/^(stale|premarket|closed)-banner$/.test(el.id||''))return true;
+  if(/CME closed/.test(el.textContent||'')&&el.children.length===0)return true;
+  return false;
+}
+function label(el){
+  var h=el.querySelector('h2');if(h&&h.textContent.trim())return h.textContent.trim().slice(0,44);
+  var d=el.querySelector('.disp');if(d&&d.textContent.trim())return d.textContent.trim().slice(0,44);
+  if(el.id)return el.id;
+  return (el.textContent||'Section').trim().replace(/\s+/g,' ').slice(0,44)||'Section';
+}
+function baseKey(el,movableIdx){
+  if(el.id)return 'id:'+el.id;
+  var h=el.querySelector('h2');
+  if(h&&h.textContent.trim())return 'h:'+h.textContent.trim().toLowerCase().replace(/\s+/g,' ').slice(0,80);
+  return 'pos:'+movableIdx;
+}
+function sections(){
+  var kids=[].slice.call(app.children),seen={},out=[],mi=0;
+  kids.forEach(function(el,i){
+    if(el.classList&&el.classList.contains('mvPlaceholder'))return;
+    if(pinned(el,i,kids.length))return;
+    var k=baseKey(el,mi);mi++;
+    if(seen[k]){seen[k]++;k=k+'#'+seen[k];}else seen[k]=1;
+    el.dataset.mvKey=k;el.dataset.mvLabel=label(el);
+    out.push(el);
+  });
+  return out;
+}
+function reorderTo(keys){
+  var secs=sections(),byKey={};
+  secs.forEach(function(el){byKey[el.dataset.mvKey]=el});
+  var ordered=keys.map(function(k){return byKey[k]}).filter(Boolean);
+  secs.forEach(function(el){if(ordered.indexOf(el)<0)ordered.push(el)});
+  /* fill movable slots in place via placeholder anchors;
+   * pinned nodes never move */
+  applying=true;
+  var slots=secs.map(function(el){
+    var c=document.createComment('mv-slot');app.insertBefore(c,el);return c;
+  });
+  ordered.forEach(function(el,i){app.insertBefore(el,slots[i]);});
+  slots.forEach(function(c){c.remove();});
+  applying=false;
+  return ordered;
+}
+function currentKeys(){return sections().map(function(el){return el.dataset.mvKey})}
+function persist(){saveOrder(currentKeys());buildList();updateArrows();}
+function move(el,dir){
+  var secs=sections(),i=secs.indexOf(el),j=i+dir;
+  if(i<0||j<0||j>=secs.length)return false;
+  var keys=secs.map(function(s){return s.dataset.mvKey});
+  keys.splice(j,0,keys.splice(i,1)[0]);
+  reorderTo(keys);persist();return true;
+}
+function addGrip(el){
+  if(el.querySelector(':scope > .mvCardCtl'))return;
+  if(getComputedStyle(el).position==='static')el.style.position='relative';
+  var ctl=document.createElement('div');ctl.className='mvCardCtl';
+  /* Guaranteed fallback: visible up/down arrows on the card itself.
+   * Act on touchstart/mousedown, not click — the 250ms relay
+   * re-render can replace the button between touchstart and
+   * touchend and swallow the click. Click kept for keyboard/AT,
+   * de-duped against the immediate action. */
+  function arrow(dir,glyph){
+    var a=document.createElement('button');
+    a.type='button';a.className='mvMoveBtn mvMove'+(dir<0?'Up':'Down');
+    a.textContent=glyph;
+    a.title='Move card '+(dir<0?'up':'down');
+    a.setAttribute('aria-label','Move '+(dir<0?'up: ':'down: ')+(el.dataset.mvLabel||'card'));
+    var last=0;
+    function act(e){
+      if(e){e.preventDefault();e.stopPropagation();}
+      var now=Date.now();if(now-last<600)return;last=now;
+      if(move(el,dir)){updateArrows();try{el.scrollIntoView({block:'nearest'});}catch(err){}}
+    }
+    a.addEventListener('touchstart',act,{passive:false});
+    a.addEventListener('mousedown',function(e){if(e.button===0)act(e);});
+    a.addEventListener('click',act);
+    a.addEventListener('contextmenu',function(e){e.preventDefault();});
+    return a;
+  }
+  var b=document.createElement('button');
+  b.type='button';b.className='mvDragHandle';b.textContent='⠿';
+  b.title='Drag to reorder · arrow keys move';
+  b.setAttribute('aria-label','Drag to reorder: '+(el.dataset.mvLabel||'card'));
+  ctl.appendChild(arrow(-1,'↑'));ctl.appendChild(b);ctl.appendChild(arrow(1,'↓'));
+  el.appendChild(ctl);
+  b.addEventListener('keydown',function(e){
+    if(e.key==='ArrowUp'){e.preventDefault();if(move(el,-1))refocus(el);}
+    else if(e.key==='ArrowDown'){e.preventDefault();if(move(el,1))refocus(el);}
+  });
+  b.addEventListener('contextmenu',function(e){e.preventDefault();});
+  /* Native touch + mouse, NOT Pointer Events: iOS Safari pointermove
+   * proved unreliable here (grip held, card stayed put). Card lifts
+   * to position:fixed and follows the finger; a dashed placeholder
+   * holds its slot and swaps live past sibling midpoints. */
+  var startDrag=function(clientY){
+    if(dragging)return;
+    /* Freeze re-render first: relay ticks rebuild #app ~every 250ms
+     * and were detaching the dragged card mid-gesture. render()
+     * queues instead; onEnd releases and catches up once. Safety
+     * timeout so a missed end event can never freeze the page. */
+    window.__mvCardDragging=true;
+    var rect=el.getBoundingClientRect();
+    var ph=document.createElement('div');
+    ph.className='mvPlaceholder';ph.style.height=rect.height+'px';
+    app.insertBefore(ph,el);
+    dragging=el;el.classList.add('mvDragging');
+    el.style.position='fixed';el.style.left=rect.left+'px';
+    el.style.top=rect.top+'px';el.style.width=rect.width+'px';
+    el.style.margin='0';
+    var startY=clientY,grabOffset=clientY-rect.top;
+    function orderAtPlaceholder(){
+      var secs=sections(),keys=[],placed=false;
+      [].slice.call(app.children).forEach(function(n){
+        if(n===ph){keys.push(el.dataset.mvKey);placed=true;}
+        else if(secs.indexOf(n)>=0&&n!==el)keys.push(n.dataset.mvKey);
+      });
+      if(!placed)keys.push(el.dataset.mvKey);
+      return keys;
+    }
+    function onMove(y){
+      if(dragging!==el)return;
+      if(y<70)window.scrollBy(0,-14);
+      else if(y>window.innerHeight-70)window.scrollBy(0,14);
+      var top=y-grabOffset;
+      el.style.transform='translateY('+(top-rect.top)+'px) scale(1.015)';
+      var center=top+rect.height/2,secs=sections();
+      for(var i=0;i<secs.length;i++){
+        var x=secs[i];if(x===el)continue;
+        var r=x.getBoundingClientRect(),mid=r.top+r.height/2;
+        var phBefore=!!(ph.compareDocumentPosition(x)&Node.DOCUMENT_POSITION_FOLLOWING);
+        if(phBefore&&center>mid){app.insertBefore(ph,x.nextSibling);saveOrder(orderAtPlaceholder());break;}
+        if(!phBefore&&center<mid){app.insertBefore(ph,x);saveOrder(orderAtPlaceholder());break;}
+      }
+    }
+    var safety=setTimeout(function(){onEnd();},20000);
+    function onEnd(){
+      clearTimeout(safety);
+      window.removeEventListener('touchmove',tm);window.removeEventListener('touchend',te);
+      window.removeEventListener('touchcancel',te);
+      window.removeEventListener('mousemove',mm);window.removeEventListener('mouseup',te);
+      var connected=document.contains(el)&&document.contains(ph);
+      if(connected)app.insertBefore(el,ph);
+      if(ph.parentNode)ph.parentNode.removeChild(ph);
+      dragging=null;el.classList.remove('mvDragging');
+      el.style.transform='';el.style.position='relative';
+      el.style.left='';el.style.top='';el.style.width='';el.style.margin='';
+      if(connected)persist();
+      window.__mvCardDragging=false;
+      apply();updateArrows();
+      if(window.__mvRenderPending){window.__mvRenderPending=false;
+        if(typeof window.render==='function')window.render();}
+    }
+    var tm=function(ev){ev.preventDefault();if(ev.touches&&ev.touches[0])onMove(ev.touches[0].clientY);};
+    var mm=function(ev){ev.preventDefault();onMove(ev.clientY);};
+    var te=function(){onEnd();};
+    window.addEventListener('touchmove',tm,{passive:false});
+    window.addEventListener('touchend',te);window.addEventListener('touchcancel',te);
+    window.addEventListener('mousemove',mm);window.addEventListener('mouseup',te);
+  };
+  b.addEventListener('touchstart',function(e){
+    e.preventDefault();e.stopPropagation();
+    if(e.touches&&e.touches[0])startDrag(e.touches[0].clientY);
+  },{passive:false});
+  b.addEventListener('mousedown',function(e){
+    if(e.button!==0)return;e.preventDefault();e.stopPropagation();startDrag(e.clientY);
+  });
+}
+function reorderSwap(el,target,before){
+  var secs=sections(),keys=secs.map(function(s){return s.dataset.mvKey});
+  keys.splice(keys.indexOf(el.dataset.mvKey),1);
+  var ti=keys.indexOf(target.dataset.mvKey);
+  keys.splice(before?ti:ti+1,0,el.dataset.mvKey);
+  reorderTo(keys);
+}
+function refocus(el){var g=el.querySelector('.mvDragHandle');if(g)g.focus();}
+function updateArrows(){var secs=sections();secs.forEach(function(el,i){
+  var up=el.querySelector('.mvMoveUp'),dn=el.querySelector('.mvMoveDown');
+  if(up)up.disabled=i===0;if(dn)dn.disabled=i===secs.length-1;});}
+function buildList(){
+  var list=document.getElementById('mvOrderList');if(!list)return;
+  var secs=sections();list.innerHTML='';
+  secs.forEach(function(el,i){
+    var row=document.createElement('div');row.className='mvOrderRow';
+    var name=document.createElement('span');name.className='mvOrderName';
+    name.textContent=el.dataset.mvLabel||el.dataset.mvKey;name.title=name.textContent;
+    var up=document.createElement('button');up.type='button';up.textContent='↑';
+    up.setAttribute('aria-label','Move up: '+name.textContent);up.disabled=i===0;
+    up.addEventListener('click',function(){move(el,-1);});
+    var dn=document.createElement('button');dn.type='button';dn.textContent='↓';
+    dn.setAttribute('aria-label','Move down: '+name.textContent);dn.disabled=i===secs.length-1;
+    dn.addEventListener('click',function(){move(el,1);});
+    row.appendChild(name);row.appendChild(up);row.appendChild(dn);
+    list.appendChild(row);
+  });
+}
+function resetOrder(){
+  var all=loadSaved();delete all[mode()];
+  try{localStorage.setItem(KEY,JSON.stringify(all))}catch(e){}
+  if(defaultOrder.length)reorderTo(defaultOrder);
+  buildList();
+}
+var resetBtn=document.getElementById('mvOrderReset');
+if(resetBtn)resetBtn.addEventListener('click',resetOrder);
+function apply(){
+  if(applying)return;
+  if(dragging){
+    /* Re-render mid-drag replaced the dragged card: drop the stale
+     * drag and fall through so grips + saved order are restored.
+     * Still connected: just make sure every card keeps its grip —
+     * returning here is what made grips vanish on tap. */
+    if(!document.contains(dragging)){dragging=null;}
+    else{sections().forEach(addGrip);return;}
+  }
+  var secs=sections();
+  if(!secs.length)return;
+  /* DOM arrives in rendered default order each render: capture it
+   * before applying any saved order, so Reset always works. */
+  var domKeys=secs.map(function(el){return el.dataset.mvKey});
+  var saved=(loadSaved()[mode()]||[]).filter(function(k){return domKeys.indexOf(k)>=0});
+  /* Fresh render arrives in default order (DOM != saved user order);
+   * after a drag/menu move DOM == saved, so don't recapture then. */
+  if(!saved.length||domKeys.join('|')!==saved.join('|'))defaultOrder=domKeys;
+  secs.forEach(addGrip);
+  if(saved.length&&saved.join('|')!==domKeys.join('|')){
+    /* merge: saved order wins; cards new since saving keep their
+     * default relative spot instead of dropping to the end */
+    var merged=saved.slice();
+    domKeys.forEach(function(k,i){
+      if(merged.indexOf(k)>=0)return;
+      var at=merged.length;
+      for(var j=i+1;j<domKeys.length;j++){
+        var p=merged.indexOf(domKeys[j]);if(p>=0){at=p;break;}
+      }
+      merged.splice(at,0,k);
+    });
+    reorderTo(merged);
+  }
+  buildList();updateArrows();
+}
+new MutationObserver(function(){apply();}).observe(app,{childList:true});
+apply();
+window.mvCardOrder={reset:resetOrder,keys:currentKeys,move:move,apply:apply};
 })();
 </script>
 </body></html>

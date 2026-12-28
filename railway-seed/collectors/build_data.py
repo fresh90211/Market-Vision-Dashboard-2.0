@@ -21,6 +21,9 @@ DATA = os.path.join(SITE, "data.json")
 SYNC = os.path.join(BASE, "site.muse-github-snapshot-sync.json")
 OWNER, REPO, BRANCH = "fresh90211", "Market-Vision-Dashboard-2.0", "main"
 SYMS = ["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA"]
+# Railway seed light mode: skip Tradier chain blocks + news that
+# OOM/timeout a small container; prior blocks kept age-labeled.
+LIGHT = os.environ.get("MV_SEED_LIGHT") == "1"
 
 def _norm_candle(c, ratio=1.0):
     """Normalize a raw proxy candle; None if unusable. Missing volume -> 0
@@ -137,7 +140,8 @@ def refresh_tape(data):
     quotes = [{"symbol": s, "price": q[s]["c"], "change": q[s]["d"],
                "changePct": q[s]["dp"], "dayHigh": q[s]["h"], "dayLow": q[s]["l"],
                "dayOpen": q[s]["o"], "prevClose": q[s]["pc"],
-               "quoteAt": q[s]["t"] * 1000, "error": None} for s in SYMS if s in q]
+               "quoteAt": q[s]["t"] * 1000, "error": None} for s in SYMS
+              if isinstance(q.get(s), dict) and q[s].get("c") is not None]
     # Finnhub websocket volume (collector state; absent/stale = neutral, never faked)
     vol = None
     vpath = os.path.join(BASE, "volume_state.json")
@@ -846,6 +850,8 @@ MAG7_NEWS_KEYS = {"AAPL": ["apple", "aapl"], "MSFT": ["microsoft", "msft"],
 
 
 def mag7_news(sym, prev_news):
+    if LIGHT:
+        return prev_news or []
     """Finnhub company-news (free tier, tested Dec 14) filtered to
     headlines naming the company; fail-open to previous list."""
     try:
@@ -1327,6 +1333,8 @@ def build_btc_seed(data):
     import sqlite3
     from datetime import datetime
     p = data["payload"]
+    if LIGHT:
+        return p.get("btcSeed")  # light mode: prior BTC seed, age-labeled
     # Dec 16: companion paused — light seed computed in-builder first
     # (Binance/Kalshi/RSS, 5-min cache, no Hyperliquid); DB snapshot is
     # only a fallback now.
@@ -2317,6 +2325,8 @@ def build_biotech_flow(data, force=False):
     market = now_et.weekday() < 5 and 510 <= mins <= 975
     fresh = prev.get("generatedAt") and \
         now_ms - prev["generatedAt"] < 45 * 60 * 1000
+    if LIGHT and prev.get("rows"):
+        return prev  # light mode: prior biotech block, age-labeled
     if not force and prev.get("rows") and (fresh or not market):
         _write_biotech_flow_file(prev)
         return prev
@@ -2378,7 +2388,7 @@ def build_greeks(data):
     p = data["payload"]
     now_ms = int(time.time() * 1000)
     prev = p.get("greeks") or {}
-    if prev.get("asOf") and now_ms - prev["asOf"] < 55 * 60 * 1000 \
+    if (LIGHT or (prev.get("asOf") and now_ms - prev["asOf"] < 55 * 60 * 1000)) \
             and (prev.get("symbols") or {}):
         # Hourly cadence — Tradier Greeks update ~hourly. Still refresh the
         # ES/NQ ratio translation against current proxy prices.

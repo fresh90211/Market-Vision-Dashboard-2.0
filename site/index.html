@@ -94,12 +94,16 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 .fpCallout{border:2px solid var(--amb);background:rgba(69,26,3,.55);border-radius:10px;padding:10px 12px;margin:8px 0;font-weight:700}
 @media(max-width:560px){.fpGrid{grid-template-columns:56px 1fr 1fr 64px;font-size:11px}.fpCell{padding:3px 4px}}
 /* Card drag-to-reorder (Fresh Dec 28 2026) */
-.mvDragHandle{position:absolute;top:8px;right:8px;z-index:60;width:44px;height:44px;min-height:44px;-webkit-tap-highlight-color:transparent;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:10px;background:rgba(13,18,28,.88);color:var(--dim);font-size:18px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;opacity:.85}
+.mvCardCtl{position:absolute;top:8px;right:8px;z-index:60;display:flex;gap:4px}
+.mvDragHandle,.mvMoveBtn{position:relative;width:40px;height:40px;min-height:40px;-webkit-tap-highlight-color:transparent;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:10px;background:rgba(13,18,28,.88);color:var(--dim);font-size:17px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;opacity:.9}
+.mvMoveBtn{cursor:pointer;font-weight:700}
+.mvMoveBtn:active{background:var(--accent);color:#06202a;border-color:var(--accent)}
+.mvMoveBtn:disabled{opacity:.25;cursor:default}
 .mvDragHandle:hover,.mvDragHandle:focus-visible{opacity:1;color:var(--accent);border-color:var(--accent);outline:none}
 .mvDragHandle:active{cursor:grabbing}
 .mvDragging{opacity:.97;outline:2px solid var(--accent);outline-offset:2px;z-index:9999;will-change:transform;box-shadow:0 18px 44px rgba(0,0,0,.65);pointer-events:none}
 .mvPlaceholder{border:2px dashed var(--accent);border-radius:14px;background:rgba(34,211,238,.07);flex:none;box-sizing:border-box}
-.mvDragging>.mvDragHandle{opacity:1;color:#06202a;background:var(--accent);border-color:var(--accent)}
+.mvDragging>.mvCardCtl .mvDragHandle{opacity:1;color:#06202a;background:var(--accent);border-color:var(--accent)}
 #mvSideNav details{margin:2px 0}
 #mvSideNav summary{cursor:pointer;font:600 13px Inter,sans-serif;color:var(--tx);padding:6px 9px;border-radius:9px;list-style:none}
 #mvSideNav summary:hover{background:rgba(34,211,238,.08)}
@@ -6140,8 +6144,27 @@ if(v){const e=document.getElementById('live-BTC');if(e){const old=livePx.BTC;e.t
 if(old&&v!==old){e.classList.remove('tickup','tickdn');void e.offsetWidth;e.classList.add(v>old?'tickup':'tickdn');}}livePx.BTC=v;}}catch(e){}
 }catch(e){}}
 const MV_SEED_URL='https://seed-production-5efb4d15.up.railway.app/seed.json';
-async function load(){try{let r=null;if(MV_SEED_URL){try{r=await fetch(MV_SEED_URL+'?v='+Date.now(),{cache:'no-store'});if(!r.ok)r=null;}catch(e){r=null;}}if(!r)r=await fetch('data.json?v='+Date.now(),{cache:'no-store'});SEED=await r.json();try{const br=await fetch('https://seed-production-5efb4d15.up.railway.app/brief.json?v='+Date.now(),{cache:'no-store'});if(br.ok){const bj=await br.json();const db=SEED.payload&&SEED.payload.dayBrief;if(db&&bj.markdown&&(bj.dateET||'')>=((db.dosBrief||{}).dateET||''))db.dosBrief=bj;}}catch(e){const db=SEED.payload&&SEED.payload.dayBrief;if(db&&db.dosBrief){db.dosBrief.stale=db.dosBrief.dateET!==new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});if(db.dosBrief.stale)db.dosBrief.staleNote='Brief fetch failed — showing '+(db.dosBrief.dateET||'unknown date')+', not today.';}}applyLive();liveTick();}
-catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';}}
+let _loadBusy=false;
+async function fetchT(url,ms){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);
+ try{return await fetch(url,{cache:'no-store',signal:c.signal});}finally{clearTimeout(t);}}
+async function load(){if(_loadBusy)return;_loadBusy=true;
+ try{let r=null;
+  /* Timeouts are load-bearing: a restarting seed service can leave a
+   * fetch hanging indefinitely, which froze the page on "Loading live
+   * snapshot" (Dec 28). Seed gets 8s, brief 4s, then fall back. */
+  if(MV_SEED_URL){try{r=await fetchT(MV_SEED_URL+'?v='+Date.now(),8000);if(!r.ok)r=null;}catch(e){r=null;}}
+  if(!r)r=await fetchT('data.json?v='+Date.now(),8000);
+  SEED=await r.json();
+  try{const br=await fetchT('https://seed-production-5efb4d15.up.railway.app/brief.json?v='+Date.now(),4000);
+   if(br.ok){const bj=await br.json();const db=SEED.payload&&SEED.payload.dayBrief;
+    if(db&&bj.markdown&&(bj.dateET||'')>=((db.dosBrief||{}).dateET||''))db.dosBrief=bj;}}
+  catch(e){const db=SEED.payload&&SEED.payload.dayBrief;
+   if(db&&db.dosBrief){db.dosBrief.stale=db.dosBrief.dateET!==new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+    if(db.dosBrief.stale)db.dosBrief.staleNote='Brief fetch failed — showing '+(db.dosBrief.dateET||'unknown date')+', not today.';}}
+  applyLive();liveTick();}
+ catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';
+  const app=$('#app');if(app&&!D)app.innerHTML='<div class="card"><b>Market Vision Dashboard</b><div class="mut small">Data feed unreachable — retrying every 30s. If this persists, the seed service is down; signals are NOT live.</div></div>';}
+ finally{_loadBusy=false;}}
 /* Exact-headline fast path: poll exact_cme.json every 15s. A newer exact
  * snapshot updates ONLY the exact headline/bid/ask/age (via re-render with
  * the same live signal state); signal/grade recomputation stays on the
@@ -8649,7 +8672,7 @@ function springCard(p){
 
 
 function refreshWindowOpen(now=new Date()){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);const get=t=>parts.find(x=>x.type===t)?.value;const mins=(+get('hour'))*60+(+get('minute'));return !['Sat','Sun'].includes(get('weekday'))&&mins>=510&&mins<975}
-function render(){const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const _etP=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _etG=t=>_etP.find(x=>x.type===t)?.value;const _etMins=(+_etG('hour'))*60+(+_etG('minute'));const _weekday=!['Sat','Sun'].includes(_etG('weekday'));const premarketBanner=mode!=='btc'&&_weekday&&_etMins<570;const closedSnapshot=mode!=='btc'&&!refreshWindowOpen()&&!premarketBanner;window._bannerKind=staleLive?'stale':closedSnapshot?'closed':premarketBanner?'premarket':'none';
+function render(){if(window.__mvCardDragging){window.__mvRenderPending=true;return;}const d=D,p=d.payload,liveAge=p.liveEngine?Math.max(0,Math.round((Date.now()-p.liveEngine.asOf)/1000)):null,age=liveAge!=null?liveAge:Math.max(0,Math.round((Date.now()-p.asOf)/1000));const staleLive=age>180&&(mode==='btc'||refreshWindowOpen());const _etP=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const _etG=t=>_etP.find(x=>x.type===t)?.value;const _etMins=(+_etG('hour'))*60+(+_etG('minute'));const _weekday=!['Sat','Sun'].includes(_etG('weekday'));const premarketBanner=mode!=='btc'&&_weekday&&_etMins<570;const closedSnapshot=mode!=='btc'&&!refreshWindowOpen()&&!premarketBanner;window._bannerKind=staleLive?'stale':closedSnapshot?'closed':premarketBanner?'premarket':'none';
 const ph=p.sessionClock?.phase;
 if(window._prevPhase&&ph&&window._prevPhase!==ph)
  alertFire('session',ph,ph==='ORB HUNT'?'ORB Hunt — confirmation required':ph==='EURO CLOSE / LUNCH — SIT HANDS'?'Lunch — sit hands / A-only':'Session: '+ph,'double');
@@ -8869,7 +8892,7 @@ function reorderTo(keys){
   return ordered;
 }
 function currentKeys(){return sections().map(function(el){return el.dataset.mvKey})}
-function persist(){saveOrder(currentKeys());buildList();}
+function persist(){saveOrder(currentKeys());buildList();updateArrows();}
 function move(el,dir){
   var secs=sections(),i=secs.indexOf(el),j=i+dir;
   if(i<0||j<0||j>=secs.length)return false;
@@ -8878,13 +8901,38 @@ function move(el,dir){
   reorderTo(keys);persist();return true;
 }
 function addGrip(el){
-  if(el.querySelector(':scope > .mvDragHandle'))return;
+  if(el.querySelector(':scope > .mvCardCtl'))return;
   if(getComputedStyle(el).position==='static')el.style.position='relative';
+  var ctl=document.createElement('div');ctl.className='mvCardCtl';
+  /* Guaranteed fallback: visible up/down arrows on the card itself.
+   * Act on touchstart/mousedown, not click — the 250ms relay
+   * re-render can replace the button between touchstart and
+   * touchend and swallow the click. Click kept for keyboard/AT,
+   * de-duped against the immediate action. */
+  function arrow(dir,glyph){
+    var a=document.createElement('button');
+    a.type='button';a.className='mvMoveBtn mvMove'+(dir<0?'Up':'Down');
+    a.textContent=glyph;
+    a.title='Move card '+(dir<0?'up':'down');
+    a.setAttribute('aria-label','Move '+(dir<0?'up: ':'down: ')+(el.dataset.mvLabel||'card'));
+    var last=0;
+    function act(e){
+      if(e){e.preventDefault();e.stopPropagation();}
+      var now=Date.now();if(now-last<600)return;last=now;
+      if(move(el,dir)){updateArrows();try{el.scrollIntoView({block:'nearest'});}catch(err){}}
+    }
+    a.addEventListener('touchstart',act,{passive:false});
+    a.addEventListener('mousedown',function(e){if(e.button===0)act(e);});
+    a.addEventListener('click',act);
+    a.addEventListener('contextmenu',function(e){e.preventDefault();});
+    return a;
+  }
   var b=document.createElement('button');
   b.type='button';b.className='mvDragHandle';b.textContent='⠿';
   b.title='Drag to reorder · arrow keys move';
   b.setAttribute('aria-label','Drag to reorder: '+(el.dataset.mvLabel||'card'));
-  el.appendChild(b);
+  ctl.appendChild(arrow(-1,'↑'));ctl.appendChild(b);ctl.appendChild(arrow(1,'↓'));
+  el.appendChild(ctl);
   b.addEventListener('keydown',function(e){
     if(e.key==='ArrowUp'){e.preventDefault();if(move(el,-1))refocus(el);}
     else if(e.key==='ArrowDown'){e.preventDefault();if(move(el,1))refocus(el);}
@@ -8895,6 +8943,12 @@ function addGrip(el){
    * to position:fixed and follows the finger; a dashed placeholder
    * holds its slot and swaps live past sibling midpoints. */
   var startDrag=function(clientY){
+    if(dragging)return;
+    /* Freeze re-render first: relay ticks rebuild #app ~every 250ms
+     * and were detaching the dragged card mid-gesture. render()
+     * queues instead; onEnd releases and catches up once. Safety
+     * timeout so a missed end event can never freeze the page. */
+    window.__mvCardDragging=true;
     var rect=el.getBoundingClientRect();
     var ph=document.createElement('div');
     ph.className='mvPlaceholder';ph.style.height=rect.height+'px';
@@ -8928,7 +8982,9 @@ function addGrip(el){
         if(!phBefore&&center<mid){app.insertBefore(ph,x);saveOrder(orderAtPlaceholder());break;}
       }
     }
+    var safety=setTimeout(function(){onEnd();},20000);
     function onEnd(){
+      clearTimeout(safety);
       window.removeEventListener('touchmove',tm);window.removeEventListener('touchend',te);
       window.removeEventListener('touchcancel',te);
       window.removeEventListener('mousemove',mm);window.removeEventListener('mouseup',te);
@@ -8939,7 +8995,10 @@ function addGrip(el){
       el.style.transform='';el.style.position='relative';
       el.style.left='';el.style.top='';el.style.width='';el.style.margin='';
       if(connected)persist();
-      apply();
+      window.__mvCardDragging=false;
+      apply();updateArrows();
+      if(window.__mvRenderPending){window.__mvRenderPending=false;
+        if(typeof window.render==='function')window.render();}
     }
     var tm=function(ev){ev.preventDefault();if(ev.touches&&ev.touches[0])onMove(ev.touches[0].clientY);};
     var mm=function(ev){ev.preventDefault();onMove(ev.clientY);};
@@ -8963,7 +9022,10 @@ function reorderSwap(el,target,before){
   keys.splice(before?ti:ti+1,0,el.dataset.mvKey);
   reorderTo(keys);
 }
-function refocus(el){var g=el.querySelector(':scope > .mvDragHandle');if(g)g.focus();}
+function refocus(el){var g=el.querySelector('.mvDragHandle');if(g)g.focus();}
+function updateArrows(){var secs=sections();secs.forEach(function(el,i){
+  var up=el.querySelector('.mvMoveUp'),dn=el.querySelector('.mvMoveDown');
+  if(up)up.disabled=i===0;if(dn)dn.disabled=i===secs.length-1;});}
 function buildList(){
   var list=document.getElementById('mvOrderList');if(!list)return;
   var secs=sections();list.innerHTML='';
@@ -9023,7 +9085,7 @@ function apply(){
     });
     reorderTo(merged);
   }
-  buildList();
+  buildList();updateArrows();
 }
 new MutationObserver(function(){apply();}).observe(app,{childList:true});
 apply();

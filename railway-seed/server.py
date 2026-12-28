@@ -24,7 +24,7 @@ COLLECTORS = os.path.join(HERE, "collectors")
 SEED_FILE = os.path.join(COLLECTORS, "site", "data.json")
 PORT = int(os.environ.get("PORT", "8080"))
 LOOP_SECONDS = int(os.environ.get("MV_SEED_LOOP_SECONDS", "60"))
-COLLECT_TIMEOUT = int(os.environ.get("MV_SEED_COLLECT_TIMEOUT", "55"))
+COLLECT_TIMEOUT = int(os.environ.get("MV_SEED_COLLECT_TIMEOUT", "110"))
 ALLOWED_ORIGINS = {o.strip() for o in os.environ.get(
     "MV_SEED_ALLOWED_ORIGINS",
     "https://fresh90211.github.io,https://marketvision.up.railway.app,http://localhost,http://127.0.0.1",
@@ -34,6 +34,8 @@ state = {
     "startedAt": int(time.time() * 1000),
     "lastRunAt": None, "lastSuccessAt": None, "lastError": None,
     "runs": 0, "successes": 0, "build": None, "seedAsOf": None,
+    "collectorRunning": False, "currentRunStartedAt": None,
+    "lastRunDurationMs": None,
 }
 lock = threading.Lock()
 BRIEF_FILE = os.path.join(HERE, "brief_latest.json")
@@ -94,10 +96,18 @@ def run_collector_once():
     if not os.environ.get("FINNHUB_API_KEY"):
         return False, "FINNHUB_API_KEY not set; serving last seed (degraded)"
     try:
+        # Light mode (default): skip the Tradier option-chain blocks
+        # (greeks 9 sym x 2 expiries, biotech 81 names) whose memory/
+        # time on a small Railway container killed the process ~30s
+        # into every pass (restart loop, runs stuck at 0, seed frozen
+        # at build 154 — Dec 28). Prior blocks are kept age-labeled.
+        # Set MV_SEED_LIGHT=0 in Railway Variables to re-enable.
+        env = {**os.environ, "GITHUB_ACTIONS": "",
+               "MV_SEED_LIGHT": os.environ.get("MV_SEED_LIGHT", "1")}
         r = subprocess.run(
             [sys.executable, "build_data.py"], cwd=COLLECTORS,
             capture_output=True, text=True, timeout=COLLECT_TIMEOUT,
-            env={**os.environ, "GITHUB_ACTIONS": ""})
+            env=env)
         if r.returncode != 0:
             tail = (r.stderr or r.stdout or "").strip()[-300:]
             return False, "collector exit %d: %s" % (r.returncode, tail)
@@ -112,9 +122,17 @@ def loop():
     refresh_state_from_seed()
     while True:
         t0 = time.time()
+        with lock:
+            # Count the attempt at start: runs=0 + collectorRunning
+            # for minutes means the process is dying mid-pass.
+            state["runs"] += 1
+            state["collectorRunning"] = True
+            state["currentRunStartedAt"] = int(t0 * 1000)
         ok, err = run_collector_once()
         with lock:
-            state["runs"] += 1
+            state["collectorRunning"] = False
+            state["currentRunStartedAt"] = None
+            state["lastRunDurationMs"] = int((time.time() - t0) * 1000)
             state["lastRunAt"] = int(time.time() * 1000)
             if ok:
                 state["successes"] += 1
@@ -144,6 +162,10 @@ def health():
         "startedAt": s["startedAt"], "lastRunAt": s["lastRunAt"],
         "lastSuccessAt": s["lastSuccessAt"], "lastError": s["lastError"],
         "runs": s["runs"], "successes": s["successes"],
+        "collectorRunning": s["collectorRunning"],
+        "currentRunStartedAt": s["currentRunStartedAt"],
+        "lastRunDurationMs": s["lastRunDurationMs"],
+        "lightMode": os.environ.get("MV_SEED_LIGHT", "1") == "1",
         "sources": {
             "finnhub": "configured" if finnhub else "missing-key",
             "tradier": "configured" if tradier else "missing-key (greeks prior block, age-labeled)",
