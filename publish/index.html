@@ -94,7 +94,11 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 .fpCallout{border:2px solid var(--amb);background:rgba(69,26,3,.55);border-radius:10px;padding:10px 12px;margin:8px 0;font-weight:700}
 @media(max-width:560px){.fpGrid{grid-template-columns:56px 1fr 1fr 64px;font-size:11px}.fpCell{padding:3px 4px}}
 /* Card drag-to-reorder (Fresh Dec 28 2026) */
-.mvCardCtl{position:absolute;top:8px;right:8px;z-index:60;display:flex;gap:4px}
+/* Controls reveal on hover/focus/tap so they don't cover card data */
+.mvCardCtl{position:absolute;top:8px;right:8px;z-index:60;display:flex;gap:4px;opacity:0;pointer-events:none;transition:opacity .18s ease}
+#app>*:hover>.mvCardCtl,#app>*:focus-within>.mvCardCtl,#app>.mvCtlShow>.mvCardCtl,.mvDragging>.mvCardCtl{opacity:1;pointer-events:auto}
+@media(hover:none){.mvCardCtl{top:50%;right:4px;transform:translateY(-50%);flex-direction:column;opacity:.22;pointer-events:auto}.mvDragHandle,.mvMoveBtn{width:36px;height:36px;min-height:36px}#app>*:focus-within>.mvCardCtl,#app>.mvCtlShow>.mvCardCtl,.mvDragging>.mvCardCtl{opacity:1}}
+@media(prefers-reduced-motion:reduce){.mvCardCtl{transition:none}}
 .mvDragHandle,.mvMoveBtn{position:relative;width:40px;height:40px;min-height:40px;-webkit-tap-highlight-color:transparent;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:10px;background:rgba(13,18,28,.88);color:var(--dim);font-size:17px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;opacity:.9}
 .mvMoveBtn{cursor:pointer;font-weight:700}
 .mvMoveBtn:active{background:var(--accent);color:#06202a;border-color:var(--accent)}
@@ -8941,6 +8945,14 @@ function addGrip(el){
   b.setAttribute('aria-label','Drag to reorder: '+(el.dataset.mvLabel||'card'));
   ctl.appendChild(arrow(-1,'↑'));ctl.appendChild(b);ctl.appendChild(arrow(1,'↓'));
   el.appendChild(ctl);
+  /* Phone: tap card to reveal controls briefly (class only — the
+   * childList observer ignores it, so no reorder/loop risk) */
+  var ctlTimer=null;
+  el.addEventListener('touchstart',function(){
+    sections().forEach(function(x){if(x!==el)x.classList.remove('mvCtlShow')});
+    el.classList.add('mvCtlShow');
+    clearTimeout(ctlTimer);ctlTimer=setTimeout(function(){el.classList.remove('mvCtlShow')},3000);
+  },{passive:true});
   b.addEventListener('keydown',function(e){
     if(e.key==='ArrowUp'){e.preventDefault();if(move(el,-1))refocus(el);}
     else if(e.key==='ArrowDown'){e.preventDefault();if(move(el,1))refocus(el);}
