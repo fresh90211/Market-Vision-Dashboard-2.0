@@ -317,7 +317,8 @@ const AM={sym:'ES',cache:{},built:{},timer:null,loading:false,status:{ES:'loadin
       NQ:{coin:'xyz:XYZ100',pv:2,bucket:8,round:100,scalpPrior:30,minRange:45}}};
 const amFmt=(n,d=1)=>n==null||!isFinite(n)?'—':(+n).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
 const amMed=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
-function amEt(t){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(t));const g=k=>p.find(x=>x.type===k)?.value;return{date:`${g('year')}-${g('month')}-${g('day')}`,mins:(+g('hour'))*60+(+g('minute'))}}
+const AM_ET_FMT=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function amEt(t){const p=AM_ET_FMT.formatToParts(new Date(t));const g=k=>p.find(x=>x.type===k)?.value;return{date:`${g('year')}-${g('month')}-${g('day')}`,mins:(+g('hour'))*60+(+g('minute'))}}
 async function amFetch(sym,full){
  const cfg=AM.cfg[sym],now=Date.now(),cached=AM.cache[sym]||[];
  const start=full||!cached.length?now-11*86400000:Math.max(now-3600000,cached[cached.length-1].t-900000);
@@ -385,10 +386,11 @@ function amBuild(sym){
   const sorted=Object.entries(buckets).map(([p,v])=>[+p,v]).sort((a,b)=>a[0]-b[0]);
   const poc=sorted.reduce((a,b)=>b[1]>a[1]?b:a);
   add('POC (5-session)',poc[0],'magnet');
-  let lo=poc[0],hi=poc[0],acc=poc[1];const volAt=p=>buckets[p]||0;
-  while(acc<tot*0.7&&(lo>sorted[0][0]||hi<sorted[sorted.length-1][0])){
-   const up=volAt(hi+cfg.bucket),dn=volAt(lo-cfg.bucket);
-   if(up>=dn){hi+=cfg.bucket;acc+=up}else{lo-=cfg.bucket;acc+=dn}}
+  let loI=sorted.findIndex(b=>b[0]===poc[0]),hiI=loI,acc=poc[1];
+  while(acc<tot*0.7&&(loI>0||hiI<sorted.length-1)){
+   const up=hiI<sorted.length-1?sorted[hiI+1][1]:-1,dn=loI>0?sorted[loI-1][1]:-1;
+   if(up>=dn){hiI++;acc+=up}else{loI--;acc+=dn}}
+  const lo=sorted[loI][0],hi=sorted[hiI][0];
   add('Value area high',hi,'magnet');add('Value area low',lo,'magnet');
   const vols=sorted.map(s=>s[1]),medV=amMed(vols);
   sorted.forEach(([p,v],i)=>{const l=sorted[i-1]?.[1]||0,r=sorted[i+1]?.[1]||0;
@@ -415,7 +417,7 @@ function amBuild(sym){
  if(medRange){rangeLo=anchor-medRange/2;rangeHi=anchor+medRange/2;
   if(on.length){rangeLo=Math.min(rangeLo,Math.min(...on.map(c=>c.l)));rangeHi=Math.max(rangeHi,Math.max(...on.map(c=>c.h)))}}
  const inRange=merged.filter(l=>rangeLo==null||(l.price>=rangeLo-medRange*0.35&&l.price<=rangeHi+medRange*0.35));
- const zones=inRange.map(l=>{
+ const zones=inRange.sort((a,b)=>Math.abs(a.price-price)-Math.abs(b.price-price)).slice(0,24).map(l=>{
   const st=amTouchStats(tagged,l.price,tol);
   const side=l.price<price-tol?'below':l.price>price+tol?'above':'at';
   const accRate=st.touches?st.acc/st.touches:0;
@@ -569,6 +571,7 @@ const amTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(
 async function amLoadOne(sym,full){
  AM.status[sym]='loading';if(AM.sym===sym&&!AM.built[sym])amRender();
  try{await amTimeout(amFetch(sym,full),15000);
+  await new Promise(r=>setTimeout(r,0));
   const b=amBuild(sym);
   if(b){AM.built[sym]=b;AM.status[sym]='ok'}
   else AM.status[sym]=AM.built[sym]?'ok':'error';
@@ -580,8 +583,8 @@ async function amLoad(full){
  try{await amLoadOne('ES',full);            /* ES renders first — never wait on NQ */
   if(AM.sym==='ES'&&AM.built.ES&&AM.status.NQ!=='ok')
    $('#amMeta').textContent+=' · NQ loading in background…';
-  await amLoadOne('NQ',full);
-  if(AM.sym==='ES')amRender();
+  clearTimeout(AM.nqTimer);
+  AM.nqTimer=setTimeout(()=>{amLoadOne('NQ',full).then(()=>{if(AM.sym==='ES')amRender()})},1200);
  }finally{AM.loading=false}
 }
 function amToggleZone(zi,scroll){const d=$('#amDetail'+zi);if(!d)return;d.hidden=!d.hidden;
