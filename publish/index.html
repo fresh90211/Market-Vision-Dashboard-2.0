@@ -91,6 +91,15 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 .fpProf span{position:absolute;right:5px;top:50%;transform:translateY(-50%);font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--accent)}
 .fpRowLast .fpPx{background:rgba(34,211,238,.14);border-radius:5px;color:var(--accent)}
 .fpTag{font-size:9px;font-weight:800;letter-spacing:.05em;padding:0 4px;border-radius:3px;border:1px solid var(--accent);color:var(--accent)}
+.mvMoveMeter{display:flex;align-items:flex-end;gap:5px;height:44px;padding:6px 8px;border:1px solid #4c1d95;border-radius:10px;background:rgba(76,29,149,.16)}
+.mvMoveMeter i{flex:1;border-radius:4px 4px 2px 2px;background:#2a2438;min-height:6px}
+.mvMoveMeter i.on{background:linear-gradient(180deg,#e879f9,#8b5cf6);box-shadow:0 0 12px rgba(192,38,211,.75)}
+.mvMoveMeter.hot i.on{background:linear-gradient(180deg,#fde68a,#f59e0b 55%,#c026d3);animation:mvMovePulse .8s ease-in-out infinite}
+.mvMoveMeter.hot i.on:nth-child(2){animation-delay:.12s}.mvMoveMeter.hot i.on:nth-child(3){animation-delay:.24s}.mvMoveMeter.hot i.on:nth-child(4){animation-delay:.36s}.mvMoveMeter.hot i.on:nth-child(5){animation-delay:.48s}
+@keyframes mvMovePulse{50%{filter:brightness(1.55);transform:scaleY(1.12)}}
+.mvMoveBanner{border:2px solid #c026d3;border-radius:10px;padding:9px 12px;margin:8px 0;font-weight:900;letter-spacing:.04em;color:#fae8ff;background:repeating-linear-gradient(45deg,rgba(192,38,211,.28) 0 14px,rgba(76,29,149,.28) 14px 28px);animation:mvMoveStripes 1s linear infinite}
+@keyframes mvMoveStripes{to{background-position:40px 0}}
+@media(prefers-reduced-motion:reduce){.mvMoveMeter.hot i.on,.mvMoveBanner{animation:none!important}}
 .fpCallout{border:2px solid var(--amb);background:rgba(69,26,3,.55);border-radius:10px;padding:10px 12px;margin:8px 0;font-weight:700}
 @media(max-width:560px){.fpGrid{grid-template-columns:56px 1fr 1fr 64px;font-size:11px}.fpCell{padding:3px 4px}}
 /* Card drag-to-reorder (Fresh Dec 28 2026) */
@@ -122,6 +131,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 <button data-mvnav="environment" data-short="ENV" title="Environment">Environment</button>
 <button data-mvnav="spring-meter" data-short="🌀" title="Absorption Meter">🌀 Absorption Meter</button>
 <button data-mvnav="footprint-card" data-short="FP" title="Footprint">👣 Footprint</button>
+<button data-mvnav="move-card" data-short="MOVE" title="Move Card">⚡ Move Card</button>
 <button data-mvnav="cowboy-card" data-short="🤠" title="Cowboy Card">🤠 Cowboy Card</button>
 <button data-mvnav="stocks-on-watch" data-short="👀" title="Stocks On Watch">👀 Stocks on Watch</button>
 <button data-mvnav="daily-brief" data-short="📰" title="Daily Brief">Daily Brief</button>
@@ -5738,6 +5748,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     btc.emaSeries9 = emaSeries(closes, 9); btc.emaSeries21 = emaSeries(closes, 21);
     btc.bounce = prev.bounce;
     btc._reversionCandles = btcC.slice(-240);
+    btc._moveCandles = btcC.slice(-330); /* Move Card: 5.5h of 1m for 4h window + volume base */
     try { X.recomputeBounce(btc, dayC, now); } catch (e) { /* zones/bounce stand down */ }
     if (btc.zones) btc.zones.note = "Supply/demand from live BTC perp candles (base + departure) — uncalibrated proposal, grade forward.";
     var dirNow = btc.signal.indexOf("LONG") >= 0 ? 1 : btc.signal.indexOf("SHORT") >= 0 ? -1 : 0;
@@ -5930,12 +5941,13 @@ const ALERT_CATS=[['session','Session phase'],['catalyst','Catalysts'],
  ['btcSignal','BTC signal'],['indexSignal','ES/NQ signals'],
  ['bounce','Bounce / Reversion'],['loaded','Absorption LOADED 🐦'],
  ['springing','Absorption SPRINGING'],['pattern','Pattern confirmed/broken'],
- ['confidence','Confidence strike'],['footprint','Footprint trapped 🧱']];
+ ['confidence','Confidence strike'],['footprint','Footprint trapped 🧱'],
+ ['move','Move Card building ⚡']];
 let alertPrefs={};try{alertPrefs=JSON.parse(localStorage.getItem('mv-alert-prefs')||'{}')||{}}catch(e){alertPrefs={}}
 window._alertMenuOpen=false;
 const _alertCool={},_prevSpring={},_prevPattern={},_prevRev={};let _prevConf=null;
 const ALERT_COOLDOWN={session:60000,catalyst:60000,btcSignal:60000,indexSignal:60000,
- bounce:120000,loaded:300000,springing:300000,pattern:300000,confidence:180000,footprint:300000};
+ bounce:120000,loaded:300000,springing:300000,pattern:300000,confidence:180000,footprint:300000,move:300000};
 function alertCatOn(k){return alertsOn&&alertPrefs[k]!==false}
 function alertChirp(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),
  o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime;
@@ -5989,16 +6001,20 @@ function alertSound(sound,inst){
    else alertBuzz();}
  else if(sound==='soft'){if(btc)alertTone({f0:440,dur:.35,gain:.05});
    else alertSoft();}
+ else if(sound==='rise'){/* Move Card: three rising notes, energy building */
+   alertTone({f0:523,dur:.16,gain:.09});
+   alertTone({f0:659,dur:.16,gain:.09,delay:.14});
+   alertTone({f0:880,dur:.26,gain:.1,delay:.28});}
  else if(sound==='double'){if(btc){btcBeep(0);btcBeep(.55);}
    else{beep();setTimeout(beep,350);}}
  else if(btc)btcBeep(0);
  else beep();}
-function alertToast(title){try{
+function alertToast(title,kind){try{
  let el=document.getElementById('mvAlertToast');
  if(!el){el=document.createElement('div');el.id='mvAlertToast';
   el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:10000;max-width:92vw;background:#11161f;border:1px solid var(--accent,#2dd4bf);color:#e6fff8;border-radius:12px;padding:10px 14px;font-size:15px;font-weight:700;box-shadow:0 10px 34px rgba(0,0,0,.55);text-align:center';
   document.body.appendChild(el);}
- el.textContent=title;el.style.display='block';
+ el.textContent=title;el.style.display='block';el.style.borderColor=kind==='move'?'#c026d3':'';el.style.background=kind==='move'?'#2e1065':'#11161f';el.style.color=kind==='move'?'#fae8ff':'#e6fff8';
  clearTimeout(window._alertToastT);
  window._alertToastT=setTimeout(()=>{el.style.display='none';},6000);
 }catch(e){}}
@@ -6037,7 +6053,7 @@ ${window._alertMenuOpen?`<span style="position:absolute;right:0;top:calc(100% + 
 ${row('master','<b>All alerts</b>',alertsOn&&n===ALERT_CATS.length,'setAlertMaster(this.checked)')}
 <span style="display:block;border-top:1px solid var(--border);margin:6px 0"></span>
 ${ALERT_CATS.map(([k,label])=>row(k,label,alertPrefs[k]!==false,`setAlertPref('${k}',this.checked)`)).join('')}
-<span class="mut small" style="display:block;margin-top:6px">🐦 LOADED = chirp · SPRINGING = urgent double-beep · pattern broken = low buzz · confidence flip = soft tone · 🧱 footprint trapped = wall knock. BTC sounds are low/warm two-tone; ES/NQ stay bright. Absorption/Pattern/Confidence/Footprint are shadow, uncalibrated.</span>
+<span class="mut small" style="display:block;margin-top:6px">🐦 LOADED = chirp · SPRINGING = urgent double-beep · pattern broken = low buzz · confidence flip = soft tone · 🧱 footprint trapped = wall knock · ⚡ Move building = three rising notes (violet toast). BTC sounds are low/warm two-tone; ES/NQ stay bright. Absorption/Pattern/Confidence/Footprint are shadow, uncalibrated.</span>
 </span>`:''}</span>`}
 window.toggleAlertsMenu=()=>{window._alertMenuOpen=!window._alertMenuOpen;render();};
 function saveAlertState(){try{localStorage.setItem('mv-alerts',alertsOn?'1':'0');
@@ -7728,6 +7744,110 @@ ${pr.divergence?`<p class="small warn">${esc(pr.divergence)}</p>`:''}
 <p class="small"><b>${esc(usdPts(ra.enoughMove||'').replace(/at [\d.]+ micros/g,'at planned $ risk'))}</b></p>
 <p class="small">${esc(usdPts(ra.translation||''))}</p></div>
 </div>`}
+
+/* ---------- Move Card (Fresh Dec 28 2026) ----------
+ * From 2026 BTC $100-move research (Coinbase 5m reconstruction,
+ * btc-2026-100move-patterns/REPORT.md): expanded volatility predicts
+ * a $100 move in the next 15m, not its direction; direction tilts
+ * mean-revert (breakouts fail, breakdowns bounce). Shadow/display
+ * only: NO vote, no signal/grade/size effect. Computed in-page from
+ * live Hyperliquid BTC perp 1m candles aggregated to completed 5m
+ * bars, same definitions as the research. Historical bucket rates
+ * are 2026 base rates, not a live probability promise. */
+function moveState(p){
+  const i=p.btc&&p.btc.instrument;
+  const raw=(i&&i._moveCandles)||[];
+  const by={};
+  for(const c of raw){if(!c||!(c.t>0)||!(c.c>0))continue;
+    const w=Math.floor(c.t/300000)*300000;
+    if(w+300000>Date.now())continue; /* completed 5m bars only, like the research */
+    const b=by[w]||(by[w]={t:w,o:c.o,h:c.h,l:c.l,c:c.c,v:0});
+    b.h=Math.max(b.h,c.h);b.l=Math.min(b.l,c.l);b.c=c.c;b.v+=(c.v||0);}
+  const bars=Object.keys(by).map(Number).sort((a,b)=>a-b).map(w=>by[w]);
+  if(bars.length<14)return{bars:bars.length};
+  const closes=bars.map(b=>b.c),n=bars.length,last=closes[n-1];
+  const rets=[];for(let k=n-12;k<n;k++)rets.push(closes[k]-closes[k-1]);
+  const mean=rets.reduce((s,x)=>s+x,0)/rets.length;
+  const sd=Math.sqrt(rets.reduce((s,x)=>s+(x-mean)*(x-mean),0)/(rets.length-1));
+  const rv60=sd*Math.sqrt(3);
+  const range60=Math.max(...bars.slice(-12).map(b=>b.h))-Math.min(...bars.slice(-12).map(b=>b.l));
+  const prior15=last-closes[n-4];
+  let volRatio=null;
+  if(n>=51){const v15=bars.slice(-3).reduce((s,b)=>s+b.v,0)/3;
+    const base=bars.slice(-51,-3).map(b=>b.v).sort((a,b)=>a-b);
+    const med=base[Math.floor(base.length/2)];
+    if(med>0)volRatio=v15/med;}
+  let rsi=null;
+  if(n>=15){let g=0,l=0;for(let k=n-14;k<n;k++){const d=closes[k]-closes[k-1];
+      if(d>0)g+=d;else l-=d;}
+    rsi=l===0?100:100-100/(1+(g/14)/(l/14));}
+  let ext=null;
+  if(n>=49){const prior=bars.slice(-49,-1);
+    const hi=Math.max(...prior.map(b=>b.h)),lo=Math.min(...prior.map(b=>b.l));
+    if(last>=hi)ext={kind:'breakout',label:'Above the 4-hour high — stretched up',
+      tilt:'down tilt',why:'2026: breakouts then fell $100 more often than they rose (27% vs 19%)'};
+    else if(last<=lo)ext={kind:'breakdown',label:'Below the 4-hour low — stretched down',
+      tilt:'up tilt',why:'2026: breakdowns then bounced $100 more often than they fell (28% vs 22%)'};
+    else{const pos=hi>lo?(last-lo)/(hi-lo):.5;
+      ext={kind:'inside',label:'Inside the 4-hour range ('+Math.round(pos*100)+'% up it)',
+        tilt:prior15<=-100?'small up tilt':prior15>=100?'small down tilt':'no tilt',
+        why:Math.abs(prior15)>=100?'2026: a $100+ push in 15 min tended to snap back, not continue'
+          :'no stretch, no direction read'};}}
+  const bucket=rv60>150?{word:'MOVE LIKELY',rate:'56%',color:'#fbbf24',level:4}
+    :rv60>100?{word:'MOVE BUILDING',rate:'38%',color:'#e879f9',level:3}
+    :rv60>75?{word:'SOME LIFE',rate:'28%',color:'#a78bfa',level:2}
+    :rv60>55?{word:'QUIET',rate:'19%',color:'#8b98a9',level:1}
+    :{word:'VERY QUIET',rate:'13% or less',color:'#8b98a9',level:0};
+  const et=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',hour12:false}).formatToParts(new Date());
+  const dow=et.find(x=>x.type==='weekday').value,hour=+et.find(x=>x.type==='hour').value%24;
+  const session=(dow==='Sat'||dow==='Sun')?dow+' — weekends run quiet (Sat only 20% in 2026)'
+    :hour>=9&&hour<=11?'US morning — peak move hours (9–11 AM ET)'
+    :hour>=9&&hour<16?'US session — moves run hotter'
+    :'overnight — moves run cooler';
+  const surge=volRatio!=null&&volRatio>=1.5;
+  return{bars:n,rv60,range60,prior15,volRatio,rsi,ext,bucket,session,surge};}
+/* Move building alert (Fresh Dec 28): transition-only when the meter
+   escalates into MOVE BUILDING / MOVE LIKELY. Violet toast + three
+   rising notes — distinct from Absorption (teal coil, chirp/urgent)
+   and Footprint (amber wall knock). First read seeds silently. */
+let _prevMoveLevel=null;
+function moveAlertCheck(p){try{const st=moveState(p);
+  if(!st||!st.bucket)return;
+  const lvl=st.bucket.level,prev=_prevMoveLevel;
+  _prevMoveLevel=lvl;
+  if(prev==null||lvl<3||lvl<=prev)return;
+  const title='⚡ BTC '+st.bucket.word+' — $100 move odds rising (vol $'+Math.round(st.rv60)+', 2026 rate '+st.bucket.rate+') · shadow';
+  if(alertFire('move','BTC:'+st.bucket.word,title,'rise','BTC'))
+   alertToast(title,'move');}catch(e){}}
+function moveCard(p){
+  const head=`<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
+<span class="small mut" style="letter-spacing:.08em;font-weight:700">⚡ MOVE CARD — $100 MOVE IN NEXT 15 MIN?</span>
+<span class="small mut">shadow, no vote</span></div>`;
+  const st=moveState(p);
+  if(!st.bucket)return `<div class="card" id="move-card" style="padding:10px 14px">${head}
+<p class="small mut" style="margin:6px 0 2px">Not enough completed 5-minute candles yet (${st.bars}/14) — nothing faked. It fills in as the live feed builds history.</p></div>`;
+  const{rv60,range60,prior15,volRatio,rsi,ext,bucket,session,surge}=st;
+  const meter=`<div class="mvMoveMeter${bucket.level>=3?' hot':''}" role="img" aria-label="Move meter ${bucket.level+1} of 5 — ${bucket.word}">${[22,38,56,76,100].map((h,k)=>`<i class="${k<=bucket.level?'on':''}" style="height:${h}%"></i>`).join('')}</div>
+<div class="row spread small mut" style="margin-top:2px"><span>quiet</span><span>building</span><span>likely</span></div>`;
+  const banner=bucket.level>=3?`<div class="mvMoveBanner">⚡ ${bucket.word} — volatility expanding, $100 move odds rising. Direction not called.</div>`:'';
+  return `<div class="card" id="move-card" style="padding:10px 14px;border-color:${bucket.level>=3?'#c026d3':'var(--border)'}">${head}${banner}
+<div class="row" style="align-items:baseline;gap:12px;flex-wrap:wrap;margin:6px 0 2px">
+<span style="font-size:24px;font-weight:900;color:${bucket.color}">${bucket.word}</span>
+<span class="small">2026 rate at this volatility: <b>${bucket.rate}</b> moved $100+ in 15 min (either way)</span></div>
+${meter}
+<div class="grid2md small" style="gap:2px 18px;margin-top:6px">
+<div class="kv"><span>Volatility (last hour)</span><span class="v">$${fmt(rv60,0)} · range $${fmt(range60,0)}</span></div>
+<div class="kv"><span>Volume vs normal</span><span class="v">${volRatio==null?'building history':fmt(volRatio,1)+'×'+(surge?' — surge':'')}</span></div>
+<div class="kv"><span>Last 15 min</span><span class="v">${sgn(prior15,0)} $</span></div>
+<div class="kv"><span>RSI (5m)</span><span class="v">${rsi==null?'—':fmt(rsi,0)}</span></div>
+<div class="kv"><span>Session</span><span class="v" style="font-family:inherit">${session}</span></div>
+<div class="kv"><span>Stretch</span><span class="v" style="font-family:inherit">${ext?ext.label:'building 4-hour history'}</span></div>
+</div>
+${ext?`<p class="small" style="margin:8px 0 2px"><b>Direction: ${ext.tilt}.</b> <span class="mut">${ext.why}. Tilts are small — this card says a move is coming, not which way.</span></p>`:''}
+<p class="small mut" style="margin:4px 0 2px">Quiet coils did not precede $100 moves in 2026 — expansion follows expansion. Live Hyperliquid perp candles, completed 5-min bars · shadow, no vote, no size effect.</p>
+</div>`;
+}
+
 function btcView(p,d){const b=p.btc;
 if(!b||!b.instrument)return `<div class="card" style="border:2px solid #f59e0b"><h2 class="ph">BTC — live feed unavailable this minute</h2>
 <p class="small">Hyperliquid BTC candles did not return — no signal is shown rather than a stale one. Seed cards below are age-labeled; the live read retries every minute.</p></div>
@@ -7735,6 +7855,7 @@ if(!b||!b.instrument)return `<div class="card" style="border:2px solid #f59e0b">
 const i=b.instrument;
 return `${btcBanner(i,p)}
 ${footprintCard(p,'BTC')}
+${moveCard(p)}
 ${btcEnvCard(p)}
 ${goldCard(p)}
 ${readCards(p,b.environment)}
@@ -8715,6 +8836,7 @@ try{const springs=[];
    if(_prevPattern[sym]&&_prevPattern[sym]!==pk&&['confirmed','broken-through'].includes(pat.state))
     alertFire('pattern',sym+':'+pk,sym+' Pattern: '+pat.note+' (shadow)',pat.state==='broken-through'?'buzz':'double',sym);
    _prevPattern[sym]=pk;}}}catch(e){}
+moveAlertCheck(p);
 /* Confidence strike flip: only when a strike is entered and BTC
    confidence context is live; same strike + same hour only. */
 try{const cStrike=parseFloat(localStorage.getItem('mv-conf-strike')||'');
