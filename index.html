@@ -132,6 +132,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
 <button data-mvnav="spring-meter" data-short="🌀" title="Absorption Meter">🌀 Absorption Meter</button>
 <button data-mvnav="footprint-card" data-short="FP" title="Footprint">👣 Footprint</button>
 <button data-mvnav="move-card" data-short="MOVE" title="Move Card">⚡ Move Card</button>
+<button data-mvnav="confluence-card" data-short="🚦" title="Confluence Meter">🚦 Confluence Meter</button>
 <button data-mvnav="cowboy-card" data-short="🤠" title="Cowboy Card">🤠 Cowboy Card</button>
 <button data-mvnav="stocks-on-watch" data-short="👀" title="Stocks On Watch">👀 Stocks on Watch</button>
 <button data-mvnav="daily-brief" data-short="📰" title="Daily Brief">Daily Brief</button>
@@ -6359,7 +6360,7 @@ const xs=exactState(i),ex=xs?xs.ex:null,exactFresh=!!(xs&&xs.fresh);
 const headline=exactFresh?(ex.last!=null?ex.last:ex.bid):(livePx[i.symbol]||i.price);
 const exactLine=ex?`<div class="mono small" style="margin-top:2px">${exactFresh?`bid ${fmt(ex.bid,dec)}${ex.bidSize!=null?' ×'+fmt(ex.bidSize,0):''} / ask ${fmt(ex.ask,dec)}${ex.askSize!=null?' ×'+fmt(ex.askSize,0):''} · vol ${fmt(ex.dayVolume,0)}`:`⚠ CME stale (${xs.ageLabel}) — proxy estimate`}</div>`:'';
 return `<div class="card ${changed?'flash':''}${volumeBurstClass(i)}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
-<div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol} <span class="mut small" style="font-weight:500">${exactFresh?`CME ${esc(ex.contract||'')} · ${xs.ageLabel}`:'Hyperliquid index proxy — real-time, NOT CME futures print · tastytrade exact paused (delayed, unfunded)'}</span></span>
+<div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol} <span class="mut small" style="font-weight:500">${exactFresh?`CME ${esc(ex.contract||'')} · ${xs.ageLabel}`:'Hyperliquid index proxy — real-time, NOT CME futures print · exact flow unavailable'}</span></span>
 <span class="mono" id="live-${i.symbol}" style="font-size:24px;font-weight:700">${fmt(headline,dec)}</span></div>
 ${exactLine}
 <div class="row" style="align-items:baseline"><span class="disp${volumeBurstLabelClass(i)}" style="font-size:34px;font-weight:700;color:${fg};line-height:1.1">${esc(i.signal)}</span>
@@ -6514,9 +6515,9 @@ const _awaiting=o.high==null&&o.low==null&&(o.phase==='awaiting'||(o.markedAt&&D
 if(_awaiting){const _nextMs=o.nextOrbAt||o.markedAt;const _nextDay=_nextMs?new Date(_nextMs).toLocaleDateString('en-US',{timeZone:'America/New_York',weekday:'long'}):'next session';const prior='ORB reset at the 6:00 PM ET futures-day open — prior day result cleared. Awaiting next ORB — '+_nextDay+' morning.';
 return `<div class="card" style="background:#2a1e05;border:2px solid #f59e0b">
 <div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
-<span class="mono mut small">${esc(o.dateLabel||'')} · exact CME tastytrade ticks</span></div>
+<span class="mono mut small">${esc(o.dateLabel||'')} · exact CME ticks</span></div>
 <div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:#fbbf24">ORB AWAITING DATA — range draws 9:30–9:45 AM ET</span></div>
-<p style="margin:6px 0">New futures day — opening range has not formed yet. Levels mark at 9:45 AM ET from live proxy 1m candles (tastytrade exact paused — delayed, unfunded), then confirmation tracking starts (two consecutive healthy 1m candles beyond the line).</p>
+<p style="margin:6px 0">New futures day — opening range has not formed yet. Levels mark at 9:45 AM ET from live proxy 1m candles (exact flow unavailable), then confirmation tracking starts (two consecutive healthy 1m candles beyond the line).</p>
 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
 <div class="inset"><div class="lbl">ORB high</div><div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24">—</div><div class="mono mut small">draws 9:30–9:45</div></div>
 <div class="inset"><div class="lbl">ORB mid · failure line</div><div class="mono" style="font-size:18px;font-weight:900">—</div><div class="mono mut small">range 0 pts · pending</div></div>
@@ -6539,7 +6540,7 @@ const targets=dir<0?(o.downTargets||[]):(o.upTargets||[]);
 const ext=o.extensionMultiple;
 return `<div class="card" style="background:${bg};border:2px solid ${ring}">
 <div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
-<span class="mono mut small">${esc(o.dateLabel)} · ${o.source==='exact-cme'?'exact CME tastytrade ticks':o.source==='recovered-proxy'?'⚠ recovered proxy backup — reconstructed, not exact CME':o.source==='proxy-fallback'?'⚠ exact partial — seed/proxy fallback':'live proxy candles'} · levels ${o.official?'OFFICIAL':'not official yet'}</span></div>
+<span class="mono mut small">${esc(o.dateLabel)} · ${o.source==='exact-cme'?'exact CME ticks':o.source==='recovered-proxy'?'⚠ recovered proxy backup — reconstructed, not exact CME':o.source==='proxy-fallback'?'⚠ exact partial — seed/proxy fallback':'live proxy candles'} · levels ${o.official?'OFFICIAL':'not official yet'}</span></div>
 <div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:${tone}">${dir>0?'▲ ':dir<0?'▼ ':''}${esc(o.statusLabel)}</span>
 ${o.inPlay?`<span class="chip" style="border:1px solid ${ring};color:${tone}">IN PLAY</span>`:''}</div>
 <p style="margin:6px 0">${esc(o.detail||'')}</p>
@@ -7841,6 +7842,7 @@ if(!b||!b.instrument)return `<div class="card" style="border:2px solid #f59e0b">
 <div class="grid2md">${btcFibCard(p)}${btcKalshiCard(p)}</div>${btcMacroCard(p)}${btcNewsCard(p)}`;
 const i=b.instrument;
 return `${btcBanner(i,p)}
+${btcConfluenceCard(p)}
 ${footprintCard(p,'BTC')}
 ${moveCard(p)}
 ${btcEnvCard(p)}
@@ -8472,13 +8474,13 @@ function indexSpring(i,p,nowOverride){
   (!ex.receivedAtMs||now-ex.receivedAtMs<=7*60000);
  let c1,source,sourceLabel;
  if(exactFresh){c1=exactC;source='exact-cme';
-  sourceLabel='exact CME tastytrade 1m candles';}
+  sourceLabel='exact CME 1m candles';}
  else if(proxyC.length>=40){c1=proxyC;source='proxy-fallback';
   sourceLabel=exactC.length>=40
    ?'⚠ exact '+(exactGaps>3?'partial':'stale')+' — proxy fallback candles'
-   :'proxy candles · tastytrade exact paused (delayed, unfunded)';}
+   :'proxy candles · exact flow unavailable';}
  else if(exactC.length>=40){c1=exactC;source='exact-cme';
-  sourceLabel='exact CME tastytrade 1m candles';}
+  sourceLabel='exact CME 1m candles';}
  else{base.sourceLabel=exactC.length
    ?'exact candles building ('+exactC.length+'/40) — proxy thin too'
    :'exact unavailable — proxy candles thin';
@@ -8700,7 +8702,7 @@ function fpMock(sym){/* Sunday preview only — labeled MOCK, replaced by live *
   return{asOfMs:Date.now(),bucketPts:step,lastPrice:base-2*step,
     sessionStartMs:Date.now()-3600000,classifiedPct:96,
     windows:{m1:win('m1'),m5:win('m5'),m15:win('m15')},levels,profile:prof,
-    venue:sym==='BTC'?'Coinbase + Kraken + Bitstamp + Gemini BTC-USD (aggregated)':'CME via tastytrade',
+    venue:sym==='BTC'?'Coinbase + Kraken + Bitstamp + Gemini BTC-USD (aggregated)':'CME',
     ...(sym==='BTC'?{venues:{coinbase:{label:'Coinbase',status:'mock',sessionSharePct:55},kraken:{label:'Kraken',status:'mock',sessionSharePct:25},bitstamp:{label:'Bitstamp',status:'mock',sessionSharePct:12},gemini:{label:'Gemini',status:'mock',sessionSharePct:8}}}:{}),
     absorption:{active:[{product:sym,trapped:'buyers',level:base,
       buyVol:sym==='BTC'?1.99:199,sellVol:sym==='BTC'?0.31:31,
@@ -8713,7 +8715,7 @@ function footprintCard(p,forceSym){
   const sym=forceSym||(['ES','NQ','BTC'].includes(window._fpSym)
     ?window._fpSym:'NQ'),win=window._fpWin;
   const isBtc=sym==='BTC';
-  if(!isBtc)return `<div class="card" id="footprint-card" style="padding:10px 14px"><div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap"><span class="small mut" style="letter-spacing:.08em;font-weight:700">👣 FOOTPRINT — ${sym}</span><span class="small mut">shadow, no vote</span></div><div class="small" style="margin:8px 0">⚠ ES/NQ footprint paused — tastytrade feed is delayed (account unfunded), and delayed prints never drive signals or displays here. No proxy footprint exists, so nothing is faked. BTC footprint stays live.</div><div class="row" style="gap:6px"><button class="cy" onclick="setFpSym('BTC')">₿ BTC footprint</button></div></div>`;
+  if(!isBtc)return `<div class="card" id="footprint-card" style="padding:10px 14px"><div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap"><span class="small mut" style="letter-spacing:.08em;font-weight:700">👣 FOOTPRINT — ${sym}</span><span class="small mut">shadow, no vote</span></div><div class="small" style="margin:8px 0">⚠ ES/NQ flow unavailable — no footprint read right now, and nothing is faked in its place. BTC footprint stays live.</div><div class="row" style="gap:6px"><button class="cy" onclick="setFpSym('BTC')">₿ BTC footprint</button></div></div>`;
   const live=window._fpLive&&window._fpLive[sym];
   const isLive=!!(live&&live.fp&&live.fp.profile&&live.fp.profile.totalVolume>0
     &&live.fp.levels&&live.fp.levels.length);
@@ -8768,6 +8770,132 @@ ${grid}</div>
 </div>`;
 }
 
+
+/* ---------- Confluence Meter (Fresh Dec 29 2026) ----------
+ * Traffic light over 5 evidence families: Location, Trigger, Flow,
+ * Participation, Context. Each family scored once (no double-counting
+ * correlated readings). GREEN only if all five pass with no veto;
+ * RED on conflict/veto; YELLOW names what is missing. Direction +
+ * why always beside the light. Shadow/display only: NO vote, no
+ * signal/grade/size effect, uncalibrated — graded before any weight.
+ * ES/NQ flow is unavailable right now (shown grey, caps at YELLOW);
+ * BTC flow is live from footprint + absorption + delta. */
+function confluenceRead(i,p,env){
+ const sym=i.symbol,isBtc=sym==='BTC';
+ const t=tagsFor(i,env);
+ let dir=/LONG/.test(i.signal||'')?1:/SHORT/.test(i.signal||'')?-1:0;
+ const dirFromSignal=dir!==0;
+ if(!dir)dir=Math.sign(i.regimeScore||0)||Math.sign((env&&env.score)||0);
+ const fams=[];const vetoes=[];
+ const add=(icon,name,state,note)=>fams.push({icon,name,state,note});
+ /* Location */
+ const lv=(i.levels||[]).filter(l=>l&&isFinite(l.dist)&&!/delayed/i.test(l.source||''));
+ const px=i.price||0,near=lv.filter(l=>Math.abs(l.dist)<=Math.max(px*0.0015,1));
+ const nearNames=[...new Set(near.map(l=>l.name))].slice(0,3).join(' + ');
+ let locNote=i.locationNote||'location read unavailable';
+ if(isBtc){const fp=window._fpLive&&window._fpLive.BTC&&window._fpLive.BTC.fp;
+   if(fp&&fp.profile&&fp.profile.poc)locNote+=' · POC '+fmt(fp.profile.poc,0)+' / VAH '+fmt(fp.profile.vah,0)+' / VAL '+fmt(fp.profile.val,0);}
+ add('📍','Location',i.locationOk?'pass':'pending',
+   i.locationOk?('at '+(nearNames||'a level')+(near.length>1?' — '+near.length+' levels clustered':'')+' · '+locNote):locNote+' — wait for price to reach a level');
+ /* Trigger */
+ const fl=i.flow||{};
+ let trigDir=0,trigName='';
+ if(fl.fvg&&fl.fvg.expiresIn>0){trigDir=fl.fvg.dir==='bullish'?1:-1;trigName=(fl.fvg.mss?'MSS + ':'')+fl.fvg.dir+' FVG';}
+ else if(fl.bos){trigDir=/bullish/.test(fl.bos)?1:-1;trigName=fl.bos;}
+ else if(fl.sweep){trigDir=/sweep below/.test(fl.sweep)?1:-1;trigName=fl.sweep;}
+ else if(i.orb&&i.orb.phase==='confirmed'&&i.orb.isCurrentSession){trigDir=i.orb.direction||0;trigName='ORB confirmed '+(trigDir>0?'up':'down');}
+ if(dir&&trigDir===dir)add('🎯','Trigger','pass',trigName+(fl.displacement?' · displacement candle':''));
+ else if(dir&&trigDir===-dir){add('🎯','Trigger','fail','trigger points the other way — '+trigName);vetoes.push('trigger conflicts');}
+ else add('🎯','Trigger','pending','no aligned trigger yet — wait for sweep / MSS+FVG / BOS'+(isBtc?'':' / ORB confirm'));
+ /* Flow */
+ if(!isBtc){
+   add('🌊','Flow','unavail','ES/NQ flow unavailable');
+ }else{
+   const fp=window._fpLive&&window._fpLive.BTC&&window._fpLive.BTC.fp;
+   const act=(fp&&fp.absorption&&fp.absorption.active)||[];
+   const trappedAgainst=act.find(a=>dir>0?a.trapped==='buyers':a.trapped==='sellers');
+   const trappedFor=act.find(a=>dir>0?a.trapped==='sellers':a.trapped==='buyers');
+   const delta=i.pressure?i.pressure.deltaPct:null;
+   const div=i.pressure?i.pressure.divergence:null;
+   const spr=btcSpring(i,p);
+   const sprDir=spr?(spr.dir==='up'?1:spr.dir==='down'?-1:0):0;
+   if(trappedAgainst){add('🌊','Flow','fail',(dir>0?'buyers':'sellers')+' trapped at '+fmt(trappedAgainst.level,0)+' — heavy flow, price not moving');vetoes.push('trapped against direction');}
+   else if(div&&dir&&((dir>0&&/sellers are the aggressors/.test(div))||(dir<0&&/buyers are the aggressors/.test(div)))){add('🌊','Flow','fail','delta divergence — '+div);vetoes.push('delta divergence');}
+   else if(dir&&((delta!=null&&Math.sign(delta)===dir&&Math.abs(delta)>=15)||trappedFor||(sprDir===dir&&/LOADED|SPRINGING/.test(spr.state||''))))
+     add('🌊','Flow','pass',[delta!=null?'delta '+sgn(delta,0)+'%':null,trappedFor?(dir>0?'sellers':'buyers')+' trapped at '+fmt(trappedFor.level,0):null,sprDir===dir?'absorption '+spr.state.toLowerCase()+' '+(dir>0?'up':'down'):null].filter(Boolean).join(' · '));
+   else add('🌊','Flow','pending','flow not confirming yet'+(delta!=null?' — delta '+sgn(delta,0)+'%':'')+' — waiting on delta / footprint / absorption');
+ }
+ /* Participation */
+ const rv=t&&t.relVol!=null?t.relVol:(fl.relVol!=null?fl.relVol:null);
+ if(rv!=null&&rv>=1.2)add('📊','Participation','pass','relative volume '+fmt(rv,2)+'× — participation is real');
+ else if(rv!=null&&rv<0.8)add('📊','Participation','pending','thin volume '+fmt(rv,2)+'× — moves less trustworthy');
+ else add('📊','Participation','pending','relative volume '+(rv==null?'unavailable':fmt(rv,2)+'×')+' — waiting on participation');
+ /* Context */
+ const envScore=env?env.score:null;
+ const envAligned=t?t.envAligned:(envScore!=null&&dir?envScore*dir:null);
+ if(t&&t.pumpFake){add('🌐','Context','fail','PUMP-FAKE RISK — '+(t.pumpReasons||[]).join(' · '));vetoes.push('pump-fake');}
+ else if(dir&&envAligned!=null&&envAligned<=-15){add('🌐','Context','fail','environment hostile to '+(dir>0?'longs':'shorts')+' (aligned '+envAligned+')');vetoes.push('hostile context');}
+ else if(dir&&((t&&t.votesAgree>=3&&envAligned>=15)||(envAligned!=null&&envAligned>=15)))
+   add('🌐','Context','pass',(t?t.votesAgree+' votes agree · ':'')+'env aligned +'+envAligned+(t&&t.sponsored?' · SPONSORED':'' )+' · regime '+(i.regime||'—'));
+ else add('🌐','Context','pending','context mixed'+(t?' — '+t.votesAgree+' votes agree, env aligned '+(envAligned==null?'n/a':(envAligned>0?'+':'')+envAligned):'')+' — waiting on votes/environment');
+ /* Chase veto: stretched far from VWAP against location */
+ const z=i.vwapBands?i.vwapBands.z:null;
+ if(dir&&z!=null&&Math.sign(z)===dir&&Math.abs(z)>=2)vetoes.push('chasing — '+fmt(Math.abs(z),1)+'σ from VWAP');
+ const passN=fams.filter(f=>f.state==='pass').length;
+ const missing=fams.filter(f=>f.state==='pending'||f.state==='unavail').map(f=>f.name.toLowerCase()+(f.state==='unavail'?' unavailable':''));
+ let light,headline,why;
+ if(vetoes.length){light='red';headline='🔴 RED — SIT OUT';why='Veto: '+vetoes.join(' · ')+'.';}
+ else if(dir&&passN===5){light='green';headline='🟢 GREEN — PUSH '+(dir>0?'UP ↑':'DOWN ↓');why='All 5 families agree'+(dirFromSignal?' with the signal':'')+', no veto.';}
+ else{light='yellow';headline='🟡 YELLOW — WAIT'+(dir?' · watching '+(dir>0?'up ↑':'down ↓'):'');
+   why=missing.length?'Missing: '+missing.join(', ')+'.':'No direction yet.';}
+ return{sym,dir,light,headline,why,fams,passN};
+}
+function confluencePanel(i,p,env){
+ const r=confluenceRead(i,p,env);
+ const col=r.light==='green'?'#4ade80':r.light==='red'?'#f87171':'#fbbf24';
+ const tile=f=>{const c=f.state==='pass'?'#22c55e':f.state==='fail'?'#ef4444':f.state==='unavail'?'#475569':'#f59e0b';
+   const w=f.state==='pass'?100:f.state==='fail'?100:f.state==='unavail'?18:45;
+   const mark=f.state==='pass'?'✓':f.state==='fail'?'✕':f.state==='unavail'?'—':'…';
+   return `<div style="min-width:0;background:rgba(148,163,184,.07);border-radius:10px;padding:8px 10px">
+<div class="row spread" style="gap:6px;flex-wrap:nowrap"><span style="white-space:nowrap"><b>${f.icon} ${f.name}</b></span><span style="color:${c};font-weight:900">${mark}</span></div>
+<div style="height:7px;background:rgba(148,163,184,.18);border-radius:99px;margin:5px 0"><div style="height:100%;width:${w}%;background:${c};border-radius:99px"></div></div>
+<div class="small mut" style="line-height:1.35">${esc(f.note)}</div></div>`;};
+ return `<div class="inset" style="padding:12px 14px;border:2px solid ${col};display:flex;gap:14px;flex-wrap:wrap;align-items:stretch">
+<div style="flex:0 1 230px;min-width:190px;display:flex;flex-direction:column;justify-content:center">
+<div class="row" style="align-items:baseline;gap:10px"><span style="font-size:19px;font-weight:900">${esc(r.sym)}</span><span class="small mut">${r.passN}/5 families</span></div>
+<div style="font-size:23px;font-weight:900;color:${col};line-height:1.15;margin:4px 0">${r.headline}</div>
+<p class="small" style="margin:2px 0"><b>Why:</b> ${esc(r.why)}</p></div>
+<div style="flex:1 1 520px;min-width:min(100%,300px);display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:8px;align-content:stretch">
+${r.fams.map(tile).join('')}</div></div>`;
+}
+function confluenceCard(p){
+ const insts=(p.instruments||[]).filter(i=>i.symbol==='ES'||i.symbol==='NQ');
+ if(!insts.length)return'';
+ const panels=insts.map(i=>{try{return confluencePanel(i,p,p.environment)}catch(e){
+   return `<div class="inset" style="padding:10px 14px"><b>${esc(i.symbol)}</b> <span class="mut">Confluence read unavailable.</span></div>`}});
+ return `<div class="card" id="confluence-card" style="padding:10px 14px">
+<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
+<span class="small mut" style="letter-spacing:.08em;font-weight:700">🚦 CONFLUENCE METER — LOCATION · TRIGGER · FLOW · PARTICIPATION · CONTEXT</span>
+<span class="small mut">shadow, no vote</span></div>
+<div class="small mut" style="margin:4px 0 8px">🟢 Green = all 5 agree, push with direction · 🟡 Yellow = wait, missing piece named · 🔴 Red = conflict/veto, sit out. ES/NQ flow unavailable, so ES/NQ cap at yellow for now.</div>
+<div style="display:flex;flex-direction:column;gap:10px">${panels.join('')}</div>
+<p class="small mut" style="margin:8px 0 2px">Each family scored once so correlated readings can't manufacture green. Shadow only — no vote, no grade/size effect; graded before it earns weight.</p>
+</div>`;
+}
+function btcConfluenceCard(p){
+ const i=p.btc&&p.btc.instrument;if(!i)return'';
+ let panel;try{panel=confluencePanel(i,p,p.btc.environment)}catch(e){
+   panel='<div class="inset" style="padding:10px 14px"><b>BTC</b> <span class="mut">Confluence read unavailable.</span></div>';}
+ return `<div class="card" id="confluence-card" style="padding:10px 14px">
+<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
+<span class="small mut" style="letter-spacing:.08em;font-weight:700">🚦 CONFLUENCE METER — LOCATION · TRIGGER · FLOW · PARTICIPATION · CONTEXT</span>
+<span class="small mut">shadow, no vote</span></div>
+<div class="small mut" style="margin:4px 0 8px">🟢 Green = all 5 agree, push with direction · 🟡 Yellow = wait, missing piece named · 🔴 Red = conflict/veto, sit out. BTC flow is live.</div>
+${panel}
+<p class="small mut" style="margin:8px 0 2px">Each family scored once so correlated readings can't manufacture green. Shadow only — no vote, no grade/size effect; graded before it earns weight.</p>
+</div>`;
+}
+
 function springCard(p){
  const insts=p.instruments||[];
  const panels=['ES','NQ'].map(sym=>insts.find(i=>i.symbol===sym))
@@ -8777,7 +8905,7 @@ function springCard(p){
  return `<div class="card" id="spring-meter" style="padding:10px 14px">
 <div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
 <span class="small mut" style="letter-spacing:.08em;font-weight:700">🌀 ABSORPTION METER — ES/NQ COIL</span>
-<span class="small mut">shadow, no vote · proxy candles · tastytrade exact paused (delayed, unfunded)</span></div>
+<span class="small mut">shadow, no vote · proxy candles · exact flow unavailable</span></div>
 <div class="small mut" style="margin:4px 0 8px">Quiet coil on a shelf — shelf sets direction.</div>
 <div class="grid2md" style="gap:10px">${panels.join('')}</div>
 </div>`;
@@ -8874,6 +9002,7 @@ ${goalCard(d)}
 ${magDetail(p.mag7.names.find(n=>n.symbol===selMag)||p.mag7.names[0],p)}
 ${tapeCard(p)}`:`
 ${marketStatusStrip(p)}
+${confluenceCard(p)}
 <div class="grid2" ${staleLive?'style="opacity:.55;filter:grayscale(.6)"':''}>${p.instruments.map(banner).join('')}</div>
 ${envCard(p)}
 ${springCard(p)}
