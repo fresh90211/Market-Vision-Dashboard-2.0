@@ -26,7 +26,19 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:6px;borde
 #alertClose{position:absolute;right:10px;top:10px}.alertGlow{animation:bodyGlow 1s ease-in-out 4}
 @keyframes alertPulse{50%{box-shadow:0 0 0 10px rgba(34,211,238,.28),0 18px 60px rgba(0,0,0,.65)}}
 @keyframes bodyGlow{50%{box-shadow:inset 0 0 90px rgba(34,211,238,.45)}}
-@media(max-width:640px){body{padding:8px}.phase{grid-template-columns:72px 1fr}.phase .size{grid-column:2;text-align:left}.grid2{grid-template-columns:1fr}}
+/* Attack Map v1 (Fresh Dec 29 2026) — shadow/display only */
+.amHead{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.amToggle button.on{background:rgba(34,211,238,.18);border-color:var(--accent);color:var(--tx);font-weight:900}
+#amCanvas{width:100%;height:360px;display:block;background:rgba(0,0,0,.35);border:1px solid var(--border);border-radius:10px}
+.amLegend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--dim);margin:8px 0}
+.amLegend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+.amZone{border:1px solid var(--border);border-left:6px solid var(--dim);border-radius:10px;padding:10px 12px;margin:8px 0;background:rgba(0,0,0,.22)}
+.amZone.long{border-left-color:var(--green)}.amZone.short{border-left-color:var(--red)}.amZone.magnet{border-left-color:var(--purple)}.amZone.caution{border-left-color:var(--amber)}
+.amZone .top{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;justify-content:space-between}
+.amZone .px{font-size:19px;font-weight:900}.amSize{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:13px}
+.amSize b{font-size:16px}.amGlance{font-weight:800}
+details.amWrap>summary{cursor:pointer;list-style:none}details.amWrap>summary::-webkit-details-marker{display:none}
+@media(max-width:640px){body{padding:8px}.phase{grid-template-columns:72px 1fr}.phase .size{grid-column:2;text-align:left}.grid2{grid-template-columns:1fr}#amCanvas{height:320px}}
 </style></head><body><div class="wrap">
 <div class="card"><div class="row spread"><div><h1>Market Vision <span style="color:var(--accent)">Trading Plan</span></h1>
 <div class="mut">Capital-protection console · session map · cooldowns · adherence journal</div></div>
@@ -46,6 +58,25 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:6px;borde
 <div class="row spread"><div><div id="traffic">—</div><div id="trafficWhy" class="mut"></div></div>
 <div class="tile" style="min-width:170px"><span>Suggested size multiplier</span><b id="sizeMult">—</b><div class="small mut">Inside your preset max risk — never above it.</div></div></div>
 <div class="grid" id="metrics" style="margin-top:12px"></div></section>
+
+<section class="card"><details class="amWrap" id="amWrap" open>
+<summary><h2 class="ph" style="display:inline-block;margin:0">🗺 Attack Map — zones, size &amp; goal path</h2>
+<span class="amGlance small" id="amGlance"> loading levels…</span> <span class="mut small">tap to collapse</span></summary>
+<div class="amHead" style="margin:12px 0 4px">
+<div class="amToggle"><button type="button" id="amES" class="on">ES</button> <button type="button" id="amNQ">NQ</button></div>
+<div class="small mut" id="amMeta">Building map from recent sessions…</div></div>
+<canvas id="amCanvas" aria-label="Attack Map chart with color-coded zones"></canvas>
+<div class="amLegend">
+<span><i style="background:rgba(74,222,128,.55)"></i>Attack long</span>
+<span><i style="background:rgba(248,113,113,.55)"></i>Attack short</span>
+<span><i style="background:rgba(167,139,250,.55)"></i>Magnet / node</span>
+<span><i style="background:rgba(251,191,36,.55)"></i>Caution / trap</span>
+<span><i style="background:rgba(139,152,169,.35)"></i>No-trade middle</span>
+<span><i style="background:rgba(34,211,238,.25)"></i>Reasonable range</span></div>
+<div id="amGoal" class="small"></div>
+<div id="amZones"></div>
+<p class="small mut">Shadow/display only — no vote, grade, or size change on the main dashboard, and nothing here places a trade. Zones are a plan, not a promise: only attack when price reaches a zone <b>and</b> live confirmation shows (absorption, reclaim, break-and-retest, confluence). Middle of the map = sit on hands. Expected points are a conservative haircut of the median historical reaction where history exists — never guaranteed. ES/NQ flow is unavailable currently; levels are proxy-based estimates, so confirm the exact level on your chart. Alerts fire in-page (and sync to the main dashboard) when price enters or approaches a zone, if alerts are enabled above.</p>
+</details></section>
 
 <section class="grid2">
 <div class="card"><h2 class="ph">Pre-session Market Vision read</h2><div id="marketRead" class="small">Loading data.json…</div></div>
@@ -221,6 +252,7 @@ function render(){
  const sync={phase:ph?ph.name:(now.mins<570?'PREMARKET':'POSTMARKET'),status,remaining,trades:st.tr.length,maxTrades:+p.maxTrades||0,pnl:Math.round(st.pnl*100)/100,peak:Math.round(st.peak*100)/100,giveback:Math.round(st.giveback*100)/100,cooldownMins:coolMins,protect:/PROTECT|DONE|HARD STOP|GIVEBACK/.test(status),adherence:st.adherence,sizeMult:mult,updatedAt:Date.now()};
  const syncJson=JSON.stringify({...sync,updatedAt:0});state.sync=sync;if(syncJson!==lastSyncJson){lastSyncJson=syncJson;save()}
  checkPlanAlerts(now,ph,st,remaining,coolMins);
+ if(typeof amRender==='function'&&AM.built[AM.sym])amRender();
  $('#journal').innerHTML=st.tr.length?st.tr.slice().reverse().map(t=>`<div class="log small"><b>${esc(t.timeET)}</b> · ${esc(t.instrument)} · ${esc(t.setup)} · Grade ${esc(t.grade)} · <b class="${t.pnl<0?'red':'green'}">${money(t.pnl)}</b> · ${t.followed?'Followed plan':'<span class="danger">Override</span>'}${t.overrideReason?`<div class="mut">Reason: ${esc(t.overrideReason)}</div>`:''}</div>`).join(''):'<p class="mut small">No trades logged today. No-trade can be the correct trade.</p>';
 }
 function checkPlanAlerts(now,ph,st,remaining,coolMins){
@@ -272,5 +304,277 @@ async function loadMarket(){try{const r=await fetch('data.json',{cache:'no-store
  save();
  }catch(err){$('#marketRead').innerHTML='<span class="red">data.json unavailable.</span> Plan, session map, cooldowns, and journal still work locally.'}
  render()}
+/* ===== Attack Map v1 (Fresh Dec 29 2026) =====
+ * Live attack zones drawn on a chart, per-zone context + sizing, goal path,
+ * zone-entry alerts. Shadow/display only: no vote/grade/size effect anywhere,
+ * no execution. Levels + touch history are COMPUTED from real Hyperliquid xyz
+ * proxy 5m candles (same source family as the main dashboard) — nothing is
+ * invented; thin samples are labeled with their n. Seed levels are used only
+ * as a fallback and only when they sit near current price (stale-seed guard).
+ * ES/NQ flow unavailable currently; levels are proxy estimates. */
+const AM={sym:'ES',cache:{},built:{},timer:null,
+ cfg:{ES:{coin:'xyz:SP500',pv:5,bucket:2,round:25,scalpPrior:8,minRange:12},
+      NQ:{coin:'xyz:XYZ100',pv:2,bucket:8,round:100,scalpPrior:30,minRange:45}}};
+const amFmt=(n,d=1)=>n==null||!isFinite(n)?'—':(+n).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
+const amMed=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+function amEt(t){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(t));const g=k=>p.find(x=>x.type===k)?.value;return{date:`${g('year')}-${g('month')}-${g('day')}`,mins:(+g('hour'))*60+(+g('minute'))}}
+async function amFetch(sym,full){
+ const cfg=AM.cfg[sym],now=Date.now(),cached=AM.cache[sym]||[];
+ const start=full||!cached.length?now-11*86400000:Math.max(now-3600000,cached[cached.length-1].t-900000);
+ const CH=3*86400000,reqs=[];
+ for(let s=start;s<now;s+=CH)reqs.push(fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({type:'candleSnapshot',req:{coin:cfg.coin,interval:'5m',startTime:s,endTime:Math.min(now,s+CH)}})})
+  .then(r=>r.ok?r.json():[]).catch(()=>[]));
+ const parts=await Promise.all(reqs),byT={};
+ cached.forEach(c=>byT[c.t]=c);
+ parts.flat().forEach(c=>{const cc={t:c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c,v:+c.v||0};if(isFinite(cc.c))byT[cc.t]=cc});
+ const out=Object.values(byT).filter(c=>c.t>=now-11*86400000).sort((a,b)=>a.t-b.t);
+ if(out.length)AM.cache[sym]=out;
+ return out;
+}
+function amTouchStats(candles,level,tol){
+ /* Episodes: price enters the zone band from outside; outcome over next 60m.
+  * Rejection = favorable excursion without 2 closes through the far side.
+  * Acceptance = 2 closes beyond level∓tol (level gave way). */
+ let touches=0,rej=0,acc=0;const reactions=[];
+ for(let i=1;i<candles.length-2;i++){
+  const prev=candles[i-1],c=candles[i];
+  if(Math.abs(prev.c-level)<=tol)continue;                 // already inside
+  if(c.l>level+tol||c.h<level-tol)continue;                // band not entered
+  const fromAbove=prev.c>level;                            // support test vs resistance test
+  touches++;
+  const win=candles.slice(i,Math.min(candles.length,i+13));
+  const beyond=win.filter(w=>fromAbove?w.c<level-tol:w.c>level+tol).length;
+  const fav=fromAbove?Math.max(...win.map(w=>w.h))-level:level-Math.min(...win.map(w=>w.l));
+  if(beyond>=2)acc++;else{rej++;if(fav>0)reactions.push(fav)}
+  i+=6;                                                    // one episode per approach
+ }
+ return{touches,rej,acc,median:amMed(reactions),n:reactions.length};
+}
+function amBuild(sym){
+ const cfg=AM.cfg[sym],candles=AM.cache[sym]||[];
+ if(candles.length<50)return null;
+ const price=candles[candles.length-1].c,today=etParts().date;
+ const tagged=candles.map(c=>({...c,...amEt(c.t)}));
+ const rth=tagged.filter(c=>c.mins>=570&&c.mins<960);
+ const byDay={};rth.forEach(c=>{(byDay[c.date]=byDay[c.date]||[]).push(c)});
+ const days=Object.keys(byDay).sort();
+ const doneDays=days.filter(d=>d<today&&byDay[d].length>=60);
+ const ranges=doneDays.map(d=>{const cs=byDay[d];return Math.max(...cs.map(c=>c.h))-Math.min(...cs.map(c=>c.l))})
+   .filter(r=>r>=cfg.minRange);
+ const medRange=amMed(ranges);
+ const todayCs=byDay[today]||[],priorCs=doneDays.length?byDay[doneDays[doneDays.length-1]]:[];
+ const atr=amMed(tagged.slice(-60).map(c=>c.h-c.l))||cfg.bucket;
+ const tol=Math.max(cfg.bucket*1.25,atr*0.9);
+ const levels=[];const add=(name,px,kind)=>{if(isFinite(px)&&px>0)levels.push({name,price:px,kind})};
+ if(priorCs.length){add('Prior day high',Math.max(...priorCs.map(c=>c.h)),'level');
+  add('Prior day low',Math.min(...priorCs.map(c=>c.l)),'level');
+  add('Prior day close',priorCs[priorCs.length-1].c,'level')}
+ const on=tagged.filter(c=>(c.date===today&&c.mins<570)||(doneDays.length&&c.date===doneDays[doneDays.length-1]&&c.mins>=1080));
+ if(on.length){add('Overnight high',Math.max(...on.map(c=>c.h)),'level');add('Overnight low',Math.min(...on.map(c=>c.l)),'level')}
+ if(todayCs.length){add('Today high',Math.max(...todayCs.map(c=>c.h)),'level');add('Today low',Math.min(...todayCs.map(c=>c.l)),'level');
+  let pv=0,vv=0;todayCs.forEach(c=>{const tp=(c.h+c.l+c.c)/3;pv+=tp*c.v;vv+=c.v});
+  if(vv>0)add('VWAP (today)',pv/vv,'magnet');
+  const orb=todayCs.filter(c=>c.mins>=570&&c.mins<585);
+  if(orb.length>=2){add('ORB high',Math.max(...orb.map(c=>c.h)),'level');add('ORB low',Math.min(...orb.map(c=>c.l)),'level')}}
+ /* Volume profile approx: candle volume at typical price, last 5 sessions */
+ const profCs=doneDays.slice(-5).flatMap(d=>byDay[d]);
+ if(profCs.length>100){const buckets={};let tot=0;
+  profCs.forEach(c=>{const b=Math.round(((c.h+c.l+c.c)/3)/cfg.bucket)*cfg.bucket;buckets[b]=(buckets[b]||0)+c.v;tot+=c.v});
+  const sorted=Object.entries(buckets).map(([p,v])=>[+p,v]).sort((a,b)=>a[0]-b[0]);
+  const poc=sorted.reduce((a,b)=>b[1]>a[1]?b:a);
+  add('POC (5-session)',poc[0],'magnet');
+  let lo=poc[0],hi=poc[0],acc=poc[1];const volAt=p=>buckets[p]||0;
+  while(acc<tot*0.7&&(lo>sorted[0][0]||hi<sorted[sorted.length-1][0])){
+   const up=volAt(hi+cfg.bucket),dn=volAt(lo-cfg.bucket);
+   if(up>=dn){hi+=cfg.bucket;acc+=up}else{lo-=cfg.bucket;acc+=dn}}
+  add('Value area high',hi,'magnet');add('Value area low',lo,'magnet');
+  const vols=sorted.map(s=>s[1]),medV=amMed(vols);
+  sorted.forEach(([p,v],i)=>{const l=sorted[i-1]?.[1]||0,r=sorted[i+1]?.[1]||0;
+   if(v>medV*2.2&&v>=l&&v>=r&&Math.abs(p-poc[0])>cfg.bucket*2)add('High-volume node',p,'magnet');
+   if(v<medV*0.35&&v<=l&&v<=r)add('Low-volume node',p,'caution')})}
+ /* Swing highs/lows (5m fractal, last 5 sessions), clustered */
+ const sw=profCs.length?profCs:tagged.slice(-400);
+ for(let i=3;i<sw.length-3;i++){const c=sw[i];
+  if(c.h>=Math.max(...sw.slice(i-3,i+4).map(x=>x.h)))add('Swing high',c.h,'swing');
+  if(c.l<=Math.min(...sw.slice(i-3,i+4).map(x=>x.l)))add('Swing low',c.l,'swing')}
+ add('Round '+Math.ceil(price/cfg.round)*cfg.round,Math.ceil(price/cfg.round)*cfg.round,'level');
+ add('Round '+Math.floor(price/cfg.round)*cfg.round,Math.floor(price/cfg.round)*cfg.round,'level');
+ /* Merge near-duplicates, keep strongest kind + all names */
+ const kindRank={magnet:3,caution:2,level:1,swing:0};
+ levels.sort((a,b)=>a.price-b.price);
+ const merged=[];
+ for(const l of levels){const m=merged[merged.length-1];
+  if(m&&Math.abs(l.price-m.price)<=tol){if(!m.names.includes(l.name))m.names.push(l.name);
+   if(kindRank[l.kind]>kindRank[m.kind])m.kind=l.kind;m.price=(m.price+l.price)/2}
+  else merged.push({price:l.price,kind:l.kind,names:[l.name]})}
+ /* Reasonable range: median RTH range (n sessions), centered on session open */
+ const anchor=todayCs.length?todayCs[0].o:price;
+ let rangeLo=null,rangeHi=null;
+ if(medRange){rangeLo=anchor-medRange/2;rangeHi=anchor+medRange/2;
+  if(on.length){rangeLo=Math.min(rangeLo,Math.min(...on.map(c=>c.l)));rangeHi=Math.max(rangeHi,Math.max(...on.map(c=>c.h)))}}
+ const inRange=merged.filter(l=>rangeLo==null||(l.price>=rangeLo-medRange*0.35&&l.price<=rangeHi+medRange*0.35));
+ const zones=inRange.map(l=>{
+  const st=amTouchStats(tagged,l.price,tol);
+  const side=l.price<price-tol?'below':l.price>price+tol?'above':'at';
+  const accRate=st.touches?st.acc/st.touches:0;
+  let cls,dir,label;
+  if(l.kind==='magnet'){cls='magnet';dir=side==='above'?-1:1;label='MAGNET / NODE'}
+  else if(st.touches>=3&&accRate>0.6){cls='caution';dir=side==='above'?1:-1;label='CAUTION — level keeps giving way'}
+  else if(side==='below'){cls='long';dir=1;label='ATTACK LONG'}
+  else if(side==='above'){cls='short';dir=-1;label='ATTACK SHORT'}
+  else{cls='caution';dir=0;label='AT PRICE — wait for the break or rejection'}
+  if(l.kind==='caution'&&cls!=='caution'){cls='caution';label='CAUTION — thin node, price can slip through'}
+  return{...l,side,cls,dir,label,dist:l.price-price,...st,accRate};
+ }).sort((a,b)=>Math.abs(a.dist)-Math.abs(b.dist)).slice(0,10)
+   .sort((a,b)=>b.price-a.price);
+ /* Per-zone sizing: expected pts (haircut median), micros bounded by
+  * confidence AND invalidation dollars vs per-trade cap + goal remaining. */
+ const p=state.plan,st2=stats(),goalLeft=Math.max(0,(+p.goal||0)-st2.pnl);
+ zones.forEach((z,i)=>{
+  const toward=zones.filter(o=>z.dir>0?o.price>z.price+tol:o.price<z.price-tol)
+    .sort((a,b)=>Math.abs(a.price-z.price)-Math.abs(b.price-z.price))[0];
+  z.target=toward||null;
+  const targetDist=toward?Math.abs(toward.price-z.price):null;
+  const hist=z.n>=2&&z.median?z.median*0.7:null;
+  z.expPts=Math.max(1,Math.floor(Math.min(targetDist??1e9,hist??cfg.scalpPrior)));
+  z.expNote=hist!=null?`median reaction ${amFmt(z.median)} pts, haircut to 70% (n=${z.n})`
+    :z.n===1?`only 1 measured reaction — using conservative prior, thin history`
+    :`no measured reaction yet — conservative prior, unproven level`;
+  z.inval=z.dir>=0?z.price-tol*1.6:z.price+tol*1.6;
+  z.riskPts=Math.abs(z.price-z.inval);
+  const capRisk=Math.floor((+p.maxRisk||100)/(z.riskPts*cfg.pv));
+  const capContracts=Math.max(0,Math.min(20,+p.maxContracts||20));
+  const rejRate=z.touches?z.rej/z.touches:0;
+  const conf=z.n>=5&&rejRate>=0.6?1:z.n>=3?0.6:z.n>=1?0.4:0.25;
+  z.conf=conf;
+  let micros=Math.floor(Math.min(capRisk,capContracts)*conf);
+  if(goalLeft>0)micros=Math.min(micros,Math.max(1,Math.ceil(goalLeft/(z.expPts*cfg.pv))));
+  z.micros=Math.max(0,micros);
+  z.reward=z.expPts*z.micros*cfg.pv;z.risk$=z.riskPts*z.micros*cfg.pv;
+  z.score=(z.cls==='long'||z.cls==='short'?2:z.cls==='magnet'?1:0)+conf-Math.abs(z.dist)/(medRange||100);
+ });
+ return{sym,price,tol,medRange,rangeN:ranges.length,rangeLo,rangeHi,zones,
+  candles:tagged.slice(-140),sessions:doneDays.length,at:Date.now()};
+}
+function amGoalPath(b){
+ const p=state.plan,st=stats(),goalLeft=Math.max(0,(+p.goal||0)-st.pnl);
+ if(goalLeft<=0)return `<b>🎯 Goal reached (${money(st.pnl)}).</b> Protect the day — map is for A-only defense now, not more hunting.`;
+ const usable=b.zones.filter(z=>z.micros>0&&z.dir!==0&&z.cls!=='caution')
+  .sort((a,c)=>c.score-a.score);
+ const picks=[];let sum=0;
+ for(const z of usable){if(picks.length>=(+p.maxTrades||3))break;
+  if(picks.some(q=>Math.abs(q.price-z.price)<=b.tol*2))continue;
+  picks.push(z);sum+=z.reward;if(sum>=goalLeft)break}
+ if(!picks.length)return `<b>Goal path:</b> no zone currently sizes inside your ${money(p.maxRisk)} per-trade cap — sit on hands until a zone earns it.`;
+ const legs=picks.map(z=>`${z.label.replace('ATTACK ','')} @ ${amFmt(z.price)}: ${z.expPts} pts × ${z.micros} micros = <b>${money(z.reward)}</b> (risk ${money(z.risk$)})`).join(' &nbsp;+&nbsp; ');
+ return `<b>🎯 Goal path (${money(goalLeft)} to goal):</b> ${legs} &nbsp;=&nbsp; <b>${money(sum)}</b>${sum>=goalLeft?' — covers the goal if every trigger confirms.':' — partial; do not force the rest.'} <span class="mut">Only if price reaches each zone AND confirms. No trigger, no trade.</span>`;
+}
+function amDraw(b){
+ const cv=$('#amCanvas');if(!cv||!b)return;
+ const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+ cv.width=W*dpr;cv.height=H*dpr;const x=cv.getContext('2d');x.scale(dpr,dpr);
+ x.clearRect(0,0,W,H);
+ const cs=b.candles;if(!cs.length)return;
+ let lo=Math.min(...cs.map(c=>c.l),b.price),hi=Math.max(...cs.map(c=>c.h),b.price);
+ b.zones.forEach(z=>{lo=Math.min(lo,z.price-b.tol);hi=Math.max(hi,z.price+b.tol)});
+ if(b.rangeLo!=null){lo=Math.min(lo,b.rangeLo);hi=Math.max(hi,b.rangeHi)}
+ const pad=(hi-lo)*0.06||1;lo-=pad;hi+=pad;
+ const labelW=118,plotW=W-labelW-8,Y=p=>H-14-((p-lo)/(hi-lo))*(H-28);AM._y={lo,hi,H};
+ /* reasonable-range band */
+ if(b.rangeLo!=null){x.fillStyle='rgba(34,211,238,.07)';
+  x.fillRect(0,Y(b.rangeHi),plotW,Y(b.rangeLo)-Y(b.rangeHi));
+  x.fillStyle='#22d3ee';x.font='10px Inter,sans-serif';
+  x.fillText('reasonable range',6,Y(b.rangeHi)+11)}
+ /* no-trade middle between nearest zones */
+ const above=b.zones.filter(z=>z.price>b.price+b.tol).sort((a,c)=>a.price-c.price)[0];
+ const below=b.zones.filter(z=>z.price<b.price-b.tol).sort((a,c)=>c.price-a.price)[0];
+ if(above&&below){x.fillStyle='rgba(139,152,169,.10)';
+  x.fillRect(0,Y(above.price-b.tol),plotW,Y(below.price+b.tol)-Y(above.price-b.tol));
+  x.fillStyle='#8b98a9';x.font='10px Inter,sans-serif';
+  x.fillText('NO-TRADE MIDDLE',6,(Y(above.price)+Y(below.price))/2)}
+ /* zone boxes */
+ const colors={long:'74,222,128',short:'248,113,113',magnet:'167,139,250',caution:'251,191,36'};
+ b.zones.forEach(z=>{const col=colors[z.cls],y1=Y(z.price+b.tol),y2=Y(z.price-b.tol);
+  x.fillStyle=`rgba(${col},.20)`;x.fillRect(0,y1,plotW,Math.max(3,y2-y1));
+  x.strokeStyle=`rgba(${col},.75)`;x.beginPath();x.moveTo(0,Y(z.price));x.lineTo(plotW,Y(z.price));x.stroke();
+  x.fillStyle=`rgb(${col})`;x.font='bold 10px Inter,sans-serif';
+  const tag=z.cls==='long'?'LONG':z.cls==='short'?'SHORT':z.cls==='magnet'?'MAGNET':'CAUTION';
+  x.fillText(`${tag} ${amFmt(z.price)} (${z.dist>=0?'+':''}${amFmt(z.dist)} pts)`,plotW+6,Y(z.price)+3)});
+ /* candles */
+ const step=plotW/cs.length,bw=Math.max(1,step*0.65);
+ cs.forEach((c,i)=>{const cx=i*step+step/2,up=c.c>=c.o;
+  x.strokeStyle=up?'rgba(74,222,128,.8)':'rgba(248,113,113,.8)';
+  x.beginPath();x.moveTo(cx,Y(c.h));x.lineTo(cx,Y(c.l));x.stroke();
+  x.fillStyle=up?'rgba(74,222,128,.85)':'rgba(248,113,113,.85)';
+  const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));
+  x.fillRect(cx-bw/2,y1,bw,Math.max(1,y2-y1))});
+ /* current price */
+ x.strokeStyle='#e6edf3';x.setLineDash([5,4]);x.beginPath();
+ x.moveTo(0,Y(b.price));x.lineTo(plotW,Y(b.price));x.stroke();x.setLineDash([]);
+ x.fillStyle='#e6edf3';x.font='bold 11px Inter,sans-serif';
+ x.fillText(`${b.sym} ${amFmt(b.price)}`,plotW+6,Y(b.price)-5);
+}
+function amRender(){
+ const b=AM.built[AM.sym];if(!b)return;
+ $('#amES').classList.toggle('on',AM.sym==='ES');$('#amNQ').classList.toggle('on',AM.sym==='NQ');
+ const near=[...b.zones].sort((a,c)=>Math.abs(a.dist)-Math.abs(c.dist))[0];
+ const inZone=near&&Math.abs(near.dist)<=b.tol;
+ $('#amGlance').textContent=` ${b.sym} ${amFmt(b.price)} · ${inZone?'⚡ IN ZONE: '+near.names[0]:near?'nearest zone '+amFmt(Math.abs(near.dist))+' pts away':'no zones'} · shadow`;
+ $('#amMeta').textContent=`${b.sym} ${amFmt(b.price)} · reasonable range ${b.rangeLo!=null?amFmt(b.rangeLo)+'–'+amFmt(b.rangeHi):'—'} (median session range ${amFmt(b.medRange)} pts, n=${b.rangeN} sessions) · lookback: ${b.sessions} prior sessions of 5m proxy candles in sample (target layers 20d reactions / 60d structure / 6mo landmarks pending historical pull — not yet in sample) · updated ${new Date(b.at).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'})} ET`;
+ $('#amGoal').innerHTML=amGoalPath(b);
+ $('#amZones').innerHTML=b.zones.map((z,zi)=>`<div class="amZone ${z.cls}" data-zi="${zi}" role="button" tabindex="0" title="Tap for zone detail">
+  <div class="top"><span><span class="px">${amFmt(z.price)}</span> <b>${esc(z.label)}</b>
+  <span class="mut small">${esc(z.names.join(' + '))} · ${z.dist>=0?'+':''}${amFmt(z.dist)} pts from price</span></span>
+  <span class="chip">${z.touches?`${z.touches} touches · ${z.rej} rejected / ${z.acc} accepted`:'no touches in sample'}</span></div>
+  <div class="amDetail" id="amDetail${zi}" hidden><div class="small mut">${z.n?`Median reaction ${amFmt(z.median)} pts over 60m (n=${z.n})`:'Insufficient reaction history — treat as unproven.'}
+  · Watch: ${z.dir>0?'absorption / reclaim at the zone, then confluence':z.dir<0?'absorption / rejection at the zone, then confluence':'break-and-retest or rejection — pick a side only after it shows'}
+  · Target: ${z.target?amFmt(z.target.price)+' ('+esc(z.target.names[0])+')':'next zone beyond map'}
+  · Invalid: ${z.dir>=0?'acceptance below':'acceptance above'} ${amFmt(z.inval)}</div>
+  <div class="amSize"><span>Expected <b>${z.expPts} pts</b></span>
+  <span>Size <b>${z.micros} micros</b></span>
+  <span class="green">If target hits <b>${money(z.reward)}</b></span>
+  <span class="red">If invalidated <b>−${money(z.risk$)}</b></span>
+  <span class="mut small">${esc(z.expNote)} · size capped by confidence (${Math.round(z.conf*100)}%) and your ${money(state.plan.maxRisk)} per-trade cap at ${amFmt(z.riskPts)} pts to invalidation</span></div></div>
+  <div class="small mut">Tap zone for detail</div>
+ </div>`).join('')||'<p class="mut small">No zones inside the reasonable range right now — sit on hands.</p>';
+ amDraw(b);
+}
+function amAlerts(b){
+ if(!state.alerts.enabled)return;
+ state.alerts.attackSeen=state.alerts.attackSeen||{};
+ const now=Date.now();
+ for(const z of b.zones){
+  const inside=Math.abs(z.dist)<=b.tol,approach=Math.abs(z.dist)<=b.tol*2.2;
+  if(!approach)continue;
+  const key=`${b.sym}:${z.names[0]}:${Math.round(z.price)}:${inside?'in':'near'}`;
+  if(now-(state.alerts.attackSeen[key]||0)<30*60000)continue;
+  state.alerts.attackSeen[key]=now;save();
+  fireAlert(`attack:${key}:${Math.floor(now/1800000)}`,
+   `${inside?'⚡ IN ATTACK ZONE':'👀 Approaching zone'} — ${b.sym} ${amFmt(z.price)}`,
+   `${z.label} · ${z.names.join(' + ')} · ${amFmt(Math.abs(z.dist))} pts away. Plan: ${z.expPts} pts × ${z.micros} micros = ${money(z.reward)} if target hits, −${money(z.risk$)} if invalidated. Wait for confirmation — no trigger, no trade.`,
+   z.cls==='caution'?'warn':'hunt');
+ }
+}
+async function amLoad(full){
+ try{await Promise.all([amFetch('ES',full),amFetch('NQ',full)]);
+  for(const s of['ES','NQ']){const b=amBuild(s);if(b)AM.built[s]=b}
+  amRender();if(AM.built[AM.sym])amAlerts(AM.built[AM.sym]);
+ }catch(e){const g=$('#amGlance');if(g)g.textContent=' map unavailable — plan/journal unaffected'}
+}
+function amToggleZone(zi,scroll){const d=$('#amDetail'+zi);if(!d)return;d.hidden=!d.hidden;
+ if(scroll&&!d.hidden)d.closest('.amZone').scrollIntoView({behavior:'smooth',block:'center'})}
+$('#amZones').addEventListener('click',e=>{const c=e.target.closest('.amZone');if(c)amToggleZone(+c.dataset.zi,false)});
+$('#amCanvas').addEventListener('click',e=>{const b=AM.built[AM.sym];if(!b||!AM._y)return;
+ const r=e.currentTarget.getBoundingClientRect(),y=e.clientY-r.top;
+ const price=AM._y.lo+((AM._y.H-14-y)/(AM._y.H-28))*(AM._y.hi-AM._y.lo);
+ let best=-1,bd=1e18;b.zones.forEach((z,i)=>{const d=Math.abs(z.price-price);if(d<bd){bd=d;best=i}});
+ if(best>=0){const d=$('#amDetail'+best);if(d&&d.hidden)amToggleZone(best,true);else if(d)d.closest('.amZone').scrollIntoView({behavior:'smooth',block:'center'})}});
+$('#amES').addEventListener('click',()=>{AM.sym='ES';amRender()});
+$('#amNQ').addEventListener('click',()=>{AM.sym='NQ';amRender()});
+window.addEventListener('resize',()=>amDraw(AM.built[AM.sym]));
+amLoad(true);setInterval(()=>amLoad(false),60000);
+
+
 fillForm();alertSettingsSave();render();loadMarket();setInterval(render,30000);setInterval(loadMarket,300000);
 </script></body></html>
