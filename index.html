@@ -6177,12 +6177,26 @@ async function load(){if(_loadBusy)return;_loadBusy=true;
   /* Timeouts are load-bearing: a restarting seed service can leave a
    * fetch hanging indefinitely, which froze the page on "Loading live
    * snapshot" (Dec 28). Seed gets 8s, brief 4s, then fall back. */
-  if(MV_SEED_URL){try{r=await fetchT(MV_SEED_URL+'?v='+Date.now(),8000);if(!r.ok)r=null;}catch(e){r=null;}}
-  if(!r)r=await fetchT('data.json?v='+Date.now(),8000);
-  SEED=await r.json();
-  try{const br=await fetchT('https://seed-production-5efb4d15.up.railway.app/brief.json?v='+Date.now(),4000);
-   if(br.ok){const bj=await br.json();const db=SEED.payload&&SEED.payload.dayBrief;
-    if(db&&bj.markdown&&(bj.dateET||'')>=((db.dosBrief||{}).dateET||''))db.dosBrief=bj;}}
+  /* Self-heal vs stale seed replica (Dec 29: build-154 replica answered
+   * intermittently with 6-day-old seed -> Market Status 'stale', brief
+   * yesterday). Retry seed fetch, keep freshest payload.asOf. */
+  let _best=null;
+  for(let _try=0;_try<4&&MV_SEED_URL;_try++){
+   try{const _r=await fetchT(MV_SEED_URL+'?v='+Date.now()+'-'+_try,8000);
+    if(_r.ok){const _j=await _r.json();
+     const _as=(_j.payload&&_j.payload.asOf)||0;
+     if(!_best||_as>((_best.payload&&_best.payload.asOf)||0))_best=_j;
+     if(Date.now()-_as<180000)break;}}catch(e){}
+   await new Promise(res=>setTimeout(res,600));}
+  if(_best)SEED=_best;
+  else{r=await fetchT('data.json?v='+Date.now(),8000);SEED=await r.json();}
+  try{const _today=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+   for(let _bt=0;_bt<3;_bt++){
+    const br=await fetchT('https://seed-production-5efb4d15.up.railway.app/brief.json?v='+Date.now()+'-'+_bt,4000);
+    if(br.ok){const bj=await br.json();const db=SEED.payload&&SEED.payload.dayBrief;
+     if(db&&bj.markdown&&(bj.dateET||'')>=((db.dosBrief||{}).dateET||''))db.dosBrief=bj;
+     if((bj.dateET||'')>=_today)break;}
+    await new Promise(res=>setTimeout(res,600));}}
   catch(e){const db=SEED.payload&&SEED.payload.dayBrief;
    if(db&&db.dosBrief){db.dosBrief.stale=db.dosBrief.dateET!==new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
     if(db.dosBrief.stale)db.dosBrief.staleNote='Brief fetch failed — showing '+(db.dosBrief.dateET||'unknown date')+', not today.';}}
