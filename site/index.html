@@ -8850,9 +8850,19 @@ function confluenceRead(i,p,env){
    why=missing.length?'Missing: '+missing.join(', ')+'.':'No direction yet.';}
  return{sym,dir,light,headline,why,fams,passN};
 }
+window._confOpen=(()=>{try{return JSON.parse(localStorage.getItem('mv-conf-open')||'{}')}catch(e){return{}}})();
+window.toggleConf=sym=>{window._confOpen[sym]=!window._confOpen[sym];
+ try{localStorage.setItem('mv-conf-open',JSON.stringify(window._confOpen))}catch(e){}
+ render();};
 function confluencePanel(i,p,env){
  const r=confluenceRead(i,p,env);
+ const open=!!window._confOpen[r.sym];
  const col=r.light==='green'?'#4ade80':r.light==='red'?'#f87171':'#fbbf24';
+ const dot=r.light==='green'?'🟢':r.light==='red'?'🔴':'🟡';
+ const short=r.light==='green'?'PUSH '+(r.dir>0?'↑':'↓'):r.light==='red'?'SIT OUT':'WAIT'+(r.dir?' '+(r.dir>0?'↑':'↓'):'');
+ const chip=f=>{const c=f.state==='pass'?'#22c55e':f.state==='fail'?'#ef4444':f.state==='unavail'?'#64748b':'#475569';
+   const mark=f.state==='pass'?'✓':f.state==='fail'?'✕':f.state==='unavail'?'—':'○';
+   return `<span title="${f.name}: ${f.state}" style="display:inline-flex;align-items:center;gap:2px;font-family:ui-monospace,monospace;font-size:13px;font-weight:800;color:${c};border:1px solid ${c}55;background:${c}14;border-radius:7px;padding:2px 6px">${f.name[0]}${mark}</span>`;};
  const tile=f=>{const c=f.state==='pass'?'#22c55e':f.state==='fail'?'#ef4444':f.state==='unavail'?'#475569':'#f59e0b';
    const w=f.state==='pass'?100:f.state==='fail'?100:f.state==='unavail'?18:45;
    const mark=f.state==='pass'?'✓':f.state==='fail'?'✕':f.state==='unavail'?'—':'…';
@@ -8860,40 +8870,39 @@ function confluencePanel(i,p,env){
 <div class="row spread" style="gap:6px;flex-wrap:nowrap"><span style="white-space:nowrap"><b>${f.icon} ${f.name}</b></span><span style="color:${c};font-weight:900">${mark}</span></div>
 <div style="height:7px;background:rgba(148,163,184,.18);border-radius:99px;margin:5px 0"><div style="height:100%;width:${w}%;background:${c};border-radius:99px"></div></div>
 <div class="small mut" style="line-height:1.35">${esc(f.note)}</div></div>`;};
- return `<div class="inset" style="padding:12px 14px;border:2px solid ${col};display:flex;gap:14px;flex-wrap:wrap;align-items:stretch">
-<div style="flex:0 1 230px;min-width:190px;display:flex;flex-direction:column;justify-content:center">
-<div class="row" style="align-items:baseline;gap:10px"><span style="font-size:19px;font-weight:900">${esc(r.sym)}</span><span class="small mut">${r.passN}/5 families</span></div>
-<div style="font-size:23px;font-weight:900;color:${col};line-height:1.15;margin:4px 0">${r.headline}</div>
-<p class="small" style="margin:2px 0"><b>Why:</b> ${esc(r.why)}</p></div>
-<div style="flex:1 1 520px;min-width:min(100%,300px);display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:8px;align-content:stretch">
-${r.fams.map(tile).join('')}</div></div>`;
+ const detail=open?`<div style="margin-top:8px;border-top:1px solid rgba(148,163,184,.18);padding-top:8px">
+<p class="small" style="margin:0 0 8px"><b style="color:${col}">${r.headline}</b> · <b>Why:</b> ${esc(r.why)}</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:8px">${r.fams.map(tile).join('')}</div>
+<p class="small mut" style="margin:8px 0 0">L Location · T Trigger · F Flow · P Participation · C Context. Each family scored once so correlated readings can't manufacture green. Shadow only — no vote, no grade/size effect; graded before it earns weight.</p></div>`:'';
+ return `<div class="inset" style="padding:7px 12px;border:1.5px solid ${col}">
+<button type="button" onclick="toggleConf('${r.sym}')" aria-expanded="${open}" style="all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;cursor:pointer;-webkit-tap-highlight-color:transparent;padding:2px 0">
+<span style="font-size:16px;font-weight:900;min-width:34px">${esc(r.sym)}</span>
+<span style="font-size:16px">${dot}</span>
+<span style="font-size:16px;font-weight:900;color:${col};white-space:nowrap">${short}</span>
+<span style="display:inline-flex;gap:5px;flex-wrap:wrap">${r.fams.map(chip).join('')}</span>
+<span class="small mut" style="margin-left:auto;white-space:nowrap">${r.passN}/5 ${open?'▾':'▸'}</span>
+</button>${detail}</div>`;
+}
+function confluenceShell(panels,note){
+ return `<div class="card" id="confluence-card" style="padding:8px 14px">
+<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
+<span class="small mut" style="letter-spacing:.08em;font-weight:700">🚦 CONFLUENCE</span>
+<span class="small mut">shadow, no vote · tap a row for detail</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;padding-right:42px">${panels.join('')}</div>
+${note}</div>`;
 }
 function confluenceCard(p){
  const insts=(p.instruments||[]).filter(i=>i.symbol==='ES'||i.symbol==='NQ');
  if(!insts.length)return'';
  const panels=insts.map(i=>{try{return confluencePanel(i,p,p.environment)}catch(e){
-   return `<div class="inset" style="padding:10px 14px"><b>${esc(i.symbol)}</b> <span class="mut">Confluence read unavailable.</span></div>`}});
- return `<div class="card" id="confluence-card" style="padding:10px 14px">
-<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
-<span class="small mut" style="letter-spacing:.08em;font-weight:700">🚦 CONFLUENCE METER — LOCATION · TRIGGER · FLOW · PARTICIPATION · CONTEXT</span>
-<span class="small mut">shadow, no vote</span></div>
-<div class="small mut" style="margin:4px 0 8px">🟢 Green = all 5 agree, push with direction · 🟡 Yellow = wait, missing piece named · 🔴 Red = conflict/veto, sit out. ES/NQ flow unavailable, so ES/NQ cap at yellow for now.</div>
-<div style="display:flex;flex-direction:column;gap:10px">${panels.join('')}</div>
-<p class="small mut" style="margin:8px 0 2px">Each family scored once so correlated readings can't manufacture green. Shadow only — no vote, no grade/size effect; graded before it earns weight.</p>
-</div>`;
+   return `<div class="inset" style="padding:7px 12px"><b>${esc(i.symbol)}</b> <span class="mut">Confluence read unavailable.</span></div>`}});
+ return confluenceShell(panels,'<div class="mut" style="font-size:11px;margin-top:5px">ES/NQ flow unavailable, so ES/NQ cap at yellow for now.</div>');
 }
 function btcConfluenceCard(p){
  const i=p.btc&&p.btc.instrument;if(!i)return'';
  let panel;try{panel=confluencePanel(i,p,p.btc.environment)}catch(e){
-   panel='<div class="inset" style="padding:10px 14px"><b>BTC</b> <span class="mut">Confluence read unavailable.</span></div>';}
- return `<div class="card" id="confluence-card" style="padding:10px 14px">
-<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
-<span class="small mut" style="letter-spacing:.08em;font-weight:700">🚦 CONFLUENCE METER — LOCATION · TRIGGER · FLOW · PARTICIPATION · CONTEXT</span>
-<span class="small mut">shadow, no vote</span></div>
-<div class="small mut" style="margin:4px 0 8px">🟢 Green = all 5 agree, push with direction · 🟡 Yellow = wait, missing piece named · 🔴 Red = conflict/veto, sit out. BTC flow is live.</div>
-${panel}
-<p class="small mut" style="margin:8px 0 2px">Each family scored once so correlated readings can't manufacture green. Shadow only — no vote, no grade/size effect; graded before it earns weight.</p>
-</div>`;
+   panel='<div class="inset" style="padding:7px 12px"><b>BTC</b> <span class="mut">Confluence read unavailable.</span></div>';}
+ return confluenceShell([panel],'');
 }
 
 function springCard(p){
