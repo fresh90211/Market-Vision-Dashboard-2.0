@@ -7819,17 +7819,57 @@ function moveAlertCheck(p){try{const st=moveState(p);
   const title='⚡ BTC '+st.bucket.word+' — $100 move odds rising (vol $'+Math.round(st.rv60)+', 2026 rate '+st.bucket.rate+') · shadow';
   if(alertFire('move','BTC:'+st.bucket.word,title,'rise','BTC'))
    alertToast(title,'move');}catch(e){}}
+
+/* Move Clock (Fresh Dec 29 2026): minute-of-hour + hour timing from
+   2026 pull. Prior/anticipation only, shadow no vote, never direction,
+   never multiply clock% x card% (double-counts vol). */
+const MV_CLOCK_MIN=[39.4,37.7,38.3,37.8,39.9,39.4,38.2,35.6,35.5,32.9,37.1,38.5]; /* :00..:55 either15% */
+const MV_CLOCK_WD=[36.3,37.1,37.1,40.8,39.4,35.5,34.3,36.1,44.8,63.2,65.5,58.9,51.3,49.5,43.3,42.3,34.6,37.2,37.3,35.4,39.3,42.9,38.3,33.0];
+const MV_CLOCK_WE=[18.6,18.7,19.7,21.6,20.2,20.8,17.2,19.2,24.3,25.1,28.2,23.7,24.3,22.9,18.4,22.5,24.9,35.6,36.7,36.9,36.9,38.6,37.7,27.6];
+const MV_CLOCK_IMP=[90,96,90,100,99,90,87,96,117,174,179,147,127,121,105,105,96,108,112,104,114,117,108,90];
+const MV_CLOCK_TAIL=[3.8,4.2,3.6,4.7,4.6,3.5,3.1,4.3,7.6,17.0,18.7,13.1,9.0,8.4,5.8,5.6,5.0,6.0,7.1,5.1,6.8,7.2,5.6,3.8];
+function moveClock(){
+  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',minute:'numeric',hour12:false}).formatToParts(new Date());
+  const g=t=>parts.find(x=>x.type===t).value;
+  const dow=g('weekday'),hour=+g('hour')%24,min=+g('minute');
+  const wknd=(dow==='Sat'||dow==='Sun');
+  const hrRate=(wknd?MV_CLOCK_WE:MV_CLOCK_WD)[hour];
+  const tier=!wknd&&hour>=9&&hour<=11?'PEAK':hrRate>=42?'ACTIVE':hrRate<35?'QUIET':'NORMAL';
+  const tierColor=tier==='PEAK'?'#fbbf24':tier==='ACTIVE'?'#e879f9':tier==='QUIET'?'#64748b':'#a78bfa';
+  const seg=Math.floor(min/5);
+  const zone=(min>=20&&min<35)?'release window — moves start here more often (:20–:35 hottest)'
+    :(min>=50||min<5)?'release window — top-of-hour bar ahead/behind'
+    :(min>=45&&min<50)?'quietest decisions of the hour (:45)'
+    :'mid-hour — nothing special by the clock';
+  const segs=MV_CLOCK_MIN.map((r,k)=>{
+    const hot=r>=39,dead=r<34;
+    const bg=k===seg?'#fbbf24':hot?'rgba(232,121,249,.75)':dead?'rgba(100,116,139,.35)':'rgba(167,139,250,.45)';
+    return `<div title=":${String(k*5).padStart(2,'0')} — ${r}% in 2026" style="flex:1;height:${k===seg?26:16}px;background:${bg};border-radius:3px;${k===seg?'box-shadow:0 0 8px #fbbf24':''}"></div>`;}).join('');
+  let nextPeak='';
+  if(!wknd){const minsTo=(9*60)-(hour*60+min);
+    nextPeak=(hour>=9&&hour<=11)?'in the peak window now':minsTo>0?`peak 9 AM in ${Math.floor(minsTo/60)}h ${minsTo%60}m`:'peak window done today — next 9 AM';}
+  else nextPeak='weekend face — evenings run hottest';
+  const hh=((hour+11)%12)+1,ampm=hour<12?'AM':'PM';
+  return {tier,tierColor,html:`<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">
+<div class="row spread" style="align-items:center;gap:8px;flex-wrap:wrap"><span class="small" style="letter-spacing:.08em;font-weight:700">🕐 MOVE CLOCK — WHERE WE ARE IN THE HOUR</span>
+<span class="small" style="font-weight:800;color:${tierColor}">${tier} · ${hh}:${String(min).padStart(2,'0')} ${ampm} ET</span></div>
+<div style="display:flex;gap:3px;align-items:flex-end;margin:8px 0 2px">${segs}</div>
+<div class="row spread small mut"><span>:00</span><span>:15</span><span>:30</span><span>:45</span><span>:55</span></div>
+<p class="small" style="margin:6px 0 2px"><b>${zone}.</b> <span class="mut">This hour in 2026 (${wknd?'weekend':'weekday'}): ${hrRate}% moved $100+ in 15 min · typical $${MV_CLOCK_IMP[hour]} · ${MV_CLOCK_TAIL[hour]}% moved $300+. ${nextPeak}.</span></p>
+<p class="small mut" style="margin:2px 0">Clock = when to be alert, card = trigger. Timing never calls direction; don't multiply the two rates. 2026 history, shadow, no vote.</p></div>`};
+}
 function moveCard(p){
   const head=`<div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
 <span class="small mut" style="letter-spacing:.08em;font-weight:700">⚡ MOVE CARD — $100 MOVE IN NEXT 15 MIN?</span>
 <span class="small mut">shadow, no vote</span></div>`;
   const st=moveState(p);
   if(!st.bucket)return `<div class="card" id="move-card" style="padding:10px 14px">${head}
-<p class="small mut" style="margin:6px 0 2px">Not enough completed 5-minute candles yet (${st.bars}/14) — nothing faked. It fills in as the live feed builds history.</p></div>`;
+<p class="small mut" style="margin:6px 0 2px">Not enough completed 5-minute candles yet (${st.bars}/14) — nothing faked. It fills in as the live feed builds history.</p>${moveClock().html}</div>`;
   const{rv60,range60,prior15,volRatio,rsi,ext,bucket,session,surge}=st;
   const meter=`<div class="mvMoveMeter${bucket.level>=3?' hot':''}" role="img" aria-label="Move meter ${bucket.level+1} of 5 — ${bucket.word}">${[22,38,56,76,100].map((h,k)=>`<i class="${k<=bucket.level?'on':''}" style="height:${h}%"></i>`).join('')}</div>
 <div class="row spread small mut" style="margin-top:2px"><span>quiet</span><span>building</span><span>likely</span></div>`;
-  const banner=bucket.level>=3?`<div class="mvMoveBanner">⚡ ${bucket.word} — volatility expanding, $100 move odds rising. Direction not called.</div>`:'';
+  const clock=moveClock();
+  const banner=bucket.level>=3?`<div class="mvMoveBanner">⚡ ${bucket.word}${clock.tier==='PEAK'||clock.tier==='ACTIVE'?' IN '+clock.tier+' WINDOW':clock.tier==='QUIET'?' — quiet hour, moves rarer here':''} — volatility expanding, $100 move odds rising. Direction not called.</div>`:'';
   return `<div class="card" id="move-card" style="padding:10px 14px;border-color:${bucket.level>=3?'#c026d3':'var(--border)'}">${head}${banner}
 <div class="row" style="align-items:baseline;gap:12px;flex-wrap:wrap;margin:6px 0 2px">
 <span style="font-size:24px;font-weight:900;color:${bucket.color}">${bucket.word}</span>
@@ -7844,6 +7884,7 @@ ${meter}
 <div class="kv"><span>Stretch</span><span class="v" style="font-family:inherit">${ext?ext.label:'building 4-hour history'}</span></div>
 </div>
 ${ext?`<p class="small" style="margin:8px 0 2px"><b>Direction: ${ext.tilt}.</b> <span class="mut">${ext.why}. Tilts are small — this card says a move is coming, not which way.</span></p>`:''}
+${clock.html}
 <p class="small mut" style="margin:4px 0 2px">Quiet coils did not precede $100 moves in 2026 — expansion follows expansion. Live Hyperliquid perp candles, completed 5-min bars · shadow, no vote, no size effect.</p>
 </div>`;
 }
