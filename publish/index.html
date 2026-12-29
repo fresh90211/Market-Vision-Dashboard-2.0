@@ -5740,9 +5740,14 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     var dayStart = E.etWallToMs(E.etParts(now).y, E.etParts(now).m, E.etParts(now).d, 0, 0);
     var dayC = btcC.filter(function (c) { return c.t >= dayStart; });
     if (dayC.length < 30) dayC = btcC.slice(-720);
-    var c1 = dayC.slice(-90);
+    /* BTC trades 24/7 — chart/absorption candles must cross ET midnight.
+       Day-truncating c1 left only 30-39 candles at 12:30-12:39 AM ET,
+       under the Absorption Meter's 40-candle floor ("Not enough candles
+       yet" Dec 29 12:36 AM, was fine before midnight). dayC still drives
+       bounce/zones; c1/candles5m take the rolling window. Self-heals. */
+    var c1 = btcC.slice(-90);
     btc.candles1m = c1.map(function (c) { return [c.t, c.o, c.h, c.l, c.c, c.v || 0]; });
-    btc.candles5m = X.agg5(dayC).slice(-72)
+    btc.candles5m = X.agg5(btcC.slice(-720)).slice(-72)
       .map(function (c) { return [c.t, round2(c.o), round2(c.h), round2(c.l), round2(c.c), c.v || 0]; });
     var closes = c1.map(function (c) { return c.c; });
     btc.emaSeries9 = emaSeries(closes, 9); btc.emaSeries21 = emaSeries(closes, 21);
@@ -7346,7 +7351,12 @@ function springPriorEpisodes(key,sym){
    Standalone grader/logger: spring_meter_logger.py -> spring_meter_log.json */
 function btcSpring(i,p){
  const px=livePx.BTC||i?.price;
- const c1=(i?.candles1m||[]).filter(c=>Array.isArray(c)&&c.length>=5&&isFinite(+c[4]));
+ let c1=(i?.candles1m||[]).filter(c=>Array.isArray(c)&&c.length>=5&&isFinite(+c[4]));
+ if(c1.length<40){ /* self-heal: rolling windows cross midnight/session cuts */
+  const alt=(i?._moveCandles||i?._reversionCandles||[])
+   .map(c=>Array.isArray(c)?c:[c.t,c.o,c.h,c.l,c.c,c.v||0])
+   .filter(c=>c.length>=5&&isFinite(+c[4]));
+  if(alt.length>c1.length)c1=alt.slice(-90);}
  if(!px||c1.length<40)return null;
  const trig=c1.slice(-3), coil=c1.slice(-18,-3), prior=c1.slice(-63,-18);
  if(coil.length<12||prior.length<20)return null;
@@ -7445,7 +7455,8 @@ function btcSpringLog(s){
 }
 function btcSpringHtml(i,p){
  const s=btcSpring(i,p);window._btcSpring=s;
- if(!s)return `<div style="margin-top:10px"><div class="lbl">Absorption Meter · shadow, no vote</div><div class="mut">Not enough candles yet.</div></div>`;
+ if(!s){const n=Math.max((i?.candles1m||[]).length,(i?._moveCandles||[]).length);
+  return `<div style="margin-top:10px"><div class="lbl">Absorption Meter · shadow, no vote</div><div class="mut">Not enough candles yet (${n}/40) — fills in as the live feed builds history, nothing faked.</div></div>`;}
  const log=btcSpringLog(s);
  const graded=log.filter(e=>e.grade15),hits=graded.filter(e=>e.grade15.hit).length;
  const color=s.state.indexOf('SPRINGING')===0?'#4ade80':s.state.indexOf('LOADED')===0?'#fbbf24'
