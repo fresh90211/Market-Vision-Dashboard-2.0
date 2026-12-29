@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market Vision — Trading Plan</title>
+<style>
+:root{--bg:#0a0e14;--surface:#11161f;--tx:#e6edf3;--dim:#8b98a9;--border:#1e2735;--accent:#22d3ee;--green:#4ade80;--amber:#fbbf24;--red:#f87171;--purple:#a78bfa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:12px 16px 40px}
+.wrap{max-width:1180px;margin:auto}.card{background:linear-gradient(180deg,#131a26,#10151f);border:1px solid var(--border);border-radius:14px;padding:16px 18px;box-shadow:0 6px 24px rgba(0,0,0,.35);margin:12px 0}
+h1{font-size:24px;margin:0}h2.ph{font-size:12px;text-transform:uppercase;letter-spacing:.16em;color:var(--dim);margin:0 0 12px;padding-left:10px;border-left:3px solid var(--accent)}
+.mut{color:var(--dim)}.small{font-size:12px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.spread{justify-content:space-between}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+.tile{background:rgba(0,0,0,.3);border:1px solid var(--border);border-radius:10px;padding:11px}.tile b{display:block;font-size:20px}.tile span{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+button,input,select,textarea{background:rgba(0,0,0,.3);border:1px solid var(--border);color:var(--tx);border-radius:8px;padding:8px;font:inherit}button{cursor:pointer;color:var(--accent)}button:hover{border-color:var(--accent)}
+label{display:block;color:var(--dim);font-size:12px;margin:8px 0 3px}input,select,textarea{width:100%}textarea{min-height:64px;resize:vertical}
+.chip{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:800;border:1px solid var(--border)}
+#traffic{font-size:26px;font-weight:900;letter-spacing:.02em}.green{color:var(--green)}.amber{color:var(--amber)}.red{color:var(--red)}.purple{color:var(--purple)}
+#abnormal{display:none;background:#451a03;border:2px solid #f59e0b;color:#fde68a;border-radius:14px;padding:14px 16px;margin:12px 0}
+.phase{display:grid;grid-template-columns:92px 1fr 78px;gap:10px;padding:11px;border:1px solid var(--border);border-left:6px solid var(--dim);border-radius:10px;margin:8px 0;background:rgba(0,0,0,.22)}
+.phase.active{outline:2px solid var(--accent);background:rgba(34,211,238,.08)}.phase .time{font-weight:900}.phase .name{font-weight:900}.phase .size{text-align:right;font-weight:900}
+.p-amber{border-left-color:var(--amber)}.p-green{border-left-color:var(--green)}.p-blue{border-left-color:#38bdf8}.p-red{border-left-color:var(--red)}.p-purple{border-left-color:var(--purple)}
+table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:6px;border-bottom:1px solid var(--border);text-align:right}th:first-child,td:first-child{text-align:left}
+.bar{display:flex;height:12px;border-radius:4px;overflow:hidden;min-width:90px}.bar i{display:block}.solid{background:#22c55e}.mixed{background:#f59e0b}.chop{background:#ef4444}
+.log{border-top:1px solid var(--border);padding:8px 0}.danger{color:var(--red)}a{color:var(--accent)}
+#alertBanner{position:fixed;left:50%;top:18px;transform:translate(-50%,-140%);z-index:9999;width:min(680px,94vw);padding:18px 20px;border-radius:16px;border:3px solid var(--accent);background:#0b1220;color:var(--tx);box-shadow:0 0 0 4px rgba(34,211,238,.18),0 18px 60px rgba(0,0,0,.65);transition:transform .35s ease}
+#alertBanner.show{transform:translate(-50%,0);animation:alertPulse 1s ease-in-out 4}
+#alertBanner h2{margin:0 34px 4px 0;font-size:24px}#alertBanner.warn{border-color:var(--amber)}#alertBanner.danger{border-color:var(--red)}#alertBanner.hunt{border-color:var(--green)}
+#alertClose{position:absolute;right:10px;top:10px}.alertGlow{animation:bodyGlow 1s ease-in-out 4}
+@keyframes alertPulse{50%{box-shadow:0 0 0 10px rgba(34,211,238,.28),0 18px 60px rgba(0,0,0,.65)}}
+@keyframes bodyGlow{50%{box-shadow:inset 0 0 90px rgba(34,211,238,.45)}}
+/* Attack Map v1 (Fresh Dec 29 2026) — shadow/display only */
+.amHead{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.amToggle button.on{background:rgba(34,211,238,.18);border-color:var(--accent);color:var(--tx);font-weight:900}
+#amCanvas{width:100%;height:360px;display:block;background:rgba(0,0,0,.35);border:1px solid var(--border);border-radius:10px}
+.amLegend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--dim);margin:8px 0}
+.amLegend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+.amZone{border:1px solid var(--border);border-left:6px solid var(--dim);border-radius:10px;padding:10px 12px;margin:8px 0;background:rgba(0,0,0,.22)}
+.amZone.long{border-left-color:var(--green)}.amZone.short{border-left-color:var(--red)}.amZone.magnet{border-left-color:var(--purple)}.amZone.caution{border-left-color:var(--amber)}
+.amZone .top{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;justify-content:space-between}
+.amZone .px{font-size:19px;font-weight:900}.amSize{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:13px}
+.amSize b{font-size:16px}.amGlance{font-weight:800}
+details.amWrap>summary{cursor:pointer;list-style:none}details.amWrap>summary::-webkit-details-marker{display:none}
+@media(max-width:640px){body{padding:8px}.phase{grid-template-columns:72px 1fr}.phase .size{grid-column:2;text-align:left}.grid2{grid-template-columns:1fr}#amCanvas{height:320px}}
+</style></head><body><div class="wrap">
+<div class="card"><div class="row spread"><div><h1>Market Vision <span style="color:var(--accent)">Trading Plan</span></h1>
+<div class="mut">Capital-protection console · session map · cooldowns · adherence journal</div></div>
+<div style="text-align:right"><b id="clock">— ET</b><div class="mut small">Planning tool — not financial advice; no outcome guaranteed</div></div></div>
+<p class="small mut">No login. Your name, plan, and journal are remembered in this browser’s localStorage on this device only; they will not automatically appear on another phone/computer. Export/import below can move the plan manually.</p></div>
+
+<div id="abnormal"></div>
+<div id="alertBanner" role="alert" aria-live="assertive"><button id="alertClose" aria-label="Dismiss alert">×</button><h2 id="alertTitle"></h2><div id="alertMsg"></div><div class="small mut" id="alertMeta"></div></div>
+<section class="card"><h2 class="ph">Alerts — sound + visual</h2><div class="row">
+<button id="enableAlerts" type="button">🔔 Enable Alerts</button><button id="testAlert" type="button">Test alert</button>
+<label style="margin:0"><input id="muteAlerts" type="checkbox" style="width:auto"> Mute sound (visual stays on)</label>
+<label style="margin:0">Volume <input id="alertVolume" type="range" min="0" max="1" step="0.05" style="width:130px;vertical-align:middle"></label>
+<span id="alertStatus" class="small mut"></span></div>
+<p class="small mut">Opt-in because browsers require a user gesture for audio. Distinct WebAudio tones, large animated banner, status glow, and mobile vibration where supported. Events are deduped per day/state and synced to the main Market Vision dashboard in this browser: if the plan is enabled, the same banner appears there too, with sound played once by the visible/priority tab.</p></section>
+
+<section class="card"><h2 class="ph">Capital Protection Console</h2>
+<div class="row spread"><div><div id="traffic">—</div><div id="trafficWhy" class="mut"></div></div>
+<div class="tile" style="min-width:170px"><span>Suggested size multiplier</span><b id="sizeMult">—</b><div class="small mut">Inside your preset max risk — never above it.</div></div></div>
+<div class="grid" id="metrics" style="margin-top:12px"></div></section>
+
+<section class="card"><details class="amWrap" id="amWrap" open>
+<summary><h2 class="ph" style="display:inline-block;margin:0">🗺 Attack Map — zones, size &amp; goal path</h2>
+<span class="amGlance small" id="amGlance"> loading levels…</span> <span class="mut small">tap to collapse</span></summary>
+<div class="amHead" style="margin:12px 0 4px">
+<div class="amToggle"><button type="button" id="amES" class="on">ES</button> <button type="button" id="amNQ">NQ</button></div>
+<div class="small mut" id="amMeta">Loading ES levels from recent sessions…</div> <button type="button" id="amRetry" hidden>Retry map</button></div>
+<canvas id="amCanvas" aria-label="Attack Map chart with color-coded zones"></canvas>
+<div class="amLegend">
+<span><i style="background:rgba(74,222,128,.55)"></i>Attack long</span>
+<span><i style="background:rgba(248,113,113,.55)"></i>Attack short</span>
+<span><i style="background:rgba(167,139,250,.55)"></i>Magnet / node</span>
+<span><i style="background:rgba(251,191,36,.55)"></i>Caution / trap</span>
+<span><i style="background:rgba(139,152,169,.35)"></i>No-trade middle</span>
+<span><i style="background:rgba(34,211,238,.25)"></i>Reasonable range</span></div>
+<div id="amGoal" class="small"></div>
+<div id="amZones"></div>
+<p class="small mut">Shadow/display only — no vote, grade, or size change on the main dashboard, and nothing here places a trade. Zones are a plan, not a promise: only attack when price reaches a zone <b>and</b> live confirmation shows (absorption, reclaim, break-and-retest, confluence). Middle of the map = sit on hands. Expected points are a conservative haircut of the median historical reaction where history exists — never guaranteed. ES/NQ flow is unavailable currently; levels are proxy-based estimates, so confirm the exact level on your chart. Alerts fire in-page (and sync to the main dashboard) when price enters or approaches a zone, if alerts are enabled above.</p>
+</details></section>
+
+<section class="grid2">
+<div class="card"><h2 class="ph">Pre-session Market Vision read</h2><div id="marketRead" class="small">Loading data.json…</div></div>
+<div class="card"><h2 class="ph">Today’s commitment</h2><div id="commitment" class="small"></div>
+<p class="small mut">Defaults are uncalibrated discipline priors, not proven edge. Tune them from your journal, not from one emotional session.</p></div>
+</section>
+
+<section class="card"><h2 class="ph">Refined session map — live confirmation overrides the clock</h2><div id="sessionMap"></div>
+<p class="small mut">Normal-rhythm map for common days. Catalysts, extreme volume/range, or a runaway trend can make today abnormal; the banner above flags that heuristic and downgrades permission/size.</p></section>
+
+<section class="card"><h2 class="ph">Report-card evidence — honest small sample</h2>
+<p class="small mut">Six report-card days, Dec 14–21, ES + NQ, 12 observations per 30-minute window. ES/NQ are correlated, so this is guidance, not a law. Solid = efficiency ≥0.35 and |net| ≥0.5× ORB range. Chop = efficiency &lt;0.18 and range &lt;0.9× ORB range.</p>
+<div style="overflow:auto"><table><thead><tr><th>Window ET</th><th>Solid</th><th>Mixed</th><th>Chop</th><th>Mix</th><th>Read</th></tr></thead><tbody id="evidence"></tbody></table></div>
+<p class="small">Key reads: 9:30–10:00 had 0 chop but includes ORB formation; 10:00 confirmation can still produce major ORB plays; noon was chop-heaviest (7/12); 1:00 turnaround needs a lunch fade + reclaim; 3:30 had most solid windows (4) and heavy chop (5).</p></section>
+
+<section class="card"><h2 class="ph">Editable plan</h2><form id="planForm">
+<div class="grid">
+<div><label>Trader name</label><input name="name" autocomplete="name"></div>
+<div><label>Bankroll / account equity ($)</label><input name="bankroll" type="number" step="any"></div>
+<div><label>Daily goal ($)</label><input name="goal" type="number" step="any"></div>
+<div><label>Soft stop ($ loss)</label><input name="softStop" type="number" step="any"></div>
+<div><label>Hard stop ($ loss)</label><input name="hardStop" type="number" step="any"></div>
+<div><label>Max risk / trade ($)</label><input name="maxRisk" type="number" step="any"></div>
+<div><label>Giveback allowed from peak (%)</label><input name="givebackPct" type="number" step="any"></div>
+<div><label>Max trades / day</label><input name="maxTrades" type="number" min="1"></div>
+<div><label>Max trades before lunch</label><input name="maxPreLunch" type="number" min="0"></div>
+<div><label>Cooldown after any trade (min)</label><input name="cooldownAny" type="number" min="0"></div>
+<div><label>Cooldown after a loss (min)</label><input name="cooldownLoss" type="number" min="0"></div>
+<div><label>Expected day type</label><select name="dayType"><option>Unknown</option><option>Trend</option><option>Range</option><option>Event / volatile</option><option>Chop</option><option>Thin / holiday</option></select></div>
+</div>
+<div class="grid2">
+<div><label>Allowed instruments</label><input name="instruments"></div>
+<div><label>Allowed setups</label><input name="setups"></div>
+<div><label>No-trade conditions</label><textarea name="noTrade"></textarea></div>
+<div><label>If–then rules</label><textarea name="ifThen"></textarea></div>
+</div>
+<h2 class="ph" style="margin-top:18px">Futures guardrails</h2>
+<div class="grid">
+<div><label>Max contracts (all correlated exposure)</label><input name="maxContracts" type="number" step="any"></div>
+<div><label>Typical stop distance (points)</label><input name="stopPoints" type="number" step="any"></div>
+<div><label>Flat-by time ET</label><input name="flatBy" type="time"></div>
+<div><label>MOC permission</label><select name="moc"><option>Planned only</option><option>Allowed</option><option>Not allowed</option></select></div>
+</div>
+<p class="small mut">Size from stop distance × point value × contracts. ES + NQ in the same direction is correlated exposure, not diversification. No new risk inside your news blackout; do not chase an ORB after its 1× extension as if it were still the ORB play. MOC is a separate planned window, flat by 3:55–3:56 PM ET.</p>
+<h2 class="ph" style="margin-top:18px">Options guardrails</h2>
+<div class="grid">
+<div><label>0DTE permission</label><select name="zeroDte"><option>Separate permission required</option><option>Allowed</option><option>Not allowed</option></select></div>
+<div><label>Minimum DTE (non-0DTE)</label><input name="minDte" type="number"></div>
+<div><label>Delta range</label><input name="deltaRange"></div>
+<div><label>IV rule</label><input name="ivRule"></div>
+<div><label>Liquidity rule</label><input name="liquidityRule"></div>
+<div><label>Portfolio Greeks limit</label><input name="greeksRule"></div>
+</div>
+<p class="small mut">Size options by maximum loss, not premium paid alone. Check IV, DTE, delta, spread/open interest, and portfolio delta/gamma/theta/vega before entry. Short options require an assignment, expiration, margin, dividend, and pin-risk plan. Avoid judging options prices in the first 15 minutes when spreads/pricing can be out of whack.</p>
+<div class="row"><button type="submit">Save plan</button><button type="button" id="exportBtn">Export plan + journal</button><label style="margin:0">Import <input id="importFile" type="file" accept="application/json" style="width:auto"></label><span id="saveMsg" class="mut small"></span></div>
+</form></section>
+
+<section class="grid2">
+<div class="card"><h2 class="ph">Log a closed trade</h2><form id="tradeForm">
+<div class="grid">
+<div><label>Instrument</label><input name="instrument" required placeholder="ES / NQ / SPY options"></div>
+<div><label>Setup</label><input name="setup" required placeholder="ORB / VWAP / turnaround"></div>
+<div><label>Grade</label><select name="grade"><option>A</option><option>B</option><option>C</option></select></div>
+<div><label>P&amp;L ($)</label><input name="pnl" type="number" step="any" required></div>
+<div><label>Followed plan?</label><select name="followed"><option value="yes">Yes</option><option value="no">No — override</option></select></div>
+</div>
+<label>Override reason (required if plan was not followed)</label><textarea name="overrideReason" placeholder="Type the real reason before this counts as an override."></textarea>
+<button type="submit">Add to journal</button> <span id="tradeMsg" class="small mut"></span></form></div>
+<div class="card"><h2 class="ph">Journal &amp; adherence</h2><div id="journalSummary"></div><div id="journal"></div>
+<button id="clearToday" type="button">Clear today’s journal</button></div>
+</section>
+
+<section class="card"><h2 class="ph">Best-practice checklist</h2><div class="grid2 small">
+<div><b>Before the open</b><ul><li>Set risk budget, windows, setups, and no-trade conditions.</li><li>Read environment, Daily Brief, catalysts, and expected volume landscape.</li><li>Write if–then rules: “If I lose twice, then I stop for 30 minutes.”</li><li>Decide what would make today abnormal before price forces the question.</li></ul></div>
+<div><b>During the session</b><ul><li>Every trade consumes budget; adds/re-entries count unless preplanned inside one capped risk.</li><li>Cooldown after wins and losses; longer after losses.</li><li>Final trade is A-only. Lunch/afternoon boredom is not a setup.</li><li>Protect peak P&amp;L with a giveback rule, not only a loss stop.</li></ul></div>
+<div><b>After the close</b><ul><li>Grade adherence separately from P&amp;L.</li><li>A profitable rule break is still a process failure.</li><li>Review P&amp;L by window, grade, setup, trade number, and override status.</li><li>Change thresholds from accumulated journal evidence, not one day.</li></ul></div>
+<div><b>Hard boundaries</b><ul><li>Analysis only; this page never executes or connects for execution.</li><li>Size multiplier can only reduce your preset max risk.</li><li>Overrides require a typed reason.</li><li>When budget, stop, giveback, or cooldown says done: protect the day.</li></ul></div>
+</div></section>
+<p class="small mut"><a href="index.html">← Market Vision dashboard</a> · <a href="report-cards/">Report Cards</a> · <a href="earnings.html">Earnings Playbook</a></p>
+</div>
+<script>
+'use strict';
+const KEY='mvTradingPlanV1',EVENT_KEY='mvTradingPlanAlertEventV1',CLAIM_KEY='mvTradingPlanSoundClaimV1',CHANNEL='mv-trading-plan-v1';
+const TAB_ID='plan-'+Math.random().toString(36).slice(2)+Date.now().toString(36);
+const bc=('BroadcastChannel'in window)?new BroadcastChannel(CHANNEL):null;let applyingRemote=false,lastSyncJson='';
+const defaults={name:'',bankroll:5000,goal:500,softStop:150,hardStop:300,maxRisk:100,givebackPct:40,maxTrades:3,maxPreLunch:2,cooldownAny:10,cooldownLoss:20,dayType:'Unknown',instruments:'ES, NQ, MES, MNQ, SPY/QQQ options',setups:'ORB confirmation, VWAP reclaim/reject, pullback, 1 PM turnaround, planned MOC',noTrade:'Major release blackout; stale data; setup not in plan; emotional/revenge state; budget or cooldown exhausted.',ifThen:'If I lose twice, then I stop for 30 minutes. If I hit my goal, then I protect gains and only take A setups. If lunch chops, then I sit on my hands.',maxContracts:10,stopPoints:5,flatBy:'15:56',moc:'Planned only',zeroDte:'Separate permission required',minDte:1,deltaRange:'0.25–0.60 absolute',ivRule:'No buying inflated IV into event without a plan',liquidityRule:'Tight spread and adequate open interest/volume',greeksRule:'Check portfolio delta/gamma/theta/vega before adding'};
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let state;try{state=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){state={}}
+state.plan={...defaults,...(state.plan||{})};state.journal=Array.isArray(state.journal)?state.journal:[];
+let market=null,abnormalReasons=[];
+state.alerts={enabled:false,muted:false,volume:.7,seen:{},lastPhase:null,lastPhaseDate:null,orbStates:{},cooldownActive:null,...(state.alerts||{})};
+let audioCtx=null,alertTimer=null;const seenEventIds=new Set();
+function alertSettingsSave(broadcast=true){save(broadcast);$('#muteAlerts').checked=!!state.alerts.muted;$('#alertVolume').value=state.alerts.volume;$('#alertStatus').textContent=state.alerts.enabled?(state.alerts.muted?'Alerts on · sound muted · visual active on plan + main dashboard':'Alerts on · sound + visual active on plan + main dashboard'):'Alerts off — tap Enable Alerts (browser requires a gesture for sound).'}
+function publishState(){if(bc&&!applyingRemote)bc.postMessage({type:'state',source:TAB_ID,at:Date.now()})}
+function claimSound(event){if(!state.alerts.enabled||state.alerts.muted)return false;
+ const delay=document.hidden?300:90; // main dashboard (visible, priority 0) claims first; plan is fallback so sound plays once
+ setTimeout(()=>{try{const cur=JSON.parse(localStorage.getItem(CLAIM_KEY)||'null');if(cur&&cur.id===event.id)return;
+  localStorage.setItem(CLAIM_KEY,JSON.stringify({id:event.id,tab:TAB_ID,at:Date.now()}));
+  const verify=JSON.parse(localStorage.getItem(CLAIM_KEY)||'null');if(verify&&verify.id===event.id&&verify.tab===TAB_ID)playTone(event.kind)}catch(e){playTone(event.kind)}},delay);return true}
+function showAlertEvent(event){if(!event||seenEventIds.has(event.id))return false;seenEventIds.add(event.id);
+ const b=$('#alertBanner');b.className='show '+(event.kind||'info');$('#alertTitle').textContent=event.title;$('#alertMsg').textContent=event.msg;$('#alertMeta').textContent=(event.meta||etParts().label)+' · Trading Plan alert · synced to main dashboard';
+ document.body.classList.remove('alertGlow');void document.body.offsetWidth;document.body.classList.add('alertGlow');
+ claimSound(event);if(navigator.vibrate)navigator.vibrate(event.kind==='danger'?[180,80,180,80,260]:event.kind==='hunt'?[120,60,180]:[140]);
+ clearTimeout(alertTimer);alertTimer=setTimeout(()=>b.classList.remove('show'),12000);return true}
+function emitAlertEvent(event){showAlertEvent(event);try{localStorage.setItem(EVENT_KEY,JSON.stringify(event))}catch(e){}
+ if(bc)bc.postMessage({type:'alert',source:TAB_ID,event})}
+function reloadRemoteState(){let remote;try{remote=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return}
+ applyingRemote=true;state.plan={...defaults,...(remote.plan||{})};state.journal=Array.isArray(remote.journal)?remote.journal:[];
+ state.alerts={enabled:false,muted:false,volume:.7,seen:{},lastPhase:null,lastPhaseDate:null,orbStates:{},cooldownActive:null,...(remote.alerts||{})};state.sync=remote.sync||state.sync;
+ const editing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||'');
+ if(!editing)fillForm();alertSettingsSave(false);render();applyingRemote=false}
+if(bc)bc.onmessage=e=>{const m=e.data||{};if(m.source===TAB_ID)return;if(m.type==='alert')showAlertEvent(m.event);else if(m.type==='state')reloadRemoteState()};
+window.addEventListener('storage',e=>{if(e.key===EVENT_KEY&&e.newValue){try{showAlertEvent(JSON.parse(e.newValue))}catch(err){}}else if(e.key===KEY)reloadRemoteState()});
+function ensureAudio(){if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();return audioCtx}
+function playTone(kind){if(!state.alerts.enabled||state.alerts.muted)return;try{const ctx=ensureAudio(),vol=Math.max(0,Math.min(1,+state.alerts.volume||0))*.25;
+ const seq=kind==='hunt'?[[660,0],[880,.16],[1174,.32]]:kind==='danger'?[[392,0],[330,.18],[262,.36]]:kind==='warn'?[[740,0],[740,.22]]:[[587,0],[784,.18]];
+ for(const[f,delay]of seq){const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+delay;o.type=kind==='danger'?'sawtooth':'sine';o.frequency.value=f;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(.0001,vol),t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.28);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.3)}}catch(e){console.warn('alert audio unavailable',e)}}
+function fireAlert(key,title,msg,kind='info',force=false){if(!state.alerts.enabled&&!force)return false;const day=etParts().date,dedupe=day+':'+key;
+ if(!force&&state.alerts.seen[dedupe])return false;if(!force){state.alerts.seen[dedupe]=Date.now();save()}
+ const event={id:force?dedupe+':'+Date.now()+':'+TAB_ID:dedupe,key,title,msg,kind,at:Date.now(),meta:etParts().label,source:TAB_ID};
+ emitAlertEvent(event);return true}
+$('#alertClose').addEventListener('click',()=>$('#alertBanner').classList.remove('show'));
+$('#enableAlerts').addEventListener('click',()=>{state.alerts.enabled=true;ensureAudio();alertSettingsSave();fireAlert('test','🔔 Alerts enabled','Sound + visual alerts are active. Session, ORB, budget, cooldown, stop, giveback, turnaround, abnormal-day, and MOC events will announce here.','hunt',true)});
+$('#testAlert').addEventListener('click',()=>{if(!state.alerts.enabled){state.alerts.enabled=true;ensureAudio();alertSettingsSave()}fireAlert('test','🧪 Test alert','Distinct tone, animated banner, glow, and vibration check. Visual remains clear even when muted.','info',true)});
+$('#muteAlerts').addEventListener('change',e=>{state.alerts.muted=e.target.checked;alertSettingsSave()});
+$('#alertVolume').addEventListener('input',e=>{state.alerts.volume=+e.target.value;alertSettingsSave()});
+const money=n=>(n<0?'-$':'$')+Math.abs(+n||0).toLocaleString(undefined,{maximumFractionDigits:2});
+function save(broadcast=true){localStorage.setItem(KEY,JSON.stringify(state));if(broadcast)publishState()}
+function etParts(d=new Date()){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',weekday:'short'}).formatToParts(d);const g=t=>p.find(x=>x.type===t)?.value;return{date:`${g('year')}-${g('month')}-${g('day')}`,mins:(+g('hour'))*60+(+g('minute')),weekday:g('weekday'),label:d.toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',second:'2-digit'})+' ET'}}
+const phases=[
+{start:570,end:585,time:'9:30–9:45',name:'CAUTIOUS / SELECTIVE — ORB FORMING',cls:'p-amber',mult:.5,label:'0–50%',desc:'ORB forming. Watch pump-fakes, mark levels, avoid bad options pricing/spreads. No drastic move unless preplanned.'},
+{start:585,end:630,time:'9:45–10:30',name:'ORB HUNT',cls:'p-green',mult:1,label:'100%',desc:'Hunt only after two healthy confirmation candles; then follow volume/crowd. If unconfirmed, stay armed beyond 10:30 rather than forcing it.'},
+{start:630,end:660,time:'10:30–11:00',name:'REACTION / COOL OFF',cls:'p-blue',mult:.5,label:'50%',desc:'Possible mean-reversion/dead-cat bounce at predefined levels, smaller. Then cooldown—no emotional chain trades.'},
+{start:660,end:690,time:'11:00–11:30',name:'LATE-MORNING SELECTIVE',cls:'p-amber',mult:.75,label:'50–100%',desc:'Report cards were stronger here. Do not kill a confirmed trend just because lunch is near; still require structure.'},
+{start:690,end:780,time:'11:30–1:00',name:'EURO CLOSE / LUNCH — SIT HANDS',cls:'p-red',mult:.25,label:'0–50%',desc:'Sit on hands or A-only. Noon was the clearest chop pocket; boredom is not a setup.'},
+{start:780,end:810,time:'1:00–1:30',name:'TURNAROUND WATCH',cls:'p-purple',mult:.75,label:'50–100%',desc:'Hunt only if lunch faded/chopped down AND buyers reclaim structure: higher low, VWAP/EMA reclaim, pressure/breadth flip.'},
+{start:810,end:900,time:'1:30–3:00',name:'SELECTIVE / PROTECT',cls:'p-amber',mult:.5,label:'0–50%',desc:'Mostly mixed/chop in report cards. Protect gains; no make-back or boredom trades.'},
+{start:900,end:960,time:'3:00–4:00',name:'POWER HOUR / MOC',cls:'p-green',mult:.75,label:'50–100%',desc:'Volume returns, but 3:30 was both solid and chop-heavy. Confirmed hunt or protect; MOC only if planned, flat 3:55–3:56.'}];
+function currentPhase(mins){return phases.find(p=>mins>=p.start&&mins<p.end)||null}
+const evidence=[['9:30',3,9,0,'ORB forming; cautious'],['10:00',1,5,6,'ORB decision window'],['10:30',1,9,2,'Selective'],['11:00',2,8,2,'Selective'],['11:30',3,7,2,'Late-morning / Euro caution'],['12:00',1,4,7,'Sit hands'],['12:30',1,7,4,'Lunch selective'],['1:00',0,8,4,'Turnaround only if fade+reclaim'],['1:30',2,5,5,'Selective'],['2:00',0,9,3,'Selective'],['2:30',1,5,6,'Sit / A-only'],['3:00',0,8,4,'Power-hour selective'],['3:30',4,3,5,'Hunt confirmed / protect']];
+function todayTrades(){const d=etParts().date;return state.journal.filter(t=>t.dateET===d).sort((a,b)=>a.at-b.at)}
+function stats(){const tr=todayTrades(),pnl=tr.reduce((s,t)=>s+(+t.pnl||0),0);let run=0,peak=0;for(const t of tr){run+=+t.pnl||0;peak=Math.max(peak,run)}
+ const pre=tr.filter(t=>t.minsET<690).length,last=tr[tr.length-1];let cooldownUntil=0;
+ if(last){const mins=(+last.pnl<0?+state.plan.cooldownLoss:+state.plan.cooldownAny)||0;cooldownUntil=last.at+mins*60000}
+ const giveback=peak>0?peak-pnl:0,givebackLimit=peak*(+state.plan.givebackPct||0)/100;
+ return{tr,pnl,peak,giveback,givebackLimit,pre,last,cooldownUntil,adherence:tr.length?Math.round(100*tr.filter(t=>t.followed).length/tr.length):null}}
+function render(){
+ const now=etParts(),ph=currentPhase(now.mins),st=stats(),p=state.plan;$('#clock').textContent=now.label;
+ $('#sessionMap').innerHTML=phases.map(x=>`<div class="phase ${x.cls} ${ph===x?'active':''}"><div class="time">${x.time}</div><div><div class="name">${x.name}${ph===x?' · NOW':''}</div><div class="mut small">${x.desc}</div></div><div class="size">${x.label}</div></div>`).join('');
+ $('#evidence').innerHTML=evidence.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td><span class="bar"><i class="solid" style="width:${r[1]/12*100}%"></i><i class="mixed" style="width:${r[2]/12*100}%"></i><i class="chop" style="width:${r[3]/12*100}%"></i></span></td><td style="text-align:left">${r[4]}</td></tr>`).join('');
+ const remaining=Math.max(0,(+p.maxTrades||0)-st.tr.length),coolMins=Math.max(0,Math.ceil((st.cooldownUntil-Date.now())/60000));
+ let status='SELECTIVE',cls='amber',why=ph?ph.desc:'Outside the regular session map: plan, journal, and protect capital.',mult=ph?ph.mult:0;
+ if(now.mins<570){status='PRE-SESSION PLAN';cls='amber';why='Finish the commitment before the open. 9:30–9:45 starts cautious/selective while the ORB forms.';mult=0}
+ if(now.mins>=960){status='PROTECT / REVIEW';cls='red';why='Session done. Journal adherence; no revenge session.';mult=0}
+ if(ph&&ph.name.includes('ORB HUNT')){status='HUNT — CONFIRMATION REQUIRED';cls='green'}
+ if(ph&&(ph.name.includes('SIT HANDS'))){status='SIT ON HANDS / A-ONLY';cls='red'}
+ if(abnormalReasons.length){mult=Math.min(mult,.5);if(cls==='green'){status='SELECTIVE — ABNORMAL DAY';cls='amber'}why+=' Abnormal-day heuristic active: reduce size and require stronger confirmation.'}
+ if(st.pnl>=+p.goal&&+p.goal>0){status='PROTECT THE DAY';cls='amber';mult=Math.min(mult,.5);why='Daily goal reached. Protect gains; A-only if you trade at all.'}
+ if(st.pnl<=-Math.abs(+p.softStop)){status='A-ONLY / COOLDOWN';cls='amber';mult=Math.min(mult,.5);why='Soft stop reached. No B/C setups, no size-up to make it back.'}
+ if(remaining===1){status='FINAL TRADE — A-ONLY';cls='amber';mult=Math.min(mult,.75);why='One trade left in budget. It must be A-grade and inside the plan.'}
+ if(now.mins<690&&st.pre>=+p.maxPreLunch&&remaining>0){status='PRE-LUNCH BUDGET USED';cls='amber';mult=0;why='Pre-lunch trade cap reached. Wait for a later planned window.'}
+ if(coolMins>0){status='COOLDOWN';cls='red';mult=0;why=`Cooldown active for about ${coolMins} more minute(s). Step away, review the plan, do not chain trades.`}
+ if(st.peak>0&&st.giveback>=st.givebackLimit&&st.givebackLimit>0){status='PROTECT — GIVEBACK LIMIT';cls='red';mult=0;why='Giveback limit from peak intraday P&L reached. Protect the day.'}
+ if(st.pnl<=-Math.abs(+p.hardStop)){status='DONE — HARD STOP';cls='red';mult=0;why='Hard stop reached. No override trade; journal and stop.'}
+ if(remaining<=0){status='DONE — TRADE BUDGET USED';cls='red';mult=0;why='Maximum trades reached. Protect capital/bankroll and review adherence.'}
+ mult=Math.max(0,Math.min(1,mult));
+ const traffic=$('#traffic');traffic.textContent=status;traffic.className=cls;$('#trafficWhy').textContent=why;
+ $('#sizeMult').textContent=Math.round(mult*100)+'% · max '+money((+p.maxRisk||0)*mult);
+ const tiles=[['Trader',p.name||'Not set'],['Trades used',`${st.tr.length} / ${p.maxTrades}`],['Pre-lunch',`${st.pre} / ${p.maxPreLunch}`],['P&L today',money(st.pnl)],['Peak P&L',money(st.peak)],['Giveback',`${money(st.giveback)} / ${money(st.givebackLimit)}`],['Soft / hard stop',`${money(-Math.abs(+p.softStop))} / ${money(-Math.abs(+p.hardStop))}`],['Cooldown',coolMins?coolMins+' min':'Clear'],['Adherence',st.adherence==null?'No trades yet':st.adherence+'%']];
+ $('#metrics').innerHTML=tiles.map(t=>`<div class="tile"><span>${esc(t[0])}</span><b>${esc(t[1])}</b></div>`).join('');
+ $('#commitment').innerHTML=`<p><b>${esc(p.name||'Trader')}</b> · bankroll ${money(p.bankroll)} · goal ${money(p.goal)} · max risk/trade ${money(p.maxRisk)}</p><p><b>Day type:</b> ${esc(p.dayType)}<br><b>Instruments:</b> ${esc(p.instruments)}<br><b>Setups:</b> ${esc(p.setups)}</p><p><b>No-trade:</b> ${esc(p.noTrade)}</p><p><b>If–then:</b> ${esc(p.ifThen)}</p>`;
+ $('#journalSummary').innerHTML=`<p class="small">Today: <b>${st.tr.length}</b> trade(s), P&L <b>${money(st.pnl)}</b>, adherence <b>${st.adherence==null?'—':st.adherence+'%'}</b>. Overrides: <b>${st.tr.filter(t=>!t.followed).length}</b>.</p>`;
+ const sync={phase:ph?ph.name:(now.mins<570?'PREMARKET':'POSTMARKET'),status,remaining,trades:st.tr.length,maxTrades:+p.maxTrades||0,pnl:Math.round(st.pnl*100)/100,peak:Math.round(st.peak*100)/100,giveback:Math.round(st.giveback*100)/100,cooldownMins:coolMins,protect:/PROTECT|DONE|HARD STOP|GIVEBACK/.test(status),adherence:st.adherence,sizeMult:mult,updatedAt:Date.now()};
+ const syncJson=JSON.stringify({...sync,updatedAt:0});state.sync=sync;if(syncJson!==lastSyncJson){lastSyncJson=syncJson;save()}
+ checkPlanAlerts(now,ph,st,remaining,coolMins);
+ if(typeof amRender==='function'&&AM.built[AM.sym])amRender();
+ $('#journal').innerHTML=st.tr.length?st.tr.slice().reverse().map(t=>`<div class="log small"><b>${esc(t.timeET)}</b> · ${esc(t.instrument)} · ${esc(t.setup)} · Grade ${esc(t.grade)} · <b class="${t.pnl<0?'red':'green'}">${money(t.pnl)}</b> · ${t.followed?'Followed plan':'<span class="danger">Override</span>'}${t.overrideReason?`<div class="mut">Reason: ${esc(t.overrideReason)}</div>`:''}</div>`).join(''):'<p class="mut small">No trades logged today. No-trade can be the correct trade.</p>';
+}
+function checkPlanAlerts(now,ph,st,remaining,coolMins){
+ const phaseName=ph?ph.name:(now.mins<570?'PREMARKET':'POSTMARKET');
+ if(state.alerts.lastPhaseDate===now.date&&state.alerts.lastPhase&&state.alerts.lastPhase!==phaseName)
+  fireAlert('phase:'+phaseName,'🕒 Session phase: '+phaseName,ph?ph.desc:'Plan, journal, and protect capital.',ph&&ph.name.includes('HUNT')?'hunt':ph&&ph.name.includes('SIT')?'warn':'info');
+ state.alerts.lastPhase=phaseName;state.alerts.lastPhaseDate=now.date;
+ if(remaining===1)fireAlert('budget-low','⚠ Final trade — A-only','One trade remains in today’s budget. No B/C setup, no chase.','warn');
+ if(remaining<=0)fireAlert('budget-used','🛑 Trade budget exhausted','Maximum trades reached. Protect capital and review adherence.','danger');
+ if(st.pnl>=+state.plan.goal&&+state.plan.goal>0)fireAlert('goal','🎯 Goal reached — protect gains','Daily goal reached. A-only at most; giveback rule is now the boss.','hunt');
+ if(st.pnl<=-Math.abs(+state.plan.softStop))fireAlert('soft-stop','⚠ Soft stop reached','A-only/cooldown territory. No size-up to make it back.','warn');
+ if(st.pnl<=-Math.abs(+state.plan.hardStop))fireAlert('hard-stop','🛑 Hard stop — done','Hard stop reached. Journal and stop; no override trade.','danger');
+ if(st.peak>0&&st.givebackLimit>0&&st.giveback>=st.givebackLimit)fireAlert('giveback','🛡 Giveback limit — protect','Peak-profit giveback limit reached. Protect the day.','danger');
+ const cooling=coolMins>0;
+ if(state.alerts.cooldownActive===false&&cooling)fireAlert('cooldown-start:'+st.tr.length,'⏸ Cooldown started','Step away and review the plan. No chain trades.','warn');
+ if(state.alerts.cooldownActive===true&&!cooling&&st.tr.length)fireAlert('cooldown-end:'+st.tr.length,'✅ Cooldown complete','You may reassess only if budget, window, and setup quality all agree.','info');
+ state.alerts.cooldownActive=cooling;
+ if(now.mins>=945&&now.mins<956)fireAlert('moc-window','⚡ MOC window','3:45–3:56 PM ET. Planned MOC only; hard flat by 3:55–3:56. No improvised strategy.','warn');
+ save();
+}
+function fillForm(){const f=$('#planForm');for(const[k,v]of Object.entries(state.plan)){if(f.elements[k])f.elements[k].value=v}}
+$('#planForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;for(const k of Object.keys(defaults)){if(f.elements[k])state.plan[k]=f.elements[k].type==='number'?+f.elements[k].value:f.elements[k].value}save();$('#saveMsg').textContent='Saved locally on this device.';render()});
+$('#tradeForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target,fd=new FormData(f),followed=fd.get('followed')==='yes',reason=String(fd.get('overrideReason')||'').trim();
+ if(!followed&&!reason){$('#tradeMsg').textContent='Override requires a typed reason.';return}
+ const now=etParts();state.journal.push({at:Date.now(),dateET:now.date,minsET:now.mins,timeET:now.label,instrument:fd.get('instrument'),setup:fd.get('setup'),grade:fd.get('grade'),pnl:+fd.get('pnl'),followed,overrideReason:reason});save();f.reset();$('#tradeMsg').textContent='Logged. Cooldown and budget updated.';render()});
+$('#clearToday').addEventListener('click',()=>{if(confirm('Clear today’s journal on this device?')){const d=etParts().date;state.journal=state.journal.filter(t=>t.dateET!==d);save();render()}});
+$('#exportBtn').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='market-vision-trading-plan.json';a.click();URL.revokeObjectURL(a.href)});
+$('#importFile').addEventListener('change',async e=>{try{const obj=JSON.parse(await e.target.files[0].text());state.plan={...defaults,...obj.plan};state.journal=Array.isArray(obj.journal)?obj.journal:[];if(obj.alerts)state.alerts={...state.alerts,...obj.alerts};save();fillForm();alertSettingsSave(false);render();$('#saveMsg').textContent='Imported.'}catch(err){$('#saveMsg').textContent='Import failed: invalid JSON.'}});
+async function loadMarket(){try{const r=await fetch('data.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);const d=await r.json();market=d.payload||{};
+ const env=market.environment||{},brief=market.dayBrief||{},clock=market.sessionClock||{},cats=market.catalysts||{};
+ const inst=(market.instruments||[]).map(i=>`<div class="tile"><span>${esc(i.symbol)} · ${esc(i.signal||'—')} · Grade ${esc(i.grade||'—')}</span><b>${esc(i.price??'—')}</b><div class="small mut">${esc(i.orb?.statusLabel||'ORB unavailable')}<br>Session range ${esc(i.rangeAtr?.sessionRange??'—')} · ATR5m ${esc(i.rangeAtr?.atr5m??'—')}</div></div>`).join('');
+ const next=cats.next?`${esc(cats.next.title)} · ${esc(cats.next.dayLabel||'')} ${esc(cats.next.timeET||'')} · ${esc(cats.next.impact||'')}`:'No next catalyst in feed';
+ $('#marketRead').innerHTML=`<p><b>Environment:</b> ${esc(env.score??'—')} · ${esc(env.state||'—')}</p><p>${esc(env.summary||'Environment summary unavailable.')}</p><p><b>Daily Brief:</b> ${esc(brief.headline||'—')}</p><p>${esc(brief.summary||brief.brief||'Brief unavailable.')}</p><p><b>Session clock:</b> ${esc(clock.phase||market.session?.phase||'—')} · ${esc(clock.window||'')} — ${esc(clock.detail||'')}</p><p><b>Next catalyst:</b> ${next}</p><div class="grid">${inst}</div><p class="mut">Seed as of ${market.asOf?new Date(market.asOf).toLocaleString('en-US',{timeZone:'America/New_York'}):'—'} ET. Delayed/proxy inputs keep Market Vision’s labels; this page does not invent live confirmation.</p>`;
+ abnormalReasons=[];
+ if(Math.abs(+env.score)>=60)abnormalReasons.push(`extreme environment score ${env.score}`);
+ if((env.gateEffects||[]).length)abnormalReasons.push('environment gate effects active: '+env.gateEffects.join('; '));
+ const today=etParts().date;for(const ev of cats.events||[]){if(ev.today&&ev.impact==='High')abnormalReasons.push('high-impact catalyst today: '+ev.title)}
+ for(const i of market.instruments||[]){const range=+i.rangeAtr?.sessionRange;if((i.symbol==='ES'&&range>=90)||(i.symbol==='NQ'&&range>=450))abnormalReasons.push(`${i.symbol} session range ${range} is outside the normal-rhythm heuristic`);const rv=+i.flow?.relVol;if(rv>=2.5)abnormalReasons.push(`${i.symbol} unusual volume burst ${rv.toFixed(1)}× baseline`)}
+ const box=$('#abnormal');if(abnormalReasons.length){box.style.display='block';box.innerHTML=`<b>⚠ ABNORMAL DAY — heuristic, uncalibrated.</b><br>${abnormalReasons.map(esc).join('<br>')}<br><span class="small">The session map is built for common/default-rhythm days. Today may pump/drop longer or reverse harder; permission and size are downgraded until live structure proves otherwise.</span>`}else box.style.display='none';
+ if(abnormalReasons.length)fireAlert('abnormal:'+abnormalReasons.join('|'),'⚠ Abnormal day detected',abnormalReasons.join(' · ')+'. Session-map permission/size downgraded; heuristic, uncalibrated.','warn');
+ for(const i of market.instruments||[]){const phase=i.orb?.phase||'unknown',prev=state.alerts.orbStates[i.symbol];
+  if(prev&&prev!==phase&&['confirmed','failed','complete'].includes(phase))
+   fireAlert(`orb:${i.symbol}:${phase}` ,`${phase==='confirmed'?'🟢':phase==='failed'?'🔴':'🏁'} ${i.symbol} ORB ${phase.toUpperCase()}`,i.orb?.statusLabel||phase,phase==='confirmed'?'hunt':phase==='failed'?'danger':'warn');
+  state.alerts.orbStates[i.symbol]=phase}
+ const mins=etParts().mins;
+ if(mins>=780&&mins<810){for(const i of market.instruments||[]){const cs=(i.candles1m||[]).filter(c=>{const m=etParts(new Date(c.t)).mins;return m>=720&&m<780});
+  if(cs.length>10){const lunchNet=cs[cs.length-1].c-cs[0].o,reclaim=i.price>i.vwap&&(i.pressure?.vote==='bullish'||/higher low/i.test(i.structure||'')||i.ema?.stack1m?.includes('bullish'));
+   if(lunchNet<0&&reclaim)fireAlert('turnaround:'+i.symbol,'🟣 1 PM turnaround conditions met',`${i.symbol}: lunch faded (${lunchNet.toFixed(1)} pts) and buyers are reclaiming structure/VWAP. Hunt only with confirmation and budget. Heuristic, uncalibrated.`,'hunt')}}}
+ save();
+ }catch(err){$('#marketRead').innerHTML='<span class="red">data.json unavailable.</span> Plan, session map, cooldowns, and journal still work locally.'}
+ render()}
+/* ===== Attack Map v1 (Fresh Dec 29 2026) =====
+ * Live attack zones drawn on a chart, per-zone context + sizing, goal path,
+ * zone-entry alerts. Shadow/display only: no vote/grade/size effect anywhere,
+ * no execution. Levels + touch history are COMPUTED from real Hyperliquid xyz
+ * proxy 5m candles (same source family as the main dashboard) — nothing is
+ * invented; thin samples are labeled with their n. Seed levels are used only
+ * as a fallback and only when they sit near current price (stale-seed guard).
+ * ES/NQ flow unavailable currently; levels are proxy estimates. */
+const AM={sym:'ES',cache:{},built:{},timer:null,loading:false,status:{ES:'loading',NQ:'idle'},
+ cfg:{ES:{coin:'xyz:SP500',pv:5,bucket:2,round:25,scalpPrior:8,minRange:12},
+      NQ:{coin:'xyz:XYZ100',pv:2,bucket:8,round:100,scalpPrior:30,minRange:45}}};
+const amFmt=(n,d=1)=>n==null||!isFinite(n)?'—':(+n).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
+const amMed=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+function amEt(t){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(t));const g=k=>p.find(x=>x.type===k)?.value;return{date:`${g('year')}-${g('month')}-${g('day')}`,mins:(+g('hour'))*60+(+g('minute'))}}
+async function amFetch(sym,full){
+ const cfg=AM.cfg[sym],now=Date.now(),cached=AM.cache[sym]||[];
+ const start=full||!cached.length?now-11*86400000:Math.max(now-3600000,cached[cached.length-1].t-900000);
+ const CH=3*86400000,reqs=[];
+ for(let s=start;s<now;s+=CH){const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),12000);
+  reqs.push(fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctl.signal,
+  body:JSON.stringify({type:'candleSnapshot',req:{coin:cfg.coin,interval:'5m',startTime:s,endTime:Math.min(now,s+CH)}})})
+  .then(r=>r.ok?r.json():[]).catch(()=>[]).finally(()=>clearTimeout(tm)))}
+ const parts=await Promise.all(reqs),byT={};
+ cached.forEach(c=>byT[c.t]=c);
+ parts.flat().forEach(c=>{const cc={t:c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c,v:+c.v||0};if(isFinite(cc.c))byT[cc.t]=cc});
+ const out=Object.values(byT).filter(c=>c.t>=now-11*86400000).sort((a,b)=>a.t-b.t);
+ if(out.length)AM.cache[sym]=out;
+ return out;
+}
+function amTouchStats(candles,level,tol){
+ /* Episodes: price enters the zone band from outside; outcome over next 60m.
+  * Rejection = favorable excursion without 2 closes through the far side.
+  * Acceptance = 2 closes beyond level∓tol (level gave way). */
+ let touches=0,rej=0,acc=0;const reactions=[];
+ for(let i=1;i<candles.length-2;i++){
+  const prev=candles[i-1],c=candles[i];
+  if(Math.abs(prev.c-level)<=tol)continue;                 // already inside
+  if(c.l>level+tol||c.h<level-tol)continue;                // band not entered
+  const fromAbove=prev.c>level;                            // support test vs resistance test
+  touches++;
+  const win=candles.slice(i,Math.min(candles.length,i+13));
+  const beyond=win.filter(w=>fromAbove?w.c<level-tol:w.c>level+tol).length;
+  const fav=fromAbove?Math.max(...win.map(w=>w.h))-level:level-Math.min(...win.map(w=>w.l));
+  if(beyond>=2)acc++;else{rej++;if(fav>0)reactions.push(fav)}
+  i+=6;                                                    // one episode per approach
+ }
+ return{touches,rej,acc,median:amMed(reactions),n:reactions.length};
+}
+function amBuild(sym){
+ const cfg=AM.cfg[sym],candles=AM.cache[sym]||[];
+ if(candles.length<50)return null;
+ const price=candles[candles.length-1].c,today=etParts().date;
+ const tagged=candles.map(c=>({...c,...amEt(c.t)}));
+ const rth=tagged.filter(c=>c.mins>=570&&c.mins<960);
+ const byDay={};rth.forEach(c=>{(byDay[c.date]=byDay[c.date]||[]).push(c)});
+ const days=Object.keys(byDay).sort();
+ const doneDays=days.filter(d=>d<today&&byDay[d].length>=60);
+ const ranges=doneDays.map(d=>{const cs=byDay[d];return Math.max(...cs.map(c=>c.h))-Math.min(...cs.map(c=>c.l))})
+   .filter(r=>r>=cfg.minRange);
+ const medRange=amMed(ranges);
+ const todayCs=byDay[today]||[],priorCs=doneDays.length?byDay[doneDays[doneDays.length-1]]:[];
+ const atr=amMed(tagged.slice(-60).map(c=>c.h-c.l))||cfg.bucket;
+ const tol=Math.max(cfg.bucket*1.25,atr*0.9);
+ const levels=[];const add=(name,px,kind)=>{if(isFinite(px)&&px>0)levels.push({name,price:px,kind})};
+ if(priorCs.length){add('Prior day high',Math.max(...priorCs.map(c=>c.h)),'level');
+  add('Prior day low',Math.min(...priorCs.map(c=>c.l)),'level');
+  add('Prior day close',priorCs[priorCs.length-1].c,'level')}
+ const on=tagged.filter(c=>(c.date===today&&c.mins<570)||(doneDays.length&&c.date===doneDays[doneDays.length-1]&&c.mins>=1080));
+ if(on.length){add('Overnight high',Math.max(...on.map(c=>c.h)),'level');add('Overnight low',Math.min(...on.map(c=>c.l)),'level')}
+ if(todayCs.length){add('Today high',Math.max(...todayCs.map(c=>c.h)),'level');add('Today low',Math.min(...todayCs.map(c=>c.l)),'level');
+  let pv=0,vv=0;todayCs.forEach(c=>{const tp=(c.h+c.l+c.c)/3;pv+=tp*c.v;vv+=c.v});
+  if(vv>0)add('VWAP (today)',pv/vv,'magnet');
+  const orb=todayCs.filter(c=>c.mins>=570&&c.mins<585);
+  if(orb.length>=2){add('ORB high',Math.max(...orb.map(c=>c.h)),'level');add('ORB low',Math.min(...orb.map(c=>c.l)),'level')}}
+ /* Volume profile approx: candle volume at typical price, last 5 sessions */
+ const profCs=doneDays.slice(-5).flatMap(d=>byDay[d]);
+ if(profCs.length>100){const buckets={};let tot=0;
+  profCs.forEach(c=>{const b=Math.round(((c.h+c.l+c.c)/3)/cfg.bucket)*cfg.bucket;buckets[b]=(buckets[b]||0)+c.v;tot+=c.v});
+  const sorted=Object.entries(buckets).map(([p,v])=>[+p,v]).sort((a,b)=>a[0]-b[0]);
+  const poc=sorted.reduce((a,b)=>b[1]>a[1]?b:a);
+  add('POC (5-session)',poc[0],'magnet');
+  let lo=poc[0],hi=poc[0],acc=poc[1];const volAt=p=>buckets[p]||0;
+  while(acc<tot*0.7&&(lo>sorted[0][0]||hi<sorted[sorted.length-1][0])){
+   const up=volAt(hi+cfg.bucket),dn=volAt(lo-cfg.bucket);
+   if(up>=dn){hi+=cfg.bucket;acc+=up}else{lo-=cfg.bucket;acc+=dn}}
+  add('Value area high',hi,'magnet');add('Value area low',lo,'magnet');
+  const vols=sorted.map(s=>s[1]),medV=amMed(vols);
+  sorted.forEach(([p,v],i)=>{const l=sorted[i-1]?.[1]||0,r=sorted[i+1]?.[1]||0;
+   if(v>medV*2.2&&v>=l&&v>=r&&Math.abs(p-poc[0])>cfg.bucket*2)add('High-volume node',p,'magnet');
+   if(v<medV*0.35&&v<=l&&v<=r)add('Low-volume node',p,'caution')})}
+ /* Swing highs/lows (5m fractal, last 5 sessions), clustered */
+ const sw=profCs.length?profCs:tagged.slice(-400);
+ for(let i=3;i<sw.length-3;i++){const c=sw[i];
+  if(c.h>=Math.max(...sw.slice(i-3,i+4).map(x=>x.h)))add('Swing high',c.h,'swing');
+  if(c.l<=Math.min(...sw.slice(i-3,i+4).map(x=>x.l)))add('Swing low',c.l,'swing')}
+ add('Round '+Math.ceil(price/cfg.round)*cfg.round,Math.ceil(price/cfg.round)*cfg.round,'level');
+ add('Round '+Math.floor(price/cfg.round)*cfg.round,Math.floor(price/cfg.round)*cfg.round,'level');
+ /* Merge near-duplicates, keep strongest kind + all names */
+ const kindRank={magnet:3,caution:2,level:1,swing:0};
+ levels.sort((a,b)=>a.price-b.price);
+ const merged=[];
+ for(const l of levels){const m=merged[merged.length-1];
+  if(m&&Math.abs(l.price-m.price)<=tol){if(!m.names.includes(l.name))m.names.push(l.name);
+   if(kindRank[l.kind]>kindRank[m.kind])m.kind=l.kind;m.price=(m.price+l.price)/2}
+  else merged.push({price:l.price,kind:l.kind,names:[l.name]})}
+ /* Reasonable range: median RTH range (n sessions), centered on session open */
+ const anchor=todayCs.length?todayCs[0].o:price;
+ let rangeLo=null,rangeHi=null;
+ if(medRange){rangeLo=anchor-medRange/2;rangeHi=anchor+medRange/2;
+  if(on.length){rangeLo=Math.min(rangeLo,Math.min(...on.map(c=>c.l)));rangeHi=Math.max(rangeHi,Math.max(...on.map(c=>c.h)))}}
+ const inRange=merged.filter(l=>rangeLo==null||(l.price>=rangeLo-medRange*0.35&&l.price<=rangeHi+medRange*0.35));
+ const zones=inRange.map(l=>{
+  const st=amTouchStats(tagged,l.price,tol);
+  const side=l.price<price-tol?'below':l.price>price+tol?'above':'at';
+  const accRate=st.touches?st.acc/st.touches:0;
+  let cls,dir,label;
+  if(l.kind==='magnet'){cls='magnet';dir=side==='above'?-1:1;label='MAGNET / NODE'}
+  else if(st.touches>=3&&accRate>0.6){cls='caution';dir=side==='above'?1:-1;label='CAUTION — level keeps giving way'}
+  else if(side==='below'){cls='long';dir=1;label='ATTACK LONG'}
+  else if(side==='above'){cls='short';dir=-1;label='ATTACK SHORT'}
+  else{cls='caution';dir=0;label='AT PRICE — wait for the break or rejection'}
+  if(l.kind==='caution'&&cls!=='caution'){cls='caution';label='CAUTION — thin node, price can slip through'}
+  return{...l,side,cls,dir,label,dist:l.price-price,...st,accRate};
+ }).sort((a,b)=>Math.abs(a.dist)-Math.abs(b.dist)).slice(0,10)
+   .sort((a,b)=>b.price-a.price);
+ /* Per-zone sizing: expected pts (haircut median), micros bounded by
+  * confidence AND invalidation dollars vs per-trade cap + goal remaining. */
+ const p=state.plan,st2=stats(),goalLeft=Math.max(0,(+p.goal||0)-st2.pnl);
+ zones.forEach((z,i)=>{
+  const toward=zones.filter(o=>z.dir>0?o.price>z.price+tol:o.price<z.price-tol)
+    .sort((a,b)=>Math.abs(a.price-z.price)-Math.abs(b.price-z.price))[0];
+  z.target=toward||null;
+  const targetDist=toward?Math.abs(toward.price-z.price):null;
+  const hist=z.n>=2&&z.median?z.median*0.7:null;
+  z.expPts=Math.max(1,Math.floor(Math.min(targetDist??1e9,hist??cfg.scalpPrior)));
+  z.expNote=hist!=null?`median reaction ${amFmt(z.median)} pts, haircut to 70% (n=${z.n})`
+    :z.n===1?`only 1 measured reaction — using conservative prior, thin history`
+    :`no measured reaction yet — conservative prior, unproven level`;
+  z.inval=z.dir>=0?z.price-tol*1.6:z.price+tol*1.6;
+  z.riskPts=Math.abs(z.price-z.inval);
+  const capRisk=Math.floor((+p.maxRisk||100)/(z.riskPts*cfg.pv));
+  const capContracts=Math.max(0,Math.min(20,+p.maxContracts||20));
+  const rejRate=z.touches?z.rej/z.touches:0;
+  const conf=z.n>=5&&rejRate>=0.6?1:z.n>=3?0.6:z.n>=1?0.4:0.25;
+  z.conf=conf;
+  let micros=Math.floor(Math.min(capRisk,capContracts)*conf);
+  if(goalLeft>0)micros=Math.min(micros,Math.max(1,Math.ceil(goalLeft/(z.expPts*cfg.pv))));
+  z.micros=Math.max(0,micros);
+  z.reward=z.expPts*z.micros*cfg.pv;z.risk$=z.riskPts*z.micros*cfg.pv;
+  z.score=(z.cls==='long'||z.cls==='short'?2:z.cls==='magnet'?1:0)+conf-Math.abs(z.dist)/(medRange||100);
+ });
+ return{sym,price,tol,medRange,rangeN:ranges.length,rangeLo,rangeHi,zones,
+  candles:tagged.slice(-140),sessions:doneDays.length,at:Date.now()};
+}
+function amGoalPath(b){
+ const p=state.plan,st=stats(),goalLeft=Math.max(0,(+p.goal||0)-st.pnl);
+ if(goalLeft<=0)return `<b>🎯 Goal reached (${money(st.pnl)}).</b> Protect the day — map is for A-only defense now, not more hunting.`;
+ const usable=b.zones.filter(z=>z.micros>0&&z.dir!==0&&z.cls!=='caution')
+  .sort((a,c)=>c.score-a.score);
+ const picks=[];let sum=0;
+ for(const z of usable){if(picks.length>=(+p.maxTrades||3))break;
+  if(picks.some(q=>Math.abs(q.price-z.price)<=b.tol*2))continue;
+  picks.push(z);sum+=z.reward;if(sum>=goalLeft)break}
+ if(!picks.length)return `<b>Goal path:</b> no zone currently sizes inside your ${money(p.maxRisk)} per-trade cap — sit on hands until a zone earns it.`;
+ const legs=picks.map(z=>`${z.label.replace('ATTACK ','')} @ ${amFmt(z.price)}: ${z.expPts} pts × ${z.micros} micros = <b>${money(z.reward)}</b> (risk ${money(z.risk$)})`).join(' &nbsp;+&nbsp; ');
+ return `<b>🎯 Goal path (${money(goalLeft)} to goal):</b> ${legs} &nbsp;=&nbsp; <b>${money(sum)}</b>${sum>=goalLeft?' — covers the goal if every trigger confirms.':' — partial; do not force the rest.'} <span class="mut">Only if price reaches each zone AND confirms. No trigger, no trade.</span>`;
+}
+function amDraw(b){
+ const cv=$('#amCanvas');if(!cv||!b)return;
+ const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+ cv.width=W*dpr;cv.height=H*dpr;const x=cv.getContext('2d');x.scale(dpr,dpr);
+ x.clearRect(0,0,W,H);
+ const cs=b.candles;if(!cs.length)return;
+ let lo=Math.min(...cs.map(c=>c.l),b.price),hi=Math.max(...cs.map(c=>c.h),b.price);
+ b.zones.forEach(z=>{lo=Math.min(lo,z.price-b.tol);hi=Math.max(hi,z.price+b.tol)});
+ if(b.rangeLo!=null){lo=Math.min(lo,b.rangeLo);hi=Math.max(hi,b.rangeHi)}
+ const pad=(hi-lo)*0.06||1;lo-=pad;hi+=pad;
+ const labelW=118,plotW=W-labelW-8,Y=p=>H-14-((p-lo)/(hi-lo))*(H-28);AM._y={lo,hi,H};
+ /* reasonable-range band */
+ if(b.rangeLo!=null){x.fillStyle='rgba(34,211,238,.07)';
+  x.fillRect(0,Y(b.rangeHi),plotW,Y(b.rangeLo)-Y(b.rangeHi));
+  x.fillStyle='#22d3ee';x.font='10px Inter,sans-serif';
+  x.fillText('reasonable range',6,Y(b.rangeHi)+11)}
+ /* no-trade middle between nearest zones */
+ const above=b.zones.filter(z=>z.price>b.price+b.tol).sort((a,c)=>a.price-c.price)[0];
+ const below=b.zones.filter(z=>z.price<b.price-b.tol).sort((a,c)=>c.price-a.price)[0];
+ if(above&&below){x.fillStyle='rgba(139,152,169,.10)';
+  x.fillRect(0,Y(above.price-b.tol),plotW,Y(below.price+b.tol)-Y(above.price-b.tol));
+  x.fillStyle='#8b98a9';x.font='10px Inter,sans-serif';
+  x.fillText('NO-TRADE MIDDLE',6,(Y(above.price)+Y(below.price))/2)}
+ /* zone boxes */
+ const colors={long:'74,222,128',short:'248,113,113',magnet:'167,139,250',caution:'251,191,36'};
+ b.zones.forEach(z=>{const col=colors[z.cls],y1=Y(z.price+b.tol),y2=Y(z.price-b.tol);
+  x.fillStyle=`rgba(${col},.20)`;x.fillRect(0,y1,plotW,Math.max(3,y2-y1));
+  x.strokeStyle=`rgba(${col},.75)`;x.beginPath();x.moveTo(0,Y(z.price));x.lineTo(plotW,Y(z.price));x.stroke();
+  x.fillStyle=`rgb(${col})`;x.font='bold 10px Inter,sans-serif';
+  const tag=z.cls==='long'?'LONG':z.cls==='short'?'SHORT':z.cls==='magnet'?'MAGNET':'CAUTION';
+  x.fillText(`${tag} ${amFmt(z.price)} (${z.dist>=0?'+':''}${amFmt(z.dist)} pts)`,plotW+6,Y(z.price)+3)});
+ /* candles */
+ const step=plotW/cs.length,bw=Math.max(1,step*0.65);
+ cs.forEach((c,i)=>{const cx=i*step+step/2,up=c.c>=c.o;
+  x.strokeStyle=up?'rgba(74,222,128,.8)':'rgba(248,113,113,.8)';
+  x.beginPath();x.moveTo(cx,Y(c.h));x.lineTo(cx,Y(c.l));x.stroke();
+  x.fillStyle=up?'rgba(74,222,128,.85)':'rgba(248,113,113,.85)';
+  const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));
+  x.fillRect(cx-bw/2,y1,bw,Math.max(1,y2-y1))});
+ /* current price */
+ x.strokeStyle='#e6edf3';x.setLineDash([5,4]);x.beginPath();
+ x.moveTo(0,Y(b.price));x.lineTo(plotW,Y(b.price));x.stroke();x.setLineDash([]);
+ x.fillStyle='#e6edf3';x.font='bold 11px Inter,sans-serif';
+ x.fillText(`${b.sym} ${amFmt(b.price)}`,plotW+6,Y(b.price)-5);
+}
+function amRender(){
+ $('#amES').classList.toggle('on',AM.sym==='ES');$('#amNQ').classList.toggle('on',AM.sym==='NQ');
+ const b=AM.built[AM.sym];
+ if(!b){const st=AM.status[AM.sym];
+  if(st==='error'){$('#amGlance').textContent=' map unavailable — tap Retry';
+   $('#amMeta').textContent=`Map couldn't load ${AM.sym} levels (timed out or no data returned). Your plan and journal are unaffected — tap Retry map.`;
+   $('#amRetry').hidden=false}
+  else{$('#amGlance').textContent=` loading ${AM.sym} levels…`;
+   $('#amMeta').textContent=`Loading ${AM.sym} levels from recent sessions…`;$('#amRetry').hidden=true}
+  return}
+ $('#amRetry').hidden=true;
+ const near=[...b.zones].sort((a,c)=>Math.abs(a.dist)-Math.abs(c.dist))[0];
+ const inZone=near&&Math.abs(near.dist)<=b.tol;
+ $('#amGlance').textContent=` ${b.sym} ${amFmt(b.price)} · ${inZone?'⚡ IN ZONE: '+near.names[0]:near?'nearest zone '+amFmt(Math.abs(near.dist))+' pts away':'no zones'} · shadow`;
+ $('#amMeta').textContent=`${b.sym} ${amFmt(b.price)} · reasonable range ${b.rangeLo!=null?amFmt(b.rangeLo)+'–'+amFmt(b.rangeHi):'—'} (median session range ${amFmt(b.medRange)} pts, n=${b.rangeN} sessions) · lookback: ${b.sessions} prior sessions of 5m proxy candles in sample (target layers 20d reactions / 60d structure / 6mo landmarks pending historical pull — not yet in sample) · updated ${new Date(b.at).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'})} ET`;
+ $('#amGoal').innerHTML=amGoalPath(b);
+ $('#amZones').innerHTML=b.zones.map((z,zi)=>`<div class="amZone ${z.cls}" data-zi="${zi}" role="button" tabindex="0" title="Tap for zone detail">
+  <div class="top"><span><span class="px">${amFmt(z.price)}</span> <b>${esc(z.label)}</b>
+  <span class="mut small">${esc(z.names.join(' + '))} · ${z.dist>=0?'+':''}${amFmt(z.dist)} pts from price</span></span>
+  <span class="chip">${z.touches?`${z.touches} touches · ${z.rej} rejected / ${z.acc} accepted`:'no touches in sample'}</span></div>
+  <div class="amDetail" id="amDetail${zi}" hidden><div class="small mut">${z.n?`Median reaction ${amFmt(z.median)} pts over 60m (n=${z.n})`:'Insufficient reaction history — treat as unproven.'}
+  · Watch: ${z.dir>0?'absorption / reclaim at the zone, then confluence':z.dir<0?'absorption / rejection at the zone, then confluence':'break-and-retest or rejection — pick a side only after it shows'}
+  · Target: ${z.target?amFmt(z.target.price)+' ('+esc(z.target.names[0])+')':'next zone beyond map'}
+  · Invalid: ${z.dir>=0?'acceptance below':'acceptance above'} ${amFmt(z.inval)}</div>
+  <div class="amSize"><span>Expected <b>${z.expPts} pts</b></span>
+  <span>Size <b>${z.micros} micros</b></span>
+  <span class="green">If target hits <b>${money(z.reward)}</b></span>
+  <span class="red">If invalidated <b>−${money(z.risk$)}</b></span>
+  <span class="mut small">${esc(z.expNote)} · size capped by confidence (${Math.round(z.conf*100)}%) and your ${money(state.plan.maxRisk)} per-trade cap at ${amFmt(z.riskPts)} pts to invalidation</span></div></div>
+  <div class="small mut">Tap zone for detail</div>
+ </div>`).join('')||'<p class="mut small">No zones inside the reasonable range right now — sit on hands.</p>';
+ amDraw(b);
+}
+function amAlerts(b){
+ if(!state.alerts.enabled)return;
+ state.alerts.attackSeen=state.alerts.attackSeen||{};
+ const now=Date.now();
+ for(const z of b.zones){
+  const inside=Math.abs(z.dist)<=b.tol,approach=Math.abs(z.dist)<=b.tol*2.2;
+  if(!approach)continue;
+  const key=`${b.sym}:${z.names[0]}:${Math.round(z.price)}:${inside?'in':'near'}`;
+  if(now-(state.alerts.attackSeen[key]||0)<30*60000)continue;
+  state.alerts.attackSeen[key]=now;save();
+  fireAlert(`attack:${key}:${Math.floor(now/1800000)}`,
+   `${inside?'⚡ IN ATTACK ZONE':'👀 Approaching zone'} — ${b.sym} ${amFmt(z.price)}`,
+   `${z.label} · ${z.names.join(' + ')} · ${amFmt(Math.abs(z.dist))} pts away. Plan: ${z.expPts} pts × ${z.micros} micros = ${money(z.reward)} if target hits, −${money(z.risk$)} if invalidated. Wait for confirmation — no trigger, no trade.`,
+   z.cls==='caution'?'warn':'hunt');
+ }
+}
+const amTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),ms))]);
+async function amLoadOne(sym,full){
+ AM.status[sym]='loading';if(AM.sym===sym&&!AM.built[sym])amRender();
+ try{await amTimeout(amFetch(sym,full),15000);
+  const b=amBuild(sym);
+  if(b){AM.built[sym]=b;AM.status[sym]='ok'}
+  else AM.status[sym]=AM.built[sym]?'ok':'error';
+ }catch(e){AM.status[sym]=AM.built[sym]?'ok':'error'}
+ if(AM.sym===sym){amRender();if(AM.built[sym])amAlerts(AM.built[sym])}
+}
+async function amLoad(full){
+ if(AM.loading)return;AM.loading=true;
+ try{await amLoadOne('ES',full);            /* ES renders first — never wait on NQ */
+  if(AM.sym==='ES'&&AM.built.ES&&AM.status.NQ!=='ok')
+   $('#amMeta').textContent+=' · NQ loading in background…';
+  await amLoadOne('NQ',full);
+  if(AM.sym==='ES')amRender();
+ }finally{AM.loading=false}
+}
+function amToggleZone(zi,scroll){const d=$('#amDetail'+zi);if(!d)return;d.hidden=!d.hidden;
+ if(scroll&&!d.hidden)d.closest('.amZone').scrollIntoView({behavior:'smooth',block:'center'})}
+$('#amZones').addEventListener('click',e=>{const c=e.target.closest('.amZone');if(c)amToggleZone(+c.dataset.zi,false)});
+$('#amCanvas').addEventListener('click',e=>{const b=AM.built[AM.sym];if(!b||!AM._y)return;
+ const r=e.currentTarget.getBoundingClientRect(),y=e.clientY-r.top;
+ const price=AM._y.lo+((AM._y.H-14-y)/(AM._y.H-28))*(AM._y.hi-AM._y.lo);
+ let best=-1,bd=1e18;b.zones.forEach((z,i)=>{const d=Math.abs(z.price-price);if(d<bd){bd=d;best=i}});
+ if(best>=0){const d=$('#amDetail'+best);if(d&&d.hidden)amToggleZone(best,true);else if(d)d.closest('.amZone').scrollIntoView({behavior:'smooth',block:'center'})}});
+$('#amES').addEventListener('click',()=>{AM.sym='ES';amRender()});
+$('#amNQ').addEventListener('click',()=>{AM.sym='NQ';amRender()});
+$('#amRetry').addEventListener('click',()=>amLoad(true));
+window.addEventListener('resize',()=>amDraw(AM.built[AM.sym]));
+amLoad(true);setInterval(()=>amLoad(false),60000);
+
+
+fillForm();alertSettingsSave();render();loadMarket();setInterval(render,30000);setInterval(loadMarket,300000);
+</script></body></html>
