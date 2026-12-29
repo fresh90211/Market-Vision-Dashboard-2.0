@@ -39,6 +39,8 @@ state = {
 }
 lock = threading.Lock()
 BRIEF_FILE = os.path.join(HERE, "brief_latest.json")
+NEWS_FILE = os.path.join(HERE, "news_latest.json")
+_news = None
 BRIEF_URL = "https://muse.ai/s/d-o-s-morning-brief-yh6xcxtxv3qxvxbe/gHR2NWd4csT1GZzKVz6-dzrU1bPAOAExfoMLYH6Z76E"
 _brief = None
 
@@ -58,6 +60,18 @@ def load_brief():
         "Latest D.O.S. Morning Brief is %s ET — not today's yet." % b.get("dateET"))
     b.setdefault("url", BRIEF_URL)
     return b
+
+def load_news():
+    global _news
+    if _news is None:
+        try:
+            _news = json.load(open(NEWS_FILE))
+        except Exception:
+            _news = {"dateET": None, "headlines": []}
+    n = dict(_news)
+    n["stale"] = n.get("dateET") != today_et()
+    return n
+
 
 def merge_brief(seed):
     try:
@@ -202,6 +216,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(health()).encode())
         elif path == "/brief.json":
             self._send(200, json.dumps(load_brief()).encode())
+        elif path == "/news.json":
+            self._send(200, json.dumps(load_news()).encode())
         elif path in ("/seed.json", "/data.json"):
             try:
                 _, seed_obj = read_seed()
@@ -229,7 +245,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b'{"error":"not found"}')
 
     def do_POST(self):
-        if self.path.split("?")[0] != "/brief":
+        route = self.path.split("?")[0]
+        if route not in ("/brief", "/news"):
             self._send(404, b'{"error":"not found"}'); return
         token = os.environ.get("MV_BRIEF_INGEST_TOKEN", "")
         auth = self.headers.get("Authorization", "")
@@ -237,8 +254,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send(401, b'{"error":"unauthorized"}'); return
         try:
             n = int(self.headers.get("Content-Length", "0"))
-            if n <= 0 or n > 65536: raise ValueError("size")
+            if n <= 0 or n > 262144: raise ValueError("size")
             data = json.loads(self.rfile.read(n))
+            if route == "/news":
+                if not re.fullmatch(r"20\d\d-\d\d-\d\d", data.get("dateET") or ""):
+                    raise ValueError("shape")
+                global _news
+                _news = data
+                try:
+                    with open(NEWS_FILE, "w") as f: json.dump(_news, f)
+                except Exception: pass
+                self._send(200, json.dumps({"ok": True, "dateET": data["dateET"],
+                                            "score": data.get("score")}).encode())
+                return
             date, md = data.get("dateET"), data.get("markdown") or ""
             if not re.fullmatch(r"20\d\d-\d\d-\d\d", date or "") or len(md) < 200:
                 raise ValueError("shape")

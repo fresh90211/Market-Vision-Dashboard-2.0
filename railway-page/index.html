@@ -6202,6 +6202,8 @@ async function load(){if(_loadBusy)return;_loadBusy=true;
   catch(e){const db=SEED.payload&&SEED.payload.dayBrief;
    if(db&&db.dosBrief){db.dosBrief.stale=db.dosBrief.dateET!==new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
     if(db.dosBrief.stale)db.dosBrief.staleNote='Brief fetch failed — showing '+(db.dosBrief.dateET||'unknown date')+', not today.';}}
+  try{const nr=await fetchT('https://seed-production-5efb4d15.up.railway.app/news.json?v='+Date.now(),4000);
+   if(nr.ok){const nj=await nr.json();if(nj&&nj.dateET)window._mvNews=nj;}}catch(e){}
   applyLive();liveTick();}
  catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';
   const app=$('#app');if(app&&!D)app.innerHTML='<div class="card"><b>Market Vision Dashboard</b><div class="mut small">Data feed unreachable — retrying every 30s. If this persists, the seed service is down; signals are NOT live.</div></div>';}
@@ -6478,6 +6480,47 @@ ${detailRows}
 <span class="small mut" style="margin-left:auto;white-space:nowrap">shadow ${open?'▾':'▸'}</span>
 </button>${detail}</div></div>`;}
 function newsSentCard(p){try{
+ const nw=window._mvNews;
+ const todayET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+ if(nw&&nw.dateET===todayET&&(nw.headlines||[]).length){
+  const combined=nw.score||0;
+  const dot=nw.traffic==='green'?'🟢':nw.traffic==='red'?'🔴':'🟡';
+  const cats=Object.entries(nw.categories||{}).sort((a,b)=>b[1].n-a[1].n);
+  const catChips=cats.slice(0,4).map(([c,v])=>`<span class="chip" style="border:1px solid ${v.score>=15?'#4ade80':v.score<=-15?'#f87171':'#64748b'};color:${v.score>=15?'#4ade80':v.score<=-15?'#f87171':'#8b98a9'}">${esc(c)} ${v.score>0?'+':''}${v.score}</span>`).join(' ');
+  const insts=(p.instruments||[]).filter(i=>i.dayChangePct!=null);
+  const dayAvg=insts.length?insts.reduce((a,i)=>a+i.dayChangePct,0)/insts.length:null;
+  const confirm=newsConfirm(combined,p.environment&&p.environment.score,dayAvg);
+  const open=!!window._newsOpen.ESNQ;
+  const col=combined>=15?'#4ade80':combined<=-15?'#f87171':'#fbbf24';
+  const word=combined>=40?'BULLISH':combined>=15?'LEAN BULL':combined<=-40?'BEARISH':combined<=-15?'LEAN BEAR':'NEUTRAL';
+  const shift=nw.shift||0;
+  const detail=open?`<div style="margin-top:8px;border-top:1px solid rgba(148,163,184,.18);padding-top:8px">
+<div class="grid2md small" style="gap:2px 18px">
+<div class="kv"><span>Initial brief sentiment</span><span class="v">${esc((nw.initial||{}).tone||'—')} ${(nw.initial||{}).score>0?'+':''}${(nw.initial||{}).score??0}</span></div>
+<div class="kv"><span>Now (decayed live)</span><span class="v">${combined>0?'+':''}${combined} · shift ${shift>0?'+':''}${shift} vs initial</span></div>
+<div class="kv"><span>Headlines today / new this hour</span><span class="v">${(nw.counts||{}).today??0} / ${(nw.counts||{}).newThisHour??0}</span></div>
+<div class="kv"><span>Price check</span><span class="v" style="color:${confirm.col}">${confirm.label}</span></div></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:8px;margin-top:8px">
+${cats.map(([c,v])=>{const cc=v.score>=15?'#4ade80':v.score<=-15?'#f87171':'#f59e0b';
+ return `<div style="background:rgba(148,163,184,.07);border-radius:10px;padding:8px 10px"><div class="row spread"><b>${esc(c)}</b><span style="color:${cc};font-weight:900">${v.score>0?'+':''}${v.score}</span></div>
+<div style="height:7px;background:rgba(148,163,184,.18);border-radius:99px;margin:5px 0"><div style="height:100%;width:${Math.min(100,Math.abs(v.score))}%;background:${cc};border-radius:99px"></div></div>
+<div class="small mut">${v.n} headlines today</div></div>`;}).join('')}</div>
+<h2 class="ph" style="margin-top:10px">Top 10 headlines</h2>
+${(nw.headlines||[]).slice(0,10).map((h,ix)=>{const age=Math.max(0,(Date.now()-h.at)/3600000);
+ const c=h.direction==='bullish'?'#4ade80':h.direction==='bearish'?'#f87171':'#8b98a9';
+ return `<div class="small" style="padding:5px 0;border-top:1px solid var(--border)"><b>${ix+1}.</b> <span class="chip" style="background:rgba(0,0,0,.4);color:${c}">${esc(h.category)} · ${esc(h.direction)}</span> <span class="mono mut">${etTime(h.at)} ET · ${age<1?Math.round(age*60)+'m':age.toFixed(1)+'h'} · weight ${Math.round(100*Math.pow(0.5,age/1.5))}%</span><div>${esc(h.title)}</div><div class="mut">${esc(h.blurb||'')}</div></div>`;}).join('')}
+<p class="small mut" style="margin:8px 0 0">Discord #news + #newsfeed, hourly, watermarked + deduped — only the new hour counts. 90-minute decay; morning tone fades through the session. Keyword heuristic — respect only when price confirms. Shadow only: no vote, no grade/size effect; graded before it earns weight. Updated ${etTime(nw.asOf)} ET.</p></div>`:'';
+  return `<div class="card" id="news-sentiment" style="padding:8px 14px">
+<div style="padding-right:42px"><button type="button" onclick="toggleNews('ESNQ')" aria-expanded="${open}" style="all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;cursor:pointer;-webkit-tap-highlight-color:transparent;padding:2px 0">
+<span class="small mut" style="letter-spacing:.08em;font-weight:700">📰 NEWS / SENTIMENT</span>
+<span style="font-size:16px">${dot}</span>
+<span style="font-size:16px;font-weight:900;color:${col};white-space:nowrap">${combined>0?'+':''}${combined} ${word}</span>
+<span class="small mut" style="white-space:nowrap">initial ${(nw.initial||{}).score>0?'+':''}${(nw.initial||{}).score??0} → shift ${shift>0?'+':''}${shift}</span>
+<span style="display:inline-flex;gap:5px;flex-wrap:wrap">${catChips}</span>
+<span class="small" style="font-weight:800;color:${confirm.col};white-space:nowrap">${confirm.label}</span>
+<span class="small mut" style="margin-left:auto;white-space:nowrap">shadow ${open?'▾':'▸'}</span>
+</button>${detail}</div></div>`;
+ }
  const b=p.dayBrief||{},md=(b.dosBrief&&b.dosBrief.markdown)||'';
  const m=md.match(/\*\*Tone:\s*([^*.\n]+)/i);
  const tone=m?m[1].trim():'no brief tone';
@@ -6490,12 +6533,12 @@ function newsSentCard(p){try{
  const insts=(p.instruments||[]).filter(i=>i.dayChangePct!=null);
  const dayAvg=insts.length?insts.reduce((a,i)=>a+i.dayChangePct,0)/insts.length:null;
  const confirm=newsConfirm(combined,p.environment&&p.environment.score,dayAvg);
- const rows=hs.slice(0,6).map(h=>{const age=h.at?Math.max(0,(Date.now()-h.at)/3600000):null;
+ const rows=hs.slice(0,10).map(h=>{const age=h.at?Math.max(0,(Date.now()-h.at)/3600000):null;
   const c=h.direction==='bullish'?'#4ade80':h.direction==='bearish'?'#f87171':'#8b98a9';
   return `<div class="small" style="padding:4px 0;border-top:1px solid var(--border)"><span class="chip" style="background:rgba(0,0,0,.4);color:${c}">${esc(h.tag||'news')} · ${esc(h.direction||'unclear')}</span> <span class="mono mut">${age==null?'age —':age<1?Math.round(age*60)+'m':age.toFixed(1)+'h'} · weight ${age==null?'—':Math.round(100*Math.pow(0.5,age/1.5))+'%'}</span><div>${esc(h.title||'')}</div></div>`;}).join('')
   ||'<p class="mut small">No live catalyst headlines in seed — morning tone only, nothing invented.</p>';
  return newsStrip('ESNQ','NEWS / SENTIMENT',combined,'Morning brief: '+tone,morning,live,confirm,rows,
-  'Morning tone fades through the day; live headlines decay with a 90-minute half-life. Direction tags are a keyword heuristic — respect only when price confirms. Shadow only: this card adds no vote, no grade/size effect; graded before it earns weight.');
+  'Discord hourly ingest pending first run — showing seed headlines. Morning tone fades; headlines decay 90-minute half-life. Shadow only: no vote, no grade/size effect.');
 }catch(e){return `<div class="card" id="news-sentiment" style="padding:8px 14px"><span class="small mut">📰 NEWS / SENTIMENT — read unavailable.</span></div>`;}}
 function btcNewsSentCard(p){try{
  const bs=p.btcSeed||{},news=bs.news||[],nc=bs.newsCounts||{};
