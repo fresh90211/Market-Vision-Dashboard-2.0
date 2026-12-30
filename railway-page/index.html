@@ -5949,12 +5949,12 @@ const ALERT_CATS=[['session','Session phase'],['catalyst','Catalysts'],
  ['bounce','Bounce / Reversion'],['loaded','Absorption LOADED 🐦'],
  ['springing','Absorption SPRINGING'],['pattern','Pattern confirmed/broken'],
  ['confidence','Confidence strike'],['footprint','Footprint trapped 🧱'],
- ['move','Move Card building ⚡']];
+ ['move','Move Card building ⚡'],['attackmap','Attack Map zones 🗺']];
 let alertPrefs={};try{alertPrefs=JSON.parse(localStorage.getItem('mv-alert-prefs')||'{}')||{}}catch(e){alertPrefs={}}
 window._alertMenuOpen=false;
 const _alertCool={},_prevSpring={},_prevPattern={},_prevRev={};let _prevConf=null;
 const ALERT_COOLDOWN={session:60000,catalyst:60000,btcSignal:60000,indexSignal:60000,
- bounce:120000,loaded:300000,springing:300000,pattern:300000,confidence:180000,footprint:300000,move:300000};
+ bounce:120000,loaded:300000,springing:300000,pattern:300000,confidence:180000,footprint:300000,move:300000,attackmap:1800000};
 function alertCatOn(k){return alertsOn&&alertPrefs[k]!==false}
 function alertChirp(){try{const ctx=new(window.AudioContext||window.webkitAudioContext)(),
  o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime;
@@ -7977,6 +7977,276 @@ ${clock.html}
 </div>`;
 }
 
+/* BTC Attack Map (Fresh Dec 30 2026): same concept as the ES/NQ Attack Map
+ * in the Trading Plan tab, as a card inside the BTC dashboard under
+ * Environment. Zones/nodes/touch history computed from real Hyperliquid BTC
+ * perp 5m candles (~11 days in sample; 20d/60d/6mo layers pending historical
+ * pull — labeled, never fabricated). BTC trades 24/7: ET calendar day, no
+ * ORB. Dollar-risk sizing (qty = $ risk / $ to invalidation, $100 cap).
+ * Shadow/display only: no vote, no grade/size effect, analysis only.
+ * Map plans, meter judges, confirmation triggers. */
+const BAM={cache:[],built:null,status:'idle',loading:false,open:new Set(),seeded:false,lastFetch:0,collapsed:false};
+try{BAM.collapsed=localStorage.getItem('mv-bam-collapsed')==='1'}catch(e){}
+const bamFmt=(n,d=0)=>n==null||!isFinite(n)?'—':(+n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const bamMed=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+const BAM_ET=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function bamEt(t){const p=BAM_ET.formatToParts(new Date(t));const g=k=>p.find(x=>x.type===k)?.value;return{date:`${g('year')}-${g('month')}-${g('day')}`,mins:(+g('hour'))*60+(+g('minute'))}}
+async function bamFetch(full){
+ const now=Date.now(),cached=BAM.cache;
+ const start=full||!cached.length?now-11*86400000:Math.max(now-3600000,cached[cached.length-1].t-900000);
+ const CH=3*86400000,reqs=[];
+ for(let s=start;s<now;s+=CH){const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),12000);
+  reqs.push(fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctl.signal,
+  body:JSON.stringify({type:'candleSnapshot',req:{coin:'BTC',interval:'5m',startTime:s,endTime:Math.min(now,s+CH)}})})
+  .then(r=>r.ok?r.json():[]).catch(()=>[]).finally(()=>clearTimeout(tm)))}
+ const parts=await Promise.all(reqs),byT={};
+ cached.forEach(c=>byT[c.t]=c);
+ parts.flat().forEach(c=>{const cc={t:c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c,v:+c.v||0};if(isFinite(cc.c))byT[cc.t]=cc});
+ const out=Object.values(byT).filter(c=>c.t>=now-11*86400000).sort((a,b)=>a.t-b.t);
+ if(out.length)BAM.cache=out;
+ return out;
+}
+function bamTouchStats(candles,level,tol){
+ let touches=0,rej=0,acc=0;const reactions=[];
+ for(let i=1;i<candles.length-2;i++){
+  const prev=candles[i-1],c=candles[i];
+  if(Math.abs(prev.c-level)<=tol)continue;
+  if(c.l>level+tol||c.h<level-tol)continue;
+  const fromAbove=prev.c>level;
+  touches++;
+  const win=candles.slice(i,Math.min(candles.length,i+13));
+  const beyond=win.filter(w=>fromAbove?w.c<level-tol:w.c>level+tol).length;
+  const fav=fromAbove?Math.max(...win.map(w=>w.h))-level:level-Math.min(...win.map(w=>w.l));
+  if(beyond>=2)acc++;else{rej++;if(fav>0)reactions.push(fav)}
+  i+=6;
+ }
+ return{touches,rej,acc,median:bamMed(reactions),n:reactions.length};
+}
+function bamBuild(){
+ const candles=BAM.cache;if(candles.length<50)return null;
+ const price=candles[candles.length-1].c,today=bamEt(Date.now()).date;
+ const tagged=candles.map(c=>({...c,...bamEt(c.t)}));
+ const byDay={};tagged.forEach(c=>{(byDay[c.date]=byDay[c.date]||[]).push(c)});
+ const days=Object.keys(byDay).sort();
+ const doneDays=days.filter(d=>d<today&&byDay[d].length>=200);
+ const ranges=doneDays.map(d=>{const cs=byDay[d];return Math.max(...cs.map(c=>c.h))-Math.min(...cs.map(c=>c.l))}).filter(r=>r>=400);
+ const medRange=bamMed(ranges);
+ const todayCs=byDay[today]||[],priorCs=doneDays.length?byDay[doneDays[doneDays.length-1]]:[];
+ const atr=bamMed(tagged.slice(-60).map(c=>c.h-c.l))||25;
+ const tol=Math.min(60,Math.max(25,atr*0.5)),bucket=25;
+ const levels=[];const add=(name,px,kind)=>{if(isFinite(px)&&px>0)levels.push({name,price:px,kind})};
+ if(priorCs.length){add('Prior day high',Math.max(...priorCs.map(c=>c.h)),'level');
+  add('Prior day low',Math.min(...priorCs.map(c=>c.l)),'level');
+  add('Prior day close',priorCs[priorCs.length-1].c,'level')}
+ const on=tagged.filter(c=>(c.date===today&&c.mins<570)||(doneDays.length&&c.date===doneDays[doneDays.length-1]&&c.mins>=1080));
+ if(on.length){add('Overnight high (6p–9:30a ET)',Math.max(...on.map(c=>c.h)),'level');
+  add('Overnight low (6p–9:30a ET)',Math.min(...on.map(c=>c.l)),'level')}
+ if(todayCs.length){add('Today high',Math.max(...todayCs.map(c=>c.h)),'level');
+  add('Today low',Math.min(...todayCs.map(c=>c.l)),'level');
+  let pv=0,vv=0;todayCs.forEach(c=>{const tp=(c.h+c.l+c.c)/3;pv+=tp*c.v;vv+=c.v});
+  if(vv>0)add('VWAP (ET day)',pv/vv,'magnet')}
+ const profCs=doneDays.slice(-3).flatMap(d=>byDay[d]);
+ if(profCs.length>200){const buckets={};let tot=0;
+  profCs.forEach(c=>{const b=Math.round(((c.h+c.l+c.c)/3)/bucket)*bucket;buckets[b]=(buckets[b]||0)+c.v;tot+=c.v});
+  const sorted=Object.entries(buckets).map(([p,v])=>[+p,v]).sort((a,b)=>a[0]-b[0]);
+  const poc=sorted.reduce((a,b)=>b[1]>a[1]?b:a);
+  add('POC (3-day)',poc[0],'magnet');
+  let loI=sorted.findIndex(b=>b[0]===poc[0]),hiI=loI,acc=poc[1];
+  while(acc<tot*0.7&&(loI>0||hiI<sorted.length-1)){
+   const up=hiI<sorted.length-1?sorted[hiI+1][1]:-1,dn=loI>0?sorted[loI-1][1]:-1;
+   if(up>=dn){hiI++;acc+=up}else{loI--;acc+=dn}}
+  add('Value area high',sorted[hiI][0],'magnet');add('Value area low',sorted[loI][0],'magnet');
+  const medV=bamMed(sorted.map(s=>s[1]));
+  sorted.forEach(([p,v],i)=>{const l=sorted[i-1]?.[1]||0,r=sorted[i+1]?.[1]||0;
+   if(v>medV*2.2&&v>=l&&v>=r&&Math.abs(p-poc[0])>bucket*2)add('High-volume node',p,'magnet');
+   if(v<medV*0.35&&v<=l&&v<=r)add('Low-volume node',p,'caution')})}
+ const sw=profCs.length?profCs:tagged.slice(-400);
+ for(let i=3;i<sw.length-3;i++){const c=sw[i];
+  if(c.h>=Math.max(...sw.slice(i-3,i+4).map(x=>x.h)))add('Swing high',c.h,'swing');
+  if(c.l<=Math.min(...sw.slice(i-3,i+4).map(x=>x.l)))add('Swing low',c.l,'swing')}
+ [1000,500].forEach(r=>{add('Round '+bamFmt(Math.ceil(price/r)*r),Math.ceil(price/r)*r,'level');
+  add('Round '+bamFmt(Math.floor(price/r)*r),Math.floor(price/r)*r,'level')});
+ const kindRank={magnet:3,caution:2,level:1,swing:0};
+ levels.sort((a,b)=>a.price-b.price);
+ const merged=[];
+ for(const l of levels){const m=merged[merged.length-1];
+  if(m&&Math.abs(l.price-m.price)<=tol){if(!m.names.includes(l.name))m.names.push(l.name);
+   if(kindRank[l.kind]>kindRank[m.kind])m.kind=l.kind;m.price=(m.price+l.price)/2}
+  else merged.push({price:l.price,kind:l.kind,names:[l.name]})}
+ let rangeLo=null,rangeHi=null;
+ if(medRange){rangeLo=price-medRange*0.75;rangeHi=price+medRange*0.75}
+ let cap=medRange?medRange*0.75:Infinity;
+ let inRange=merged.filter(l=>Math.abs(l.price-price)<=cap);
+ if(inRange.length<4&&medRange){cap=medRange;inRange=merged.filter(l=>Math.abs(l.price-price)<=cap)}
+ const zones=inRange.sort((a,b)=>Math.abs(a.price-price)-Math.abs(b.price-price)).slice(0,24).map(l=>{
+  const st=bamTouchStats(tagged,l.price,tol);
+  const side=l.price<price-tol?'below':l.price>price+tol?'above':'at';
+  const accRate=st.touches?st.acc/st.touches:0;
+  let cls,dir,label;
+  if(l.kind==='magnet'){cls='magnet';dir=side==='above'?-1:1;label='MAGNET / NODE'}
+  else if(st.touches>=3&&accRate>0.6){cls='caution';dir=side==='above'?1:-1;label='CAUTION — level keeps giving way'}
+  else if(side==='below'){cls='long';dir=1;label='ATTACK LONG'}
+  else if(side==='above'){cls='short';dir=-1;label='ATTACK SHORT'}
+  else{cls='caution';dir=0;label='AT PRICE — wait for the break or rejection'}
+  if(l.kind==='caution'&&cls!=='caution'){cls='caution';label='CAUTION — thin node, price can slip through'}
+  return{...l,side,cls,dir,label,dist:l.price-price,...st,accRate};
+ }).sort((a,b)=>Math.abs(a.dist)-Math.abs(b.dist)).slice(0,10).sort((a,b)=>b.price-a.price);
+ const prior=Math.min(300,Math.max(75,(medRange||1200)*0.12));
+ zones.forEach(z=>{
+  const toward=zones.filter(o=>z.dir>0?o.price>z.price+tol:o.price<z.price-tol)
+    .sort((a,b)=>Math.abs(a.price-z.price)-Math.abs(b.price-z.price))[0];
+  z.target=toward||null;
+  const targetDist=toward?Math.abs(toward.price-z.price):null;
+  const hist=z.n>=2&&z.median?z.median*0.7:null;
+  z.expDollars=Math.max(25,Math.floor(Math.min(targetDist??1e9,hist??prior)));
+  z.expNote=hist!=null?`median reaction $${bamFmt(z.median)} over 60m, haircut to 70% (n=${z.n})`
+    :z.n===1?'only 1 measured reaction — conservative prior, thin history'
+    :'no measured reaction yet — conservative prior, unproven level';
+  z.inval=z.dir>=0?z.price-tol*1.6:z.price+tol*1.6;
+  z.riskDist=Math.abs(z.price-z.inval);
+  const rejRate=z.touches?z.rej/z.touches:0;
+  z.conf=z.n>=5&&rejRate>=0.6?1:z.n>=3?0.6:z.n>=1?0.4:0.25;
+  z.riskDollars=z.conf>=0.9?100:z.conf>=0.55?75:50;
+  z.qty=z.riskDist>0?z.riskDollars/z.riskDist:0;
+  z.reward=z.expDollars*z.qty;
+  z.score=(z.cls==='long'||z.cls==='short'?2:z.cls==='magnet'?1:0)+z.conf-Math.abs(z.dist)/(medRange||1200);
+ });
+ return{price,tol,medRange,rangeN:ranges.length,rangeLo,rangeHi,zones,
+  candles:tagged.slice(-140),days:doneDays.length,at:Date.now()};
+}
+function bamGoalPath(b){
+ const goal=500;
+ const usable=b.zones.filter(z=>z.qty>0&&z.dir!==0&&z.cls!=='caution').sort((a,c)=>c.score-a.score);
+ const picks=[];let sum=0;
+ for(const z of usable){if(picks.length>=3)break;
+  if(picks.some(q=>Math.abs(q.price-z.price)<=b.tol*2))continue;
+  picks.push(z);sum+=z.reward;if(sum>=goal)break}
+ if(!picks.length)return `<b>Goal path:</b> no zone currently sizes inside the $100 per-trade cap — sit on hands until a zone earns it.`;
+ const legs=picks.map(z=>`${z.label.replace('ATTACK ','')} @ $${bamFmt(z.price)}: $${bamFmt(z.expDollars)} move × ${z.qty.toFixed(3)} BTC = <b>$${bamFmt(z.reward)}</b> (risk $${bamFmt(z.riskDollars)})`).join(' + ');
+ return `<b>🎯 Goal path ($500 goal):</b> ${legs} = <b>$${bamFmt(sum)}</b>${sum>=goal?' — covers the goal if every zone confirms.':' — partial; do not force the rest.'} <span class="mut">Plan, not quota: only if price reaches each zone AND confirms. No trigger, no trade.</span>`;
+}
+function bamDraw(){
+ const b=BAM.built,cv=document.getElementById('bamCanvas');if(!cv||!b||!cv.clientWidth)return;
+ const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight||240;
+ cv.width=W*dpr;cv.height=H*dpr;const x=cv.getContext('2d');x.scale(dpr,dpr);
+ x.clearRect(0,0,W,H);
+ const cs=b.candles;if(!cs.length)return;
+ let lo=Math.min(...cs.map(c=>c.l),b.price),hi=Math.max(...cs.map(c=>c.h),b.price);
+ b.zones.forEach(z=>{lo=Math.min(lo,z.price-b.tol);hi=Math.max(hi,z.price+b.tol)});
+ if(b.rangeLo!=null){lo=Math.min(lo,b.rangeLo);hi=Math.max(hi,b.rangeHi)}
+ const pad=(hi-lo)*0.06||10;lo-=pad;hi+=pad;
+ const labelW=104,plotW=Math.max(80,W-labelW-8),Y=p=>H-14-((p-lo)/(hi-lo))*(H-28);BAM._y={lo,hi,H};
+ if(b.rangeLo!=null){x.fillStyle='rgba(34,211,238,.07)';
+  x.fillRect(0,Y(b.rangeHi),plotW,Y(b.rangeLo)-Y(b.rangeHi));
+  x.fillStyle='#22d3ee';x.font='10px Inter,sans-serif';x.fillText('action window',6,Y(b.rangeHi)+11)}
+ const above=b.zones.filter(z=>z.price>b.price+b.tol).sort((a,c)=>a.price-c.price)[0];
+ const below=b.zones.filter(z=>z.price<b.price-b.tol).sort((a,c)=>c.price-a.price)[0];
+ if(above&&below){x.fillStyle='rgba(139,152,169,.10)';
+  x.fillRect(0,Y(above.price-b.tol),plotW,Y(below.price+b.tol)-Y(above.price-b.tol));
+  x.fillStyle='#8b98a9';x.font='10px Inter,sans-serif';
+  x.fillText('NO-TRADE MIDDLE',6,(Y(above.price)+Y(below.price))/2)}
+ const colors={long:'74,222,128',short:'248,113,113',magnet:'167,139,250',caution:'251,191,36'};
+ b.zones.forEach(z=>{const col=colors[z.cls],y1=Y(z.price+b.tol),y2=Y(z.price-b.tol);
+  x.fillStyle=`rgba(${col},.20)`;x.fillRect(0,y1,plotW,Math.max(3,y2-y1));
+  x.strokeStyle=`rgba(${col},.75)`;x.beginPath();x.moveTo(0,Y(z.price));x.lineTo(plotW,Y(z.price));x.stroke();
+  x.fillStyle=`rgb(${col})`;x.font='bold 10px Inter,sans-serif';
+  const tag=z.cls==='long'?'LONG':z.cls==='short'?'SHORT':z.cls==='magnet'?'MAGNET':'CAUTION';
+  x.fillText(`${tag} ${bamFmt(z.price)}`,plotW+6,Y(z.price)+3)});
+ const step=plotW/cs.length,bw=Math.max(1,step*0.65);
+ cs.forEach((c,i)=>{const cx=i*step+step/2,up=c.c>=c.o;
+  x.strokeStyle=up?'rgba(74,222,128,.8)':'rgba(248,113,113,.8)';
+  x.beginPath();x.moveTo(cx,Y(c.h));x.lineTo(cx,Y(c.l));x.stroke();
+  x.fillStyle=up?'rgba(74,222,128,.85)':'rgba(248,113,113,.85)';
+  const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));
+  x.fillRect(cx-bw/2,y1,bw,Math.max(1,y2-y1))});
+ x.strokeStyle='#e6edf3';x.setLineDash([5,4]);x.beginPath();
+ x.moveTo(0,Y(b.price));x.lineTo(plotW,Y(b.price));x.stroke();x.setLineDash([]);
+ x.fillStyle='#e6edf3';x.font='bold 11px Inter,sans-serif';
+ x.fillText(`BTC ${bamFmt(b.price)}`,plotW+6,Y(b.price)-5);
+}
+function bamAlerts(b){
+ if(!BAM.seeded){BAM.seeded=true;return} /* seed silently on first build */
+ for(const z of b.zones){
+  const inside=Math.abs(z.dist)<=b.tol,approach=Math.abs(z.dist)<=b.tol*2.2;
+  if(!approach)continue;
+  const key=`BTC:${z.names[0]}:${Math.round(z.price)}:${inside?'in':'near'}`;
+  const title=`${inside?'⚡ IN ATTACK ZONE':'👀 Approaching zone'} — BTC $${bamFmt(z.price)} · ${z.label} · $${bamFmt(Math.abs(z.dist))} away. Wait for confirmation — no trigger, no trade. (shadow)`;
+  if(alertFire('attackmap',key,title,inside?'urgent':'chirp','BTC'))alertToast(title);
+ }
+}
+async function bamLoad(full){
+ if(BAM.loading)return;BAM.loading=true;BAM.lastFetch=Date.now();
+ try{await Promise.race([bamFetch(full),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),15000))]);
+  await new Promise(r=>setTimeout(r,0));
+  const b=bamBuild();
+  if(b){BAM.built=b;BAM.status='ok';bamAlerts(b)}
+  else BAM.status=BAM.built?'ok':'error';
+ }catch(e){BAM.status=BAM.built?'ok':'error'}
+ BAM.loading=false;
+ if(typeof mode!=='undefined'&&mode==='btc'&&typeof render==='function')render();
+}
+function bamZoneKey(z){return 'BTC:'+z.names[0]+':'+Math.round(z.price)}
+window.bamToggle=function(zi){const b=BAM.built,z=b&&b.zones[zi];if(!z)return;
+ const k=bamZoneKey(z);if(BAM.open.has(k))BAM.open.delete(k);else BAM.open.add(k);
+ if(typeof render==='function')render()};
+window.bamCanvasTap=function(ev){const b=BAM.built;if(!b||!BAM._y)return;
+ const r=ev.currentTarget.getBoundingClientRect(),y=ev.clientY-r.top;
+ const price=BAM._y.lo+((BAM._y.H-14-y)/(BAM._y.H-28))*(BAM._y.hi-BAM._y.lo);
+ let best=-1,bd=1e18;b.zones.forEach((z,i)=>{const d=Math.abs(z.price-price);if(d<bd){bd=d;best=i}});
+ if(best>=0){const k=bamZoneKey(b.zones[best]);BAM.open.add(k);
+  if(typeof render==='function')render();
+  setTimeout(()=>{const el=document.getElementById('bamZone'+best);if(el)el.scrollIntoView({behavior:'smooth',block:'center'})},60)}};
+window.bamCollapse=function(){BAM.collapsed=!BAM.collapsed;
+ try{localStorage.setItem('mv-bam-collapsed',BAM.collapsed?'1':'0')}catch(e){}
+ if(typeof render==='function')render()};
+window.bamRetry=function(){BAM.status='loading';bamLoad(true);
+ if(typeof render==='function')render()};
+function btcAttackMapCard(p){
+ if(BAM.status==='idle'){BAM.status='loading';bamLoad(true)}
+ else if(Date.now()-BAM.lastFetch>60000&&!BAM.loading)bamLoad(false);
+ const b=BAM.built;
+ const head=`<div class="row spread" style="align-items:baseline"><h2 class="ph" style="margin:0">🗺 BTC Attack Map <span class="mut small">shadow · display only</span></h2>
+ <button class="btn2" style="min-height:32px" onclick="bamCollapse()">${BAM.collapsed?'Expand ▸':'Collapse ▾'}</button></div>`;
+ if(!b){
+  const body=BAM.status==='error'
+   ?`<p class="small">Map couldn't load BTC levels (timed out or no data). The rest of the dashboard is unaffected.</p><button class="btn2" onclick="bamRetry()">Retry map</button>`
+   :`<p class="small mut">Building map from recent days…</p>`;
+  return `<div class="card" id="btc-attack-map">${head}${BAM.collapsed?'':body}</div>`;
+ }
+ const near=[...b.zones].sort((a,c)=>Math.abs(a.dist)-Math.abs(c.dist))[0];
+ const inZone=near&&Math.abs(near.dist)<=b.tol;
+ const glance=`BTC $${bamFmt(b.price)} · ${inZone?'⚡ IN ZONE: '+esc(near.names[0]):near?'nearest zone $'+bamFmt(Math.abs(near.dist))+' away':'no zones'} · shadow`;
+ if(BAM.collapsed)return `<div class="card" id="btc-attack-map">${head}<div class="small" style="margin-top:4px">${glance}</div></div>`;
+ requestAnimationFrame(()=>bamDraw());
+ const zoneHtml=b.zones.map((z,zi)=>{const zOpen=BAM.open.has(bamZoneKey(z));
+  const col=z.cls==='long'?'#4ade80':z.cls==='short'?'#f87171':z.cls==='magnet'?'#a78bfa':'#fbbf24';
+  return `<div id="bamZone${zi}" role="button" tabindex="0" onclick="bamToggle(${zi})" title="Tap for zone detail"
+   style="border:1px solid var(--border);border-left:4px solid ${col};border-radius:10px;padding:8px 10px;margin:6px 0;cursor:pointer">
+  <div class="row spread" style="flex-wrap:wrap;gap:4px"><span><b class="mono">$${bamFmt(z.price)}</b> <b style="color:${col}">${esc(z.label)}</b>
+  <span class="mut small">${esc(z.names.slice(0,4).join(' + ')+(z.names.length>4?' +'+(z.names.length-4)+' more':''))} · ${z.dist>=0?'+':'−'}$${bamFmt(Math.abs(z.dist))} from price</span></span>
+  <span class="chip">${z.touches?`${z.touches} touches · ${z.rej} rejected / ${z.acc} accepted`:'no touches in sample'}</span></div>
+  ${zOpen?`<div class="small mut" style="margin-top:6px">${z.n?`Median reaction $${bamFmt(z.median)} over 60m (n=${z.n})`:'Insufficient reaction history — treat as unproven.'}
+  · Watch: ${z.cls==='magnet'?'decision point, not direction — trade toward it only with confirmation, fade the rejection, invalidation on acceptance':z.dir>0?'absorption / reclaim at the zone, then confluence':z.dir<0?'absorption / rejection at the zone, then confluence':'break-and-retest or rejection — pick a side only after it shows'}
+  · Target: ${z.target?'$'+bamFmt(z.target.price)+' ('+esc(z.target.names[0])+')':'next zone beyond map'}
+  · Invalid: ${z.dir>=0?'acceptance below':'acceptance above'} $${bamFmt(z.inval)}</div>
+  <div class="small" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px 16px">
+  <span>Expected move <b>$${bamFmt(z.expDollars)}</b></span>
+  <span>Size <b>${z.qty.toFixed(3)} BTC</b> ($${bamFmt(z.riskDollars)} risk)</span>
+  <span style="color:#4ade80">If target hits <b>+$${bamFmt(z.reward)}</b></span>
+  <span style="color:#f87171">If invalidated <b>−$${bamFmt(z.riskDollars)}</b></span></div>
+  <div class="small mut" style="margin-top:4px">${esc(z.expNote)} · $ risk banded by confidence (${Math.round(z.conf*100)}%), $100 per-trade cap, $${bamFmt(z.riskDist)} to invalidation</div>`:''}
+  <div class="small mut" style="margin-top:4px">${zOpen?'Tap zone to close detail':'Tap zone for detail'}</div></div>`}).join('')
+  ||'<p class="mut small">No zones inside the action window right now — sit on hands.</p>';
+ return `<div class="card" id="btc-attack-map">${head}
+ <div class="small" style="margin:4px 0">${glance}</div>
+ <canvas id="bamCanvas" onclick="bamCanvasTap(event)" style="width:100%;height:240px;display:block;cursor:pointer" title="Tap a zone on the chart"></canvas>
+ <p class="small mut" style="margin:6px 0">Action window ${b.rangeLo!=null?'$'+bamFmt(b.rangeLo)+'–$'+bamFmt(b.rangeHi):'—'} (median daily range $${bamFmt(b.medRange)}, n=${b.rangeN} days) · lookback: ${b.days} prior days of 5m Hyperliquid BTC perp candles in sample (target layers 20d reactions / 60d structure / 6mo landmarks pending historical pull — not yet in sample) · updated ${new Date(b.at).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'})} ET</p>
+ <p class="small" style="margin:6px 0">${bamGoalPath(b)}</p>
+ ${zoneHtml}
+ <p class="small mut" style="margin:6px 0 2px">Map plans, meter judges, confirmation triggers. Gray middle = do nothing. Magnet = decision point, not direction. Alerts (🔔 menu → Attack Map zones) fire on approach/entry, 30-min cooldown per zone. Shadow/display, analysis only — confirm on your own chart.</p></div>`;
+}
+
+
 function btcView(p,d){const b=p.btc;
 if(!b||!b.instrument)return `<div class="card" style="border:2px solid #f59e0b"><h2 class="ph">BTC — live feed unavailable this minute</h2>
 <p class="small">Hyperliquid BTC candles did not return — no signal is shown rather than a stale one. Seed cards below are age-labeled; the live read retries every minute.</p></div>
@@ -7987,6 +8257,7 @@ ${btcConfluenceCard(p)}
 ${footprintCard(p,'BTC')}
 ${moveCard(p)}
 ${btcEnvCard(p)}
+${btcAttackMapCard(p)}
 ${btcNewsSentCard(p)}
 ${goldCard(p)}
 ${readCards(p,b.environment)}
