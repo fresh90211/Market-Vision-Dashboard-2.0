@@ -47,6 +47,11 @@ async function hl(body){ const r=await fetch(HL,{method:"POST",headers:{"Content
   if(!r.ok) throw new Error("Hyperliquid HTTP "+r.status); return r.json(); }
 async function candles(coin,start,end){ const raw=await hl({type:"candleSnapshot",req:{coin,interval:"1m",startTime:start,endTime:end}});
   return raw.map(c=>({t:c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c,v:+c.v||0})).filter(c=>isFinite(c.c)).sort((a,b)=>a.t-b.t); }
+async function candles5m(coin,start,end){ const out=[];
+  for(let s0=start;s0<end;s0+=3*86400000){
+    const raw=await hl({type:"candleSnapshot",req:{coin,interval:"5m",startTime:s0,endTime:Math.min(end,s0+3*86400000)}}).catch(()=>[]);
+    (raw||[]).forEach(c=>out.push({t:c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c,v:+c.v||0})); }
+  return out.filter(c=>isFinite(c.c)).sort((a,b)=>a.t-b.t); }
 
 function futFromSeed(i){ if(!i) return {price:null,changePct:null,at:null,prevClose:null,daily:[]};
   const lvl={}; (i.levels||[]).forEach(l=>lvl[l.name]=l.price);
@@ -156,6 +161,18 @@ async function main(){
   const macroBySym={}; macroSyms.forEach((s,i)=>{ const m=new Map(); macroC[i].forEach(c=>m.set(c.t,c.c)); macroBySym[s]=m; });
   const risk = Object.assign({}, seed.pnl.risk||{}, {settings:seed.pnl.settings,realized:seed.pnl.realized,remaining:seed.pnl.remaining});
 
+  // Node-warning tag zones (Fresh Dec 30 2026, shadow): Attack Map zones
+  // built from 5m proxy candles up to the session open only (no lookahead
+  // into the graded day); episodes tagged at entry, graded by tag below.
+  const nodeZones={};
+  try{
+    const [es5,nq5]=await Promise.all([
+      candles5m("xyz:SP500",orbOpen-11*86400000,orbOpen),
+      candles5m("xyz:XYZ100",orbOpen-11*86400000,orbOpen)]);
+    nodeZones.ES=X.buildNodeZones(es5,"ES",orbOpen);
+    nodeZones.NQ=X.buildNodeZones(nq5,"NQ",orbOpen);
+  }catch(e){ console.log("node zones unavailable (tag grading skipped):",e.message); }
+
   // ---- minute-by-minute replay ----
   const minutes=[]; let prevEnv=null; const prevInst={};
   for(let t=orbOpen;t<closeMs;t+=60000){
@@ -206,6 +223,11 @@ async function main(){
           entry:i.price,target:i.target,invalidation:i.invalidation,regime:i.regime,
           regimeScore:i.regimeScore,envScore:m.envScore,signalEnd:m.t,mins:1,
           pressure:i.pressure||null,
+          nodeTag:(()=>{const bz=nodeZones[sym];if(!bz)return null;
+            const nt=X.nodeTagFor({sym,dir,price:i.price,target:i.target,
+              invalidation:i.invalidation,zones:bz.zones,tol:bz.tol,medRange:bz.medRange});
+            return nt?{tag:nt.tag,label:nt.label,nodePrice:r2(nt.nodePrice),
+              distPts:r2(nt.distPts),shadow:true}:null;})(),
           tags:X.computeTags({signal:i.signal,grade:i.grade,regime:i.regime,price:i.price,
             target:i.target,invalidation:i.invalidation,flow:{relVol:i.relVol},
             vwapBands:i.vwapZ==null?null:{z:i.vwapZ}},
@@ -241,7 +263,12 @@ async function main(){
     hitRate:episodes.length?r2(hits.length/episodes.length*100):null,
     avgMFE:avg(episodes.map(e=>e.mfe)),avgMAE:avg(episodes.map(e=>e.mae)),
     byGrade:["A","B","C"].map(g=>{const es=episodes.filter(e=>e.bestGrade===g);
-      return {grade:g,n:es.length,hits:es.filter(e=>e.outcome==="target hit").length};}).filter(x=>x.n)};
+      return {grade:g,n:es.length,hits:es.filter(e=>e.outcome==="target hit").length};}).filter(x=>x.n),
+    byNodeTag:["AT_NODE","INTO_WALL","MIDDLE","CLEAR_RUNWAY"].map(tag=>{
+      const es=episodes.filter(e=>e.nodeTag&&e.nodeTag.tag===tag);
+      return {tag,n:es.length,hits:es.filter(e=>e.outcome==="target hit").length,
+        hitRate:es.length?r2(es.filter(e=>e.outcome==="target hit").length/es.length*100):null,
+        avgMFE:avg(es.map(e=>e.mfe)),avgMAE:avg(es.map(e=>e.mae))};}).filter(x=>x.n)};
 
   // ---- market analytics ----
   function analytics(sym,cnd){
@@ -413,7 +440,7 @@ function render(d){
     <td class="${e.dir>0?"up":"dn"}">${esc(e.signal)}</td><td>${esc(e.bestGrade||"—")}</td>
     <td>${e.entry}</td><td>${e.target??"—"}</td><td>${e.invalidation??"—"}</td>
     <td class="up">+${e.mfe}</td><td class="dn">-${e.mae}</td><td>${e.durationMin}m</td>
-    <td>${esc(e.outcome)} ${fmtT(e.outcomeAt)}</td></tr>`).join("");
+    <td>${esc(e.outcome)} ${fmtT(e.outcomeAt)}</td><td>${e.nodeTag?esc(e.nodeTag.label):"—"}</td></tr>`).join("");
   const moveRows=sym=>A[sym].topMoves.map((m,i)=>`<tr><td>#${i+1}</td>
     <td class="${m.dir>0?"up":"dn"}">${m.dir>0?"▲ Up":"▼ Down"}</td><td>${fmtT(m.start)} → ${fmtT(m.end)}</td>
     <td>${m.pts} pts</td><td>${m.mins} min</td><td>${m.from} → ${m.to}</td></tr>`).join("");
@@ -477,7 +504,7 @@ a{color:var(--acc)}.scroll{overflow-x:auto}</style></head><body>
 </div>
 <h2>Sentiment recap</h2><div class="card"><p>${esc(blurb)}</p></div>
 <h2>Signal episodes</h2><p class="mut">Episode rule: a directional signal (LONG/SHORT SCALP OK or TREND LONG/SHORT) opens an episode; same-direction re-fires merge into it until the signal has been clear (WAIT/NO TRADE) for at least 5 consecutive minutes or flips direction — 1-minute flicker does not inflate the count. Entry/target/invalidation are from the first minute. MFE/MAE tracked on 1m candles until target, invalidation, or 4:00 PM close; both touched in one candle counts as invalidated (conservative).</p>
-<div class="card scroll"><table><tr><th>Time ET</th><th>Sym</th><th>Signal</th><th>Grade</th><th>Entry</th><th>Target</th><th>Invalid.</th><th>MFE</th><th>MAE</th><th>Dur.</th><th>Outcome</th></tr>${sigRows||'<tr><td colspan="11">No directional episodes fired.</td></tr>'}</table></div>
+<div class="card scroll"><table><tr><th>Time ET</th><th>Sym</th><th>Signal</th><th>Grade</th><th>Entry</th><th>Target</th><th>Invalid.</th><th>MFE</th><th>MAE</th><th>Dur.</th><th>Outcome</th><th>Node tag (shadow)</th></tr>${sigRows||'<tr><td colspan="12">No directional episodes fired.</td></tr>'}</table></div>
 <h2>Three longest moves</h2><p class="mut">Zigzag swings on 1m closes; a swing ends when price reverses by the threshold (ES ${A.ES.thresh} pts, NQ ${A.NQ.thresh} pts = max(10/30, 0.25× ORB range)). Mechanical, no lookahead dressing — the final swing is only confirmed at the close.</p>
 <div class="grid"><div class="card"><h3>ES</h3><table>${moveRows("ES")}</table></div>
 <div class="card"><h3>NQ</h3><table>${moveRows("NQ")}</table></div></div>
@@ -487,6 +514,10 @@ a{color:var(--acc)}.scroll{overflow-x:auto}</style></head><body>
 <div class="grid"><div class="card scroll"><h3>ES</h3><table><tr><th>Window ET</th><th>Net</th><th>Range</th><th>Eff.</th><th>Kind</th></tr>${winRows("ES")}</table></div>
 <div class="card scroll"><h3>NQ</h3><table><tr><th>Window ET</th><th>Net</th><th>Range</th><th>Eff.</th><th>Kind</th></tr>${winRows("NQ")}</table></div></div>
 ${mocSec}
+<h2>Node-warning tag evidence — graded by tag (shadow)</h2><div class="card">
+<p class="mut">Attack Map node tag at episode entry (zones from 5m proxy candles up to the session open, no lookahead): AT NODE / INTO WALL / MIDDLE / CLEAR RUNWAY. Warning context only — no vote/grade/size effect until this evidence earns one. Small sample: read hit rates as anecdotes, not proof.</p>
+${(s.byNodeTag&&s.byNodeTag.length)?`<table><tr><th>Tag</th><th>Episodes</th><th>Hits</th><th>Hit rate</th><th>Avg MFE</th><th>Avg MAE</th></tr>${s.byNodeTag.map(x=>`<tr><td>${esc(x.tag)}</td><td>${x.n}</td><td>${x.hits}</td><td>${x.hitRate??"—"}%</td><td class="up">+${x.avgMFE??"—"}</td><td class="dn">-${x.avgMAE??"—"}</td></tr>`).join("")}</table>`:'<p><b>No tagged episodes today</b> — labeled, not omitted.</p>'}
+</div>
 ${footprintSec(d.footprint)}
 <h2>Headlines & catalysts</h2><div class="card">
 ${d.catalystsToday.length?`<p>Scheduled today: ${d.catalystsToday.map(c=>esc(c.title)+" "+esc(c.timeET||"")).join(" · ")}</p>`:`<p>No scheduled high/medium-impact catalysts on today's calendar feed.</p>`}

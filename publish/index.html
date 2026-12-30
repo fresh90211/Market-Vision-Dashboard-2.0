@@ -4868,6 +4868,278 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       exactAgeMs: nowMs - ex.receivedAtMs });
   }
 
+
+  /* ---- Attack Map node-warning tag (Fresh Dec 30 2026, shadow only) ----
+   * One line on the ES/NQ signal card: AT NODE / INTO WALL / MIDDLE /
+   * CLEAR RUNWAY vs the same Attack Map zones (Hyperliquid xyz 5m proxy,
+   * ~11d, levels shown futures-shifted by the render layer). Warning
+   * context only: NO vote/grade/sizing/confluence effect, never a second
+   * Location vote (Carlos rule: map plans, meter judges, confirmation
+   * triggers). Thresholds are uncalibrated priors, graded by tag in the
+   * Report Card before any promotion. BTC skipped in v1. */
+  var NODE_CFG = {
+    ES: { bucket: 2, round: 25, minRange: 12 },
+    NQ: { bucket: 8, round: 100, minRange: 45 }
+  };
+  function nodeMed(a) {
+    if (!a.length) return null;
+    var s = a.slice().sort(function (x, y) { return x - y; }), m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+  function nodeEt(t) {
+    var p = etParts(t);
+    return { date: p.year + "-" + String(p.month).padStart(2, "0") + "-" +
+      String(p.day).padStart(2, "0"), mins: p.hour * 60 + p.minute };
+  }
+  function nodeTouchStats(candles, level, tol) {
+    var touches = 0, rej = 0, acc = 0, reactions = [];
+    for (var i = 1; i < candles.length - 2; i++) {
+      var prev = candles[i - 1], c = candles[i];
+      if (Math.abs(prev.c - level) <= tol) continue;
+      if (c.l > level + tol || c.h < level - tol) continue;
+      var fromAbove = prev.c > level;
+      touches++;
+      var win = candles.slice(i, Math.min(candles.length, i + 13));
+      var beyond = win.filter(function (w) {
+        return fromAbove ? w.c < level - tol : w.c > level + tol; }).length;
+      var fav = fromAbove
+        ? Math.max.apply(null, win.map(function (w) { return w.h; })) - level
+        : level - Math.min.apply(null, win.map(function (w) { return w.l; }));
+      if (beyond >= 2) acc++;
+      else { rej++; if (fav > 0) reactions.push(fav); }
+      i += 6;
+    }
+    return { touches: touches, rej: rej, acc: acc,
+      median: nodeMed(reactions), n: reactions.length };
+  }
+  /* Port of Trading Plan amBuild core (levels/merge/classify/touch stats;
+   * no sizing/goal/alerts). candles: 5m proxy {t,o,h,l,c,v}, ~11 days. */
+  function buildNodeZones(candles, sym, nowMs) {
+    var cfg = NODE_CFG[sym];
+    if (!cfg || !candles || candles.length < 50) return null;
+    nowMs = nowOr(nowMs);
+    var price = candles[candles.length - 1].c;
+    var today = nodeEt(nowMs).date;
+    var tagged = candles.map(function (c) {
+      var e = nodeEt(c.t);
+      return { t: c.t, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v || 0,
+        date: e.date, mins: e.mins };
+    });
+    var byDay = {};
+    tagged.filter(function (c) { return c.mins >= 570 && c.mins < 960; })
+      .forEach(function (c) { (byDay[c.date] = byDay[c.date] || []).push(c); });
+    var days = Object.keys(byDay).sort();
+    var doneDays = days.filter(function (d) {
+      return d < today && byDay[d].length >= 60; });
+    var ranges = doneDays.map(function (d) {
+      var cs = byDay[d];
+      return Math.max.apply(null, cs.map(function (c) { return c.h; })) -
+        Math.min.apply(null, cs.map(function (c) { return c.l; }));
+    }).filter(function (r) { return r >= cfg.minRange; });
+    var medRange = nodeMed(ranges);
+    var todayCs = byDay[today] || [];
+    var priorCs = doneDays.length ? byDay[doneDays[doneDays.length - 1]] : [];
+    var atr = nodeMed(tagged.slice(-60).map(function (c) { return c.h - c.l; })) || cfg.bucket;
+    var tol = Math.max(cfg.bucket * 1.25, atr * 0.9);
+    var levels = [];
+    function add(name, px, kind) {
+      if (isFinite(px) && px > 0) levels.push({ name: name, price: px, kind: kind });
+    }
+    if (priorCs.length) {
+      add("Prior day high", Math.max.apply(null, priorCs.map(function (c) { return c.h; })), "level");
+      add("Prior day low", Math.min.apply(null, priorCs.map(function (c) { return c.l; })), "level");
+      add("Prior day close", priorCs[priorCs.length - 1].c, "level");
+    }
+    var lastDone = doneDays.length ? doneDays[doneDays.length - 1] : null;
+    var on = tagged.filter(function (c) {
+      return (c.date === today && c.mins < 570) ||
+        (lastDone && c.date === lastDone && c.mins >= 1080); });
+    if (on.length) {
+      add("Overnight high", Math.max.apply(null, on.map(function (c) { return c.h; })), "level");
+      add("Overnight low", Math.min.apply(null, on.map(function (c) { return c.l; })), "level");
+    }
+    if (todayCs.length) {
+      add("Today high", Math.max.apply(null, todayCs.map(function (c) { return c.h; })), "level");
+      add("Today low", Math.min.apply(null, todayCs.map(function (c) { return c.l; })), "level");
+      var pv = 0, vv = 0;
+      todayCs.forEach(function (c) { pv += (c.h + c.l + c.c) / 3 * c.v; vv += c.v; });
+      if (vv > 0) add("VWAP (today)", pv / vv, "magnet");
+      var orb = todayCs.filter(function (c) { return c.mins >= 570 && c.mins < 585; });
+      if (orb.length >= 2) {
+        add("ORB high", Math.max.apply(null, orb.map(function (c) { return c.h; })), "level");
+        add("ORB low", Math.min.apply(null, orb.map(function (c) { return c.l; })), "level");
+      }
+    }
+    var profCs = [];
+    doneDays.slice(-3).forEach(function (d) { profCs = profCs.concat(byDay[d]); });
+    if (profCs.length > 100) {
+      var buckets = {}, tot = 0;
+      profCs.forEach(function (c) {
+        var b = Math.round(((c.h + c.l + c.c) / 3) / cfg.bucket) * cfg.bucket;
+        buckets[b] = (buckets[b] || 0) + c.v; tot += c.v;
+      });
+      var sorted = Object.keys(buckets).map(function (p) { return [+p, buckets[p]]; })
+        .sort(function (a, b) { return a[0] - b[0]; });
+      var poc = sorted.reduce(function (a, b) { return b[1] > a[1] ? b : a; });
+      add("POC (3-session)", poc[0], "magnet");
+      var loI = sorted.findIndex(function (b) { return b[0] === poc[0]; });
+      var hiI = loI, accV = poc[1];
+      while (accV < tot * 0.7 && (loI > 0 || hiI < sorted.length - 1)) {
+        var up = hiI < sorted.length - 1 ? sorted[hiI + 1][1] : -1;
+        var dn = loI > 0 ? sorted[loI - 1][1] : -1;
+        if (up >= dn) { hiI++; accV += up; } else { loI--; accV += dn; }
+      }
+      add("Value area high", sorted[hiI][0], "magnet");
+      add("Value area low", sorted[loI][0], "magnet");
+      var medV = nodeMed(sorted.map(function (s) { return s[1]; }));
+      sorted.forEach(function (sv, i) {
+        var p = sv[0], v = sv[1];
+        var l = sorted[i - 1] ? sorted[i - 1][1] : 0;
+        var r = sorted[i + 1] ? sorted[i + 1][1] : 0;
+        if (v > medV * 2.2 && v >= l && v >= r && Math.abs(p - poc[0]) > cfg.bucket * 2)
+          add("High-volume node", p, "magnet");
+        if (v < medV * 0.35 && v <= l && v <= r) add("Low-volume node", p, "caution");
+      });
+    }
+    var sw = profCs.length ? profCs : tagged.slice(-400);
+    for (var si = 3; si < sw.length - 3; si++) {
+      var win7 = sw.slice(si - 3, si + 4);
+      if (sw[si].h >= Math.max.apply(null, win7.map(function (x) { return x.h; })))
+        add("Swing high", sw[si].h, "swing");
+      if (sw[si].l <= Math.min.apply(null, win7.map(function (x) { return x.l; })))
+        add("Swing low", sw[si].l, "swing");
+    }
+    add("Round " + Math.ceil(price / cfg.round) * cfg.round,
+      Math.ceil(price / cfg.round) * cfg.round, "level");
+    add("Round " + Math.floor(price / cfg.round) * cfg.round,
+      Math.floor(price / cfg.round) * cfg.round, "level");
+    var kindRank = { magnet: 3, caution: 2, level: 1, swing: 0 };
+    levels.sort(function (a, b) { return a.price - b.price; });
+    var merged = [];
+    levels.forEach(function (l) {
+      var m = merged[merged.length - 1];
+      if (m && Math.abs(l.price - m.price) <= tol) {
+        if (m.names.indexOf(l.name) < 0) m.names.push(l.name);
+        if (kindRank[l.kind] > kindRank[m.kind]) m.kind = l.kind;
+        m.price = (m.price + l.price) / 2;
+      } else merged.push({ price: l.price, kind: l.kind, names: [l.name] });
+    });
+    var cap = medRange ? medRange * 0.75 : Infinity;
+    var inRange = merged.filter(function (l) { return Math.abs(l.price - price) <= cap; });
+    if (inRange.length < 4 && medRange) {
+      cap = medRange;
+      inRange = merged.filter(function (l) { return Math.abs(l.price - price) <= cap; });
+    }
+    var zones = inRange
+      .sort(function (a, b) { return Math.abs(a.price - price) - Math.abs(b.price - price); })
+      .slice(0, 24)
+      .map(function (l) {
+        var st = nodeTouchStats(tagged, l.price, tol);
+        var side = l.price < price - tol ? "below" : l.price > price + tol ? "above" : "at";
+        var accRate = st.touches ? st.acc / st.touches : 0;
+        var cls, dir;
+        if (l.kind === "magnet") { cls = "magnet"; dir = side === "above" ? -1 : 1; }
+        else if (st.touches >= 3 && accRate > 0.6) {
+          cls = "caution"; dir = side === "above" ? 1 : -1; }
+        else if (side === "below") { cls = "long"; dir = 1; }
+        else if (side === "above") { cls = "short"; dir = -1; }
+        else { cls = "caution"; dir = 0; }
+        if (l.kind === "caution" && cls !== "caution") cls = "caution";
+        return { price: l.price, kind: l.kind, names: l.names, side: side,
+          cls: cls, dir: dir, dist: l.price - price,
+          touches: st.touches, rej: st.rej, acc: st.acc,
+          median: st.median, n: st.n, accRate: accRate };
+      })
+      .sort(function (a, b) { return Math.abs(a.dist) - Math.abs(b.dist); })
+      .slice(0, 10)
+      .sort(function (a, b) { return b.price - a.price; });
+    return { sym: sym, price: price, tol: tol, medRange: medRange,
+      rangeN: ranges.length, zones: zones, sessions: doneDays.length,
+      at: nowMs, source: "attack-map proxy 5m zones (11d)" };
+  }
+  /* Tag thresholds (uncalibrated priors):
+   * atBand = zone tol (ES ~2.5 / NQ ~10 pts); INTO WALL = node ahead
+   * closer than the signal target (no room); MIDDLE = nearest node
+   * beyond max(3*tol, 12% of median session range); CLEAR RUNWAY =
+   * accepted through a node behind within max(2.5*tol, 8% median range),
+   * next node at/beyond target distance. */
+  function nodeTagFor(o) {
+    if (!o || !o.dir || o.price == null || !o.zones || !o.zones.length) return null;
+    var dir = o.dir, price = o.price;
+    var tol = o.tol || (o.sym === "NQ" ? 10 : 2.5);
+    var medRange = o.medRange || (o.sym === "NQ" ? 250 : 44);
+    // At-node band capped: volatile tol must not widen "at" indefinitely.
+    var band = Math.min(tol, Math.max(o.sym === "NQ" ? 10 : 2.5, medRange * 0.05));
+    var targetPts = o.target != null ? Math.abs(o.target - price)
+      : medRange * 0.25;
+    var fmtP = o.fmtPrice || function (v) { return Math.round(v).toLocaleString(); };
+    var fmtD = function (v) { return Math.round(Math.abs(v) * 10) / 10; };
+    var ahead = null, behind = null, nearest = null;
+    o.zones.forEach(function (z) {
+      var d = (z.price - price) * dir; // >0 ahead, <0 behind
+      if (!nearest || Math.abs(z.price - price) < Math.abs(nearest.price - price))
+        nearest = z;
+      if (d > tol && (!ahead || d < (ahead.price - price) * dir)) ahead = z;
+      if (d < -tol && (!behind || d > (behind.price - price) * dir)) behind = z;
+    });
+    var aheadDist = ahead ? Math.abs(ahead.price - price) : null;
+    var behindDist = behind ? Math.abs(behind.price - price) : null;
+    var nearestDist = nearest ? Math.abs(nearest.price - price) : null;
+    var dirWord = dir > 0 ? "Long" : "Short";
+    var sideWord = dir > 0 ? "support" : "resistance";
+    var wallWord = dir > 0 ? "supply" : "demand";
+    var overWord = dir > 0 ? "overhead" : "underneath";
+    var base = { shadow: true, ahead: ahead, behind: behind,
+      nearest: nearest, aheadDist: aheadDist, behindDist: behindDist,
+      nearestDist: nearestDist, targetPts: targetPts, tol: tol,
+      medRange: medRange };
+    function mk(tag, label, text, node, dist) {
+      return Object.assign({}, base, { tag: tag, label: label, text: text,
+        node: node || null, nodePrice: node ? node.price : null,
+        nodeNames: node ? node.names : [], distPts: dist });
+    }
+    // AT NODE: price inside the band of a node on the entry side
+    // (support for a long / resistance for a short), or at a magnet.
+    var atZone = null;
+    o.zones.forEach(function (z) {
+      if (Math.abs(z.price - price) <= band &&
+          (!atZone || Math.abs(z.price - price) < Math.abs(atZone.price - price)))
+        atZone = z;
+    });
+    if (atZone) return mk("AT_NODE", "AT NODE",
+      dirWord + " at " + (atZone.cls === "magnet" ? "magnet node " : sideWord + " node ") +
+      fmtP(atZone.price) + " — planned level, invalidation " +
+      (dir > 0 ? "below" : "above"), atZone, Math.abs(atZone.price - price));
+    // INTO WALL: node ahead closer than target — no room.
+    if (ahead && aheadDist < targetPts) return mk("INTO_WALL", "INTO WALL",
+      dirWord + " into " + wallWord + " node " + fmtP(ahead.price) + ", " +
+      fmtD(aheadDist) + " pts " + overWord + " — no room (target " +
+      fmtD(targetPts) + " pts)", ahead, aheadDist);
+    // CLEAR RUNWAY: node behind recently accepted through, next node
+    // at/beyond target distance.
+    if (behind && behindDist <= Math.max(2.5 * tol, medRange * 0.08) &&
+        (aheadDist === null || aheadDist >= targetPts))
+      return mk("CLEAR_RUNWAY", "CLEAR RUNWAY",
+        "Accepted through node " + fmtP(behind.price) + (ahead
+          ? ", next node " + fmtP(ahead.price) + " (" + fmtD(aheadDist) + " pts)"
+          : ", no node inside the action window"), behind, behindDist);
+    // MIDDLE: nothing to lean on.
+    var middleDist = Math.max(3 * tol, medRange * 0.12);
+    if (nearestDist === null || nearestDist > middleDist)
+      return mk("MIDDLE", "MIDDLE",
+        "Mid-range, nearest node " + (nearest
+          ? fmtD(nearestDist) + " pts away" : "outside window") +
+        " — no level to lean on", nearest, nearestDist);
+    // Near a node but none of the above: lean on nearest-side wording.
+    if (behind && behindDist <= middleDist && behindDist <= aheadDist)
+      return mk("AT_NODE", "AT NODE",
+      dirWord + " near " + sideWord + " node " + fmtP(behind.price) + " (" +
+      fmtD(behindDist) + " pts) — planned level nearby", behind, behindDist);
+    return mk("MIDDLE", "MIDDLE",
+      "Mid-range, nearest node " + fmtD(nearestDist) +
+      " pts away — no level to lean on", nearest, nearestDist);
+  }
+
   var api = {
     computePressure: computePressure,
     computeExactPressure: computeExactPressure,
@@ -4883,6 +5155,8 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     buildMag7: buildMag7,
     buildSessionClock: buildSessionClock,
     recomputeDerived: recomputeDerived,
+    buildNodeZones: buildNodeZones,
+    nodeTagFor: nodeTagFor,
     agg5: agg5,
     magOrb: magOrb
   };
@@ -5911,13 +6185,116 @@ chip('copper/gold '+(t.copperGold||'n/a'),t.copperGold==='aligned'?'#4ade80':t.c
 chip('macro '+(t.macro||'n/a'),t.macro==='aligned'?'#4ade80':t.macro==='against'?'#f87171':'#a8a29e'),
 chip(t.riskLtTarget==null?'invalidation vs noise n/a':t.riskLtTarget?'⚠ invalidation inside noise (risk '+fmt(t.riskPts,1)+' < target '+fmt(t.targetPts,1)+')':'invalidation ≥ target dist ('+fmt(t.riskPts,1)+' vs '+fmt(t.targetPts,1)+')',t.riskLtTarget?'#fbbf24':'#a8a29e')].join(' ');
 const head=t.sponsored?`<div style="border:2px solid #22c55e;background:rgba(5,46,22,.55);border-radius:8px;padding:8px 10px;margin:8px 0"><span class="disp" style="font-size:18px;font-weight:900;color:#4ade80">✓ SPONSORED</span> <span class="mono small">${t.votesAgree} votes agree · env aligned +${t.envAligned} · relVol ${fmt(t.relVol,2)}×</span><div class="mut small">2.0 confirmation stack (Dec 17–18 replay: 11/15 hits) — display guidance, analysis only.</div></div>`
-:t.pumpFake?`<div style="border:2px solid #ef4444;background:rgba(46,10,10,.55);border-radius:8px;padding:8px 10px;margin:8px 0"><span class="disp" style="font-size:18px;font-weight:900;color:#f87171">⚠ PUMP-FAKE RISK</span> <span class="mono small">${t.votesAgree} vote${t.votesAgree===1?'':'s'} agree · ${esc(t.pumpReasons.join(' · '))}</span><div class="mut small">2.0 warning: grade capped at C, size halved below (originals shown). Replay: flagged lane 13/40 hits, captured 15/20 pump fakes.</div></div>`:'';
+:t.pumpFake?`<div style="border:2px solid #ef4444;background:rgba(46,10,10,.55);border-radius:8px;padding:8px 10px;margin:8px 0"><span class="disp" style="font-size:18px;font-weight:900;color:#f87171">⚠ PUMP-FAKE RISK</span> <span class="mono small">${t.votesAgree} vote${t.votesAgree===1?'':'s'} agree · ${esc(t.pumpReasons.join(' · '))}</span><div class="mut small">2.0 warning: grade capped at C, size halved below (originals shown). Replay: flagged lane 13/40 hits, captured 15/20 pump fakes.</div>${nodePumpClause(i)}</div>`:'';
 const pressureRow=pressureRowHtml(i,t.pressure,t.dir);
 if(!t.dir)return pressureRow;
-return `${head}${pressureRow}<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">2.0 specificity</span>${chips}</div>`}
+return `${head}${nodeTagHtml(i)}${pressureRow}<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">2.0 specificity</span>${chips}</div>`}
 function gradeChip(i,env,ring,fg){if(!i.grade)return'';const t=tagsFor(i,env);
 if(t&&t.pumpFake&&i.grade!=='C')return `<span class="chip" style="border:1px solid #ef4444;color:#f87171">Grade C <s style="opacity:.65">was ${esc(i.grade)}</s> · 2.0 pump-fake cap</span>`;
 return `<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(i.grade)}</span>`}
+/* Attack Map node-warning tag (Fresh Dec 30 2026, shadow only): zones
+   rebuild on page load, then incremental refresh every 60s (same cadence
+   as Trading Plan map); the tag itself re-evaluates against live price on
+   every render/signal recompute, so distance/tag stay current between
+   zone rebuilds. No vote/grade/sizing/confluence effect. ES/NQ only. */
+const _nodeZones={ES:null,NQ:null},_nodeCandles={ES:[],NQ:[]};
+let _nodeFetching=false;
+async function nodeZonesRefresh(full){
+ if(_nodeFetching||!window.MVExtras||!MVExtras.buildNodeZones)return;
+ _nodeFetching=true;
+ try{
+  for(const sym of['ES','NQ']){
+   const coin=sym==='ES'?'xyz:SP500':'xyz:XYZ100',now=Date.now(),cached=_nodeCandles[sym];
+   const start=full||!cached.length?now-11*86400000:Math.max(now-3600000,cached[cached.length-1].t-900000);
+   const CH=3*86400000,reqs=[];
+   for(let s=start;s<now;s+=CH){const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),12000);
+    reqs.push(fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctl.signal,
+     body:JSON.stringify({type:'candleSnapshot',req:{coin,interval:'5m',startTime:s,endTime:Math.min(now,s+CH)}})})
+     .then(r=>r.ok?r.json():[]).catch(()=>[]).finally(()=>clearTimeout(tm)))}
+   const parts=await Promise.all(reqs),byT={};
+   cached.forEach(c=>byT[c.t]=c);
+   parts.flat().forEach(c=>{const cc={t:c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c,v:+c.v||0};if(isFinite(cc.c))byT[cc.t]=cc});
+   const out=Object.values(byT).filter(c=>c.t>=now-11*86400000).sort((a,b)=>a.t-b.t);
+   if(out.length>=50){_nodeCandles[sym]=out;
+    const built=MVExtras.buildNodeZones(out,sym,now);
+    if(built)_nodeZones[sym]=built;}
+  }
+ }catch(e){}
+ _nodeFetching=false;
+ try{if(typeof D!=='undefined'&&D&&D.payload)render()}catch(e){}
+}
+function nodeShift(i){const xs=exactState(i);
+ if(xs&&xs.fresh&&xs.ex.last!=null&&i.price!=null)return xs.ex.last-i.price;
+ return i.futuresShift||0}
+function nodeTagForInst(i,dirOverride,targetOverride){
+ if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ'))return null;
+ const built=_nodeZones[i.symbol];if(!built)return null;
+ const dir=dirOverride||pressureDir(i);if(!dir)return null;
+ const dec=decOf(i),shift=nodeShift(i);
+ return MVExtras.nodeTagFor({sym:i.symbol,dir,price:i.price,
+  target:targetOverride!==undefined?targetOverride:i.target,
+  invalidation:i.invalidation,zones:built.zones,tol:built.tol,
+  medRange:built.medRange,fmtPrice:v=>fmt(v+shift,dec)});
+}
+function nodeTagLog(i,nt){try{
+ const key='mv-node-tag-log';let log=JSON.parse(localStorage.getItem(key)||'[]');
+ if(!Array.isArray(log))log=[];
+ const last=log[log.length-1];
+ if(last&&last.sym===i.symbol&&last.signal===i.signal&&last.tag===nt.tag&&Date.now()-last.at<3600000)return;
+ log.push({at:Date.now(),sym:i.symbol,signal:i.signal,tag:nt.tag,
+  nodeFutures:nt.nodePrice!=null?Math.round((nt.nodePrice+nodeShift(i))*10)/10:null,
+  distPts:nt.distPts!=null?Math.round(nt.distPts*10)/10:null,shadow:true});
+ localStorage.setItem(key,JSON.stringify(log.slice(-300)));
+}catch(e){}}
+function nodeTagHtml(i){
+ if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ')||!pressureDir(i))return'';
+ const built=_nodeZones[i.symbol];
+ if(!built)return `<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">🗺 Node tag</span><span class="mut small">Attack Map zones loading… · shadow</span></div>`;
+ const nt=nodeTagForInst(i);if(!nt)return'';
+ nodeTagLog(i,nt);
+ const tone=nt.tag==='AT_NODE'?'#4ade80':nt.tag==='INTO_WALL'?'#fbbf24':nt.tag==='CLEAR_RUNWAY'?'#22d3ee':'#a8a29e';
+ const ageMin=Math.max(0,Math.round((Date.now()-built.at)/60000));
+ const title=`Attack Map zones: proxy 5m candles (11d), levels futures-shifted · ${(nt.nodeNames||[]).join(' + ')||'node'}${nt.node&&nt.node.touches?` · ${nt.node.touches} touches, ${nt.node.rej} rejected / ${nt.node.acc} accepted`:''} · zones rebuilt ${ageMin}m ago, tag vs live price · shadow, no vote/grade/size`;
+ return `<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap" title="${esc(title)}"><span class="lbl">🗺 Node</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(nt.label)}</span><span class="small">${esc(nt.text)}</span><span class="mut small">shadow</span></div>`;
+}
+function nodePumpClause(i){
+ const nt=nodeTagForInst(i);if(!nt)return'';
+ let extra='';
+ if(nt.tag==='INTO_WALL'){
+  const fp=window._fpLive&&window._fpLive[i.symbol];
+  const act=fp&&Date.now()-fp.at<120000&&fp.fp&&fp.fp.absorption?fp.fp.absorption.active||[]:[];
+  const nodeFut=nt.nodePrice!=null?nt.nodePrice+nodeShift(i):null;
+  const defending=nodeFut!=null&&act.some(a=>a.level!=null&&Math.abs(a.level-nodeFut)<=nt.tol*2);
+  extra=`<div class="small" style="margin-top:2px">🗺 Node context: breakout into node ${fmt(nodeFut,decOf(i))} — stall/fake risk higher${defending?' · absorption defending at the node':''} (shadow).</div>`;
+ }else if(nt.tag==='AT_NODE'||nt.tag==='CLEAR_RUNWAY'){
+  extra=`<div class="small" style="margin-top:2px">🗺 Node context: ${esc(nt.text)} — location argues against the fake (shadow).</div>`;
+ }else{
+  extra=`<div class="small" style="margin-top:2px">🗺 Node context: mid-range, no node to lean on — fake risk unmitigated by location (shadow).</div>`;
+ }
+ return extra;
+}
+function nodeBounceClause(i,b){
+ if(!b||!b.direction)return'';
+ const nt=nodeTagForInst(i,b.direction,b.target);
+ if(!nt)return'';
+ const dec=decOf(i),shift=nodeShift(i);
+ let txt;
+ if(nt.tag==='AT_NODE')txt=`planned fade at node ${fmt(nt.nodePrice+shift,dec)} — level + invalidation defined`;
+ else if(nt.tag==='MIDDLE')txt=`middle fade — nearest node ${nt.nearestDist!=null?fmt(nt.nearestDist,1)+' pts away':'outside window'}, no level to lean on`;
+ else if(nt.tag==='INTO_WALL')txt=`fade into node ${fmt(nt.nodePrice+shift,dec)} ${fmt(nt.distPts,1)} pts ahead — target closer than the wall, no room`;
+ else txt=`accepted through node ${fmt(nt.nodePrice+shift,dec)} — runway toward target`;
+ let rev='';
+ const r=b.reversion;
+ if(r&&r.phase&&r.phase!=='NONE'&&r.dir){
+  const built=_nodeZones[i.symbol],rd=r.dir==='up'?1:-1;
+  const mag=built?built.zones.filter(z=>z.cls==='magnet'&&(z.price-i.price)*rd>built.tol)
+   .sort((a,c)=>Math.abs(a.price-i.price)-Math.abs(c.price-i.price))[0]:null;
+  if(mag)rev=` · reversion target: magnet ${fmt(mag.price+shift,dec)} (${fmt(Math.abs(mag.price-i.price),1)} pts)`;
+ }
+ return `<div class="small" style="margin-top:4px"><span class="lbl">🗺 Node</span> <span>${esc(txt)}${esc(rev)}</span> <span class="mut small">shadow</span></div>`;
+}
+nodeZonesRefresh(true);setInterval(()=>nodeZonesRefresh(false),60000);
+
 const decOf=i=>i.dec??(i.symbol==='ES'?1:0);
 function volumeBurst(i){const flow=i&&i.flow?i.flow:null;
 const rv=flow?flow.relVol:((i&&i.volume?i.volume.relVolume:null)??(i&&i.risk?i.risk.relVolume:null));
@@ -6300,13 +6677,13 @@ function beep(){try{const ctx=new(window.AudioContext||window.webkitAudioContext
 o.frequency.value=880;g.gain.value=.08;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.25);}catch(e){}}
 const fut=(i,v,dec)=>i.futuresShift!=null&&v!=null?` <span class="mut small">≈ futures ${fmt(v+i.futuresShift,dec)} (${esc(i.futuresUncertainty||'estimate')})</span>`:'';
 function reversionLine(b){const r=b&&b.reversion;if(!r||r.phase==='NONE')return'';const tone=r.phase==='FAILED'?'#f87171':r.phase==='REVERTING'||r.phase==='BOUNCE WATCH'?'#4ade80':r.phase==='EXHAUSTED'?'#fbbf24':'#fb923c';return `<div class="small" style="margin-top:4px"><span class="chip" style="border:1px solid ${tone};color:${tone};font-weight:700">↩ REVERSION ${esc(r.phase)} ${r.dir==='up'?'↑':'↓'}</span> <span class="mut">${esc(r.note||'')}</span></div>`}
-function bounceBlock(i){const b=i.bounce;if(!b||b.state==='NONE')return b?`<div class="inset small" style="margin-top:10px"><span class="lbl">Countertrend bounce</span> <span class="mut">${esc(b.detail||'No bounce setup — trend intact, no countertrend scalp alert.')}</span>${reversionLine(b)}</div>`:'';
+function bounceBlock(i){const b=i.bounce;if(!b||b.state==='NONE')return b?`<div class="inset small" style="margin-top:10px"><span class="lbl">Countertrend bounce</span> <span class="mut">${esc(b.detail||'No bounce setup — trend intact, no countertrend scalp alert.')}</span>${reversionLine(b)}${nodeBounceClause(i,b)}</div>`:'';
 const dec=decOf(i),tone=b.state==='TRIGGERED'?'#4ade80':b.state==='ALERT'?'#22d3ee':b.state==='FAILED'?'#f87171':'#fbbf24';
 const changed=prevBounce[i.symbol]&&prevBounce[i.symbol]!==b.state;
 return `<div class="inset ${changed?'flash':''}" style="margin-top:10px;border:2px solid ${tone};--ring:${tone};background:rgba(0,0,0,.45)">
 <div class="row spread"><span class="disp" style="font-size:18px;font-weight:700;color:${tone}">↩ ${esc(b.label)}</span>
 <span class="chip" style="border:1px solid ${tone};color:${tone}">scalp only · ${b.sizeLabel||((b.suggestedMicros??1)+' micros')}</span></div>
-<div class="small" style="margin:4px 0">${esc(b.detail||'')}</div>${reversionLine(b)}
+<div class="small" style="margin:4px 0">${esc(b.detail||'')}</div>${reversionLine(b)}${nodeBounceClause(i,b)}
 <div class="grid2md small" style="gap:4px 16px">
 <div class="kv"><span class="mut">Off recent extreme</span><span class="v">${fmt(b.offRecentExtremePts,dec)} pts (${fmt(b.recentExtreme,dec)} @ ${etTime(b.recentExtremeAt)} ET)</span></div>
 <div class="kv"><span class="mut">Green candles closed</span><span class="v">${b.green1m??'—'}× 1m · ${b.green5m??'—'}× 5m</span></div>
