@@ -250,6 +250,23 @@ async function main(){
     if(cur)episodes.push(cur);
   }
   for(const ep of episodes){
+    /* A1 alignment at episode entry (Fresh Dec 30 2026, shadow): same
+       five checks as the live card — directional signal; grade A with
+       votes agreeing or strong B (agree-against>=2, pump-fake cap
+       disqualifies); node AT_NODE/CLEAR_RUNWAY; value participation
+       confirms (ACCEPTANCE or migration aligned); counter-trend risk
+       mitigated (replay has no bounce state, so proxied by no
+       pump-fake flag — labeled). Absorption SPRINGING is not replayed,
+       so springing=null here; the A1+SPRINGING split grades from the
+       live mv-a1-log as episodes accumulate. */
+    const t=ep.tags||{}, grade=t.pumpFake?"C":ep.grade;
+    const migAligned=ep.valueTag&&((ep.valueTag.tag==="VALUE_MOVING_UP"&&ep.dir>0)||(ep.valueTag.tag==="VALUE_MOVING_DOWN"&&ep.dir<0));
+    ep.a1={a1:!!(((grade==="A"&&t.votesAgree>t.votesAgainst)||(grade==="B"&&(t.votesAgree-t.votesAgainst)>=2))
+      &&ep.nodeTag&&(ep.nodeTag.tag==="AT_NODE"||ep.nodeTag.tag==="CLEAR_RUNWAY")
+      &&ep.valueTag&&(ep.valueTag.tag==="ACCEPTANCE"||migAligned)
+      &&!t.pumpFake),
+      springing:null,counterProxy:"no pump-fake flag (bounce state not replayed)",
+      source:"proxy replay",shadow:true};
     const cnd=sessCandles[ep.symbol].filter(c=>c.t>ep.start);
     let mfe=0,mae=0,outcome="expired at close",outcomeAt=closeMs,ambiguous=false;
     for(const c of cnd){
@@ -280,6 +297,13 @@ async function main(){
         avgMFE:avg(es.map(e=>e.mfe)),avgMAE:avg(es.map(e=>e.mae))};}).filter(x=>x.n),
     byValueTag:["VALUE_MOVING_UP","VALUE_MOVING_DOWN","PRICE_ALONE","ACCEPTANCE","BREAKOUT_OFF","VALUE_STEADY","BUILDING"].map(tag=>{
       const es=episodes.filter(e=>e.valueTag&&e.valueTag.tag===tag);
+      return {tag,n:es.length,hits:es.filter(e=>e.outcome==="target hit").length,
+        hitRate:es.length?r2(es.filter(e=>e.outcome==="target hit").length/es.length*100):null,
+        avgMFE:avg(es.map(e=>e.mfe)),avgMAE:avg(es.map(e=>e.mae))};}).filter(x=>x.n),
+    byA1:["A1","A1+SPRINGING","NON_A1"].map(tag=>{
+      const es=episodes.filter(e=>tag==="A1"?(e.a1&&e.a1.a1&&e.a1.springing!==true)
+        :tag==="A1+SPRINGING"?(e.a1&&e.a1.a1&&e.a1.springing===true)
+        :!(e.a1&&e.a1.a1));
       return {tag,n:es.length,hits:es.filter(e=>e.outcome==="target hit").length,
         hitRate:es.length?r2(es.filter(e=>e.outcome==="target hit").length/es.length*100):null,
         avgMFE:avg(es.map(e=>e.mfe)),avgMAE:avg(es.map(e=>e.mae))};}).filter(x=>x.n)};
@@ -454,7 +478,7 @@ function render(d){
     <td class="${e.dir>0?"up":"dn"}">${esc(e.signal)}</td><td>${esc(e.bestGrade||"—")}</td>
     <td>${e.entry}</td><td>${e.target??"—"}</td><td>${e.invalidation??"—"}</td>
     <td class="up">+${e.mfe}</td><td class="dn">-${e.mae}</td><td>${e.durationMin}m</td>
-    <td>${esc(e.outcome)} ${fmtT(e.outcomeAt)}</td><td>${e.nodeTag?esc(e.nodeTag.label):"—"}</td><td>${e.valueTag?esc(e.valueTag.label):"—"}</td></tr>`).join("");
+    <td>${esc(e.outcome)} ${fmtT(e.outcomeAt)}</td><td>${e.nodeTag?esc(e.nodeTag.label):"—"}</td><td>${e.valueTag?esc(e.valueTag.label):"—"}</td><td>${e.a1&&e.a1.a1?(e.a1.springing===true?"★ A1+SPRINGING":"★ A1"):"—"}</td></tr>`).join("");
   const moveRows=sym=>A[sym].topMoves.map((m,i)=>`<tr><td>#${i+1}</td>
     <td class="${m.dir>0?"up":"dn"}">${m.dir>0?"▲ Up":"▼ Down"}</td><td>${fmtT(m.start)} → ${fmtT(m.end)}</td>
     <td>${m.pts} pts</td><td>${m.mins} min</td><td>${m.from} → ${m.to}</td></tr>`).join("");
@@ -518,7 +542,7 @@ a{color:var(--acc)}.scroll{overflow-x:auto}</style></head><body>
 </div>
 <h2>Sentiment recap</h2><div class="card"><p>${esc(blurb)}</p></div>
 <h2>Signal episodes</h2><p class="mut">Episode rule: a directional signal (LONG/SHORT SCALP OK or TREND LONG/SHORT) opens an episode; same-direction re-fires merge into it until the signal has been clear (WAIT/NO TRADE) for at least 5 consecutive minutes or flips direction — 1-minute flicker does not inflate the count. Entry/target/invalidation are from the first minute. MFE/MAE tracked on 1m candles until target, invalidation, or 4:00 PM close; both touched in one candle counts as invalidated (conservative).</p>
-<div class="card scroll"><table><tr><th>Time ET</th><th>Sym</th><th>Signal</th><th>Grade</th><th>Entry</th><th>Target</th><th>Invalid.</th><th>MFE</th><th>MAE</th><th>Dur.</th><th>Outcome</th><th>Node tag (shadow)</th><th>Value tag (shadow)</th></tr>${sigRows||'<tr><td colspan="13">No directional episodes fired.</td></tr>'}</table></div>
+<div class="card scroll"><table><tr><th>Time ET</th><th>Sym</th><th>Signal</th><th>Grade</th><th>Entry</th><th>Target</th><th>Invalid.</th><th>MFE</th><th>MAE</th><th>Dur.</th><th>Outcome</th><th>Node tag (shadow)</th><th>Value tag (shadow)</th><th>A1 (shadow)</th></tr>${sigRows||'<tr><td colspan="14">No directional episodes fired.</td></tr>'}</table></div>
 <h2>Three longest moves</h2><p class="mut">Zigzag swings on 1m closes; a swing ends when price reverses by the threshold (ES ${A.ES.thresh} pts, NQ ${A.NQ.thresh} pts = max(10/30, 0.25× ORB range)). Mechanical, no lookahead dressing — the final swing is only confirmed at the close.</p>
 <div class="grid"><div class="card"><h3>ES</h3><table>${moveRows("ES")}</table></div>
 <div class="card"><h3>NQ</h3><table>${moveRows("NQ")}</table></div></div>
@@ -535,6 +559,10 @@ ${(s.byNodeTag&&s.byNodeTag.length)?`<table><tr><th>Tag</th><th>Episodes</th><th
 <h2>Value-migration tag evidence — graded by tag (shadow)</h2><div class="card">
 <p class="mut">Value tag at episode entry from proxy 1m replay candles (rolling 45m POC vs prior window; exact CME history is not archived server-side, so replay is proxy-labeled): VALUE MOVING UP/DOWN / PRICE ALONE / ACCEPTANCE / BREAKOUT OFF / VALUE STEADY / BUILDING. "Don't count the touches" — context only, no vote/grade/size effect until evidence earns one. Cross-tab with node tag comes after enough episodes. Small sample: anecdotes, not proof.</p>
 ${(s.byValueTag&&s.byValueTag.length)?`<table><tr><th>Tag</th><th>Episodes</th><th>Hits</th><th>Hit rate</th><th>Avg MFE</th><th>Avg MAE</th></tr>${s.byValueTag.map(x=>`<tr><td>${esc(x.tag)}</td><td>${x.n}</td><td>${x.hits}</td><td>${x.hitRate??"—"}%</td><td class="up">+${x.avgMFE??"—"}</td><td class="dn">-${x.avgMAE??"—"}</td></tr>`).join("")}</table>`:'<p><b>No value-tagged episodes today</b> — labeled, not omitted.</p>'}
+</div>
+<h2>A1 alignment evidence — graded by tier (shadow)</h2><div class="card">
+<p class="mut">A1 at episode entry: directional signal + grade A (votes agreeing) or strong B (agree−against ≥ 2) + node AT NODE/CLEAR RUNWAY + value participation confirms + counter-trend risk mitigated (replay proxy: no pump-fake flag; bounce state is not replayed). Absorption SPRINGING is not replayed, so A1+SPRINGING grades from the live mv-a1-log as episodes accumulate — replay rows count under A1. Alignment display only: node/POC/value share location evidence, not independent proofs. No vote/grade/size effect until this evidence earns one. Small sample: anecdotes, not proof.</p>
+${(s.byA1&&s.byA1.length)?`<table><tr><th>Tier</th><th>Episodes</th><th>Hits</th><th>Hit rate</th><th>Avg MFE</th><th>Avg MAE</th></tr>${s.byA1.map(x=>`<tr><td>${esc(x.tag)}</td><td>${x.n}</td><td>${x.hits}</td><td>${x.hitRate??"—"}%</td><td class="up">+${x.avgMFE??"—"}</td><td class="dn">-${x.avgMAE??"—"}</td></tr>`).join("")}</table>`:'<p><b>No episodes today</b> — labeled, not omitted.</p>'}
 </div>
 ${footprintSec(d.footprint)}
 <h2>Headlines & catalysts</h2><div class="card">
