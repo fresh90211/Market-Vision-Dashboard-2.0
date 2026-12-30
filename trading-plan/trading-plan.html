@@ -312,7 +312,7 @@ async function loadMarket(){try{const r=await fetch('data.json',{cache:'no-store
  * invented; thin samples are labeled with their n. Seed levels are used only
  * as a fallback and only when they sit near current price (stale-seed guard).
  * ES/NQ flow unavailable currently; levels are proxy estimates. */
-const AM={sym:'ES',cache:{},built:{},timer:null,loading:false,status:{ES:'loading',NQ:'idle'},
+const AM={sym:'ES',cache:{},built:{},timer:null,loading:false,open:new Set(),status:{ES:'loading',NQ:'idle'},
  cfg:{ES:{coin:'xyz:SP500',pv:5,bucket:2,round:25,scalpPrior:8,minRange:12},
       NQ:{coin:'xyz:XYZ100',pv:2,bucket:8,round:100,scalpPrior:30,minRange:45}}};
 const amFmt=(n,d=1)=>n==null||!isFinite(n)?'—':(+n).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -534,11 +534,11 @@ function amRender(){
  $('#amGlance').textContent=` ${b.sym} ${amFmt(b.price)} · ${inZone?'⚡ IN ZONE: '+near.names[0]:near?'nearest zone '+amFmt(Math.abs(near.dist))+' pts away':'no zones'} · shadow`;
  $('#amMeta').textContent=`${b.sym} ${amFmt(b.price)} · reasonable range ${b.rangeLo!=null?amFmt(b.rangeLo)+'–'+amFmt(b.rangeHi):'—'} (median session range ${amFmt(b.medRange)} pts, n=${b.rangeN} sessions) · lookback: ${b.sessions} prior sessions of 5m proxy candles in sample (target layers 20d reactions / 60d structure / 6mo landmarks pending historical pull — not yet in sample) · updated ${new Date(b.at).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'})} ET`;
  $('#amGoal').innerHTML=amGoalPath(b);
- $('#amZones').innerHTML=b.zones.map((z,zi)=>`<div class="amZone ${z.cls}" data-zi="${zi}" role="button" tabindex="0" title="Tap for zone detail">
+ $('#amZones').innerHTML=b.zones.map((z,zi)=>{const zOpen=AM.open.has(amZoneKey(z));return `<div class="amZone ${z.cls}" data-zi="${zi}" role="button" tabindex="0" title="Tap for zone detail">
   <div class="top"><span><span class="px">${amFmt(z.price)}</span> <b>${esc(z.label)}</b>
   <span class="mut small">${esc(z.names.join(' + '))} · ${z.dist>=0?'+':''}${amFmt(z.dist)} pts from price</span></span>
   <span class="chip">${z.touches?`${z.touches} touches · ${z.rej} rejected / ${z.acc} accepted`:'no touches in sample'}</span></div>
-  <div class="amDetail" id="amDetail${zi}" hidden><div class="small mut">${z.n?`Median reaction ${amFmt(z.median)} pts over 60m (n=${z.n})`:'Insufficient reaction history — treat as unproven.'}
+  <div class="amDetail" id="amDetail${zi}" ${zOpen?'':'hidden'}><div class="small mut">${z.n?`Median reaction ${amFmt(z.median)} pts over 60m (n=${z.n})`:'Insufficient reaction history — treat as unproven.'}
   · Watch: ${z.dir>0?'absorption / reclaim at the zone, then confluence':z.dir<0?'absorption / rejection at the zone, then confluence':'break-and-retest or rejection — pick a side only after it shows'}
   · Target: ${z.target?amFmt(z.target.price)+' ('+esc(z.target.names[0])+')':'next zone beyond map'}
   · Invalid: ${z.dir>=0?'acceptance below':'acceptance above'} ${amFmt(z.inval)}</div>
@@ -547,8 +547,8 @@ function amRender(){
   <span class="green">If target hits <b>${money(z.reward)}</b></span>
   <span class="red">If invalidated <b>−${money(z.risk$)}</b></span>
   <span class="mut small">${esc(z.expNote)} · size capped by confidence (${Math.round(z.conf*100)}%) and your ${money(state.plan.maxRisk)} per-trade cap at ${amFmt(z.riskPts)} pts to invalidation</span></div></div>
-  <div class="small mut">Tap zone for detail</div>
- </div>`).join('')||'<p class="mut small">No zones inside the reasonable range right now — sit on hands.</p>';
+  <div class="small mut">${zOpen?'Tap zone to close detail':'Tap zone for detail'}</div>
+ </div>`}).join('')||'<p class="mut small">No zones inside the reasonable range right now — sit on hands.</p>';
  amDraw(b);
 }
 function amAlerts(b){
@@ -587,7 +587,8 @@ async function amLoad(full){
   AM.nqTimer=setTimeout(()=>{amLoadOne('NQ',full).then(()=>{if(AM.sym==='ES')amRender()})},1200);
  }finally{AM.loading=false}
 }
-function amToggleZone(zi,scroll){const d=$('#amDetail'+zi);if(!d)return;d.hidden=!d.hidden;
+function amZoneKey(z){return AM.sym+':'+z.names[0]+':'+Math.round(z.price)}
+function amToggleZone(zi,scroll){const d=$('#amDetail'+zi);if(!d)return;d.hidden=!d.hidden;const b=AM.built[AM.sym],z=b&&b.zones[zi];if(z){if(d.hidden)AM.open.delete(amZoneKey(z));else AM.open.add(amZoneKey(z))}const hint=d.closest('.amZone').querySelector('.small.mut:last-child');if(hint)hint.textContent=d.hidden?'Tap zone for detail':'Tap zone to close detail';
  if(scroll&&!d.hidden)d.closest('.amZone').scrollIntoView({behavior:'smooth',block:'center'})}
 $('#amZones').addEventListener('click',e=>{const c=e.target.closest('.amZone');if(c)amToggleZone(+c.dataset.zi,false)});
 $('#amCanvas').addEventListener('click',e=>{const b=AM.built[AM.sym];if(!b||!AM._y)return;
