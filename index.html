@@ -6650,6 +6650,7 @@ function relayApply(updates){
     if(window._exactLive[i.symbol])window._exactLive[i.symbol].snap=u;
     const cur=i.exactCme||{};
     if(u.footprint){window._fpLive[i.symbol]={fp:u.footprint,at:Date.now()};
+      try{exactCdAccumulate(i.symbol,u.footprint);}catch(e){}
       try{fpAlertCheck(i.symbol,u.footprint);}catch(e){}}
     if(cur.receivedAtMs&&u.receivedAtMs<cur.receivedAtMs)continue;
     const rl=window._exactLive[i.symbol];
@@ -6758,13 +6759,44 @@ function exactVpFromCandles(sym,bars,last){
   valueAreaHigh:+((hi+1)*bucket).toFixed(dec),valueAreaLow:+(lo*bucket).toFixed(dec),
   candleCount:use.length,building:use.length<30,
   nearestHvn:nearest(hvn),nearestLvn:nearest(lvn)};}
+/* Cumulative delta page-side (Fresh Dec 30): relay snapshot never carried
+   cumDelta (frozen Dec 23 collector computed it), so the row vanished
+   despite live CME. Footprint levels carry session buy/sell since relay
+   connect; page accumulates increments into localStorage so the total
+   survives relay restarts/reloads (new sessionStartMs = add full current,
+   same session = add positive diff only, idempotent). Sampled/inferred
+   aggressor (quote/tick rule), shadow/display only, no vote. */
+function exactCdStore(){try{return JSON.parse(localStorage.getItem('mv-cum-delta')||'{}')}catch(e){return{}}}
+function exactCdAccumulate(sym,fp){
+ if(sym!=='ES'&&sym!=='NQ')return;const lv=(fp&&fp.levels)||[];if(!lv.length)return;
+ let buy=0,sell=0,unk=0;for(const l of lv){const ss=l.session||{};buy+=ss.buy||0;sell+=ss.sell||0;unk+=ss.unknown||0;}
+ const dateET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+ const all=exactCdStore();let st=all[sym];
+ if(!st||st.dateET!==dateET)st={dateET,buy:0,sell:0,unknown:0,firstAtMs:Date.now(),lastSessionStartMs:null,lastBuy:0,lastSell:0,lastUnknown:0,restarts:0};
+ const sess=fp.sessionStartMs||null;
+ if(sess!==st.lastSessionStartMs){if(st.lastSessionStartMs!=null)st.restarts=(st.restarts||0)+1;
+  st.buy+=buy;st.sell+=sell;st.unknown+=unk;}
+ else{st.buy+=Math.max(0,buy-st.lastBuy);st.sell+=Math.max(0,sell-st.lastSell);st.unknown+=Math.max(0,unk-st.lastUnknown);}
+ st.lastSessionStartMs=sess;st.lastBuy=buy;st.lastSell=sell;st.lastUnknown=unk;st.updatedAtMs=Date.now();
+ all[sym]=st;try{localStorage.setItem('mv-cum-delta',JSON.stringify(all));}catch(e){}}
+function exactCdRead(sym){
+ const st=exactCdStore()[sym];if(!st)return null;
+ const dateET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+ if(st.dateET!==dateET)return null;
+ const classified=st.buy+st.sell,total=classified+st.unknown;
+ if(!total)return null;
+ const mins=Math.max(1,Math.round(((st.updatedAtMs||Date.now())-(st.firstAtMs||Date.now()))/60000));
+ return{delta:st.buy-st.sell,buy:st.buy,sell:st.sell,unknown:st.unknown,total,
+  deltaPct:classified?100*(st.buy-st.sell)/classified:null,
+  classifiedPct:total?100*classified/total:null,
+  sampledMins:mins,building:mins<30,restarts:st.restarts||0};}
 function exactProfileBlock(i){if(i.symbol!=='ES'&&i.symbol!=='NQ')return'';const xs=exactState(i);if(!xs||!xs.ex)return'';const ex=xs.ex,dec=decOf(i);
 if(!xs.fresh)return `<div class="inset small" style="margin-top:10px"><span class="lbl">Exact volume profile · cumulative delta · shadow</span> <span class="mut">exact CME STALE (${xs.ageLabel}) — hidden, not estimated from proxy.</span></div>`;
-const vp=ex.volumeProfile||exactVpFromCandles(i.symbol,ex.candles1m,ex.last),cd=ex.cumDelta,sh=i.exactShadow||ex.shadow;
+const vp=ex.volumeProfile||exactVpFromCandles(i.symbol,ex.candles1m,ex.last),cd=ex.cumDelta||exactCdRead(i.symbol),sh=i.exactShadow||ex.shadow;
 const node=n=>n?fmt(n.price,dec):'—';
 const vpHtml=vp?`<div class="kv small"><span class="mut">POC · value area (70%)${vp.building?' · building — '+vp.candleCount+' min':''}</span><span class="v mono"><b>${fmt(vp.poc,dec)}</b> · ${fmt(vp.valueAreaLow,dec)}–${fmt(vp.valueAreaHigh,dec)} · vol ${fmt(vp.totalVolume,0)} · ${vp.bucketPts}pt buckets</span></div>
 <div class="kv small"><span class="mut">Nearest HVN above/below</span><span class="v mono">${node(vp.nearestHvn&&vp.nearestHvn.above)} / ${node(vp.nearestHvn&&vp.nearestHvn.below)} · LVN ${node(vp.nearestLvn&&vp.nearestLvn.above)} / ${node(vp.nearestLvn&&vp.nearestLvn.below)}</span></div>`:'<div class="small mut">Volume profile building — waiting on exact candle volume.</div>';
-const cdHtml=cd?`<div class="kv small"><span class="mut">Sampled cumulative delta</span><span class="v mono" style="color:${cd.delta>0?'#4ade80':cd.delta<0?'#f87171':'inherit'}"><b>${cd.delta>0?'+':''}${fmt(cd.delta,0)}</b> (${cd.deltaPct==null?'—':(cd.deltaPct>0?'+':'')+fmt(cd.deltaPct,1)+'%'} of classified) · coverage ${cd.coveragePctOfRth==null?'—':fmt(cd.coveragePctOfRth,1)+'% of RTH'} · ${cd.windowCount} windows · classified ${cd.classifiedPct==null?'—':fmt(cd.classifiedPct,0)+'%'} · quote-rule ${cd.quoteRulePct==null?'—':fmt(cd.quoteRulePct,0)+'%'}</span></div>`:'';
+const cdHtml=cd?`<div class="kv small"><span class="mut">Sampled cumulative delta${cd.building?' · building — '+cd.sampledMins+' min sampled':''}</span><span class="v mono" style="color:${cd.delta>0?'#4ade80':cd.delta<0?'#f87171':'inherit'}"><b>${cd.delta>0?'+':''}${fmt(cd.delta,0)}</b> (${cd.deltaPct==null?'—':(cd.deltaPct>0?'+':'')+fmt(cd.deltaPct,1)+'%'} of classified) · buy ${fmt(cd.buy,0)} / sell ${fmt(cd.sell,0)} · classified ${cd.classifiedPct==null?'—':fmt(cd.classifiedPct,0)+'%'}${cd.sampledMins!=null?' · sampled '+cd.sampledMins+' min':''}</span></div>`:'<div class="small mut">Cumulative delta building — waiting on exact footprint volume.</div>';
 let shHtml='';
 if(sh&&sh.state==='OK'){const liveDir=/LONG/.test(i.signal||'')?1:/SHORT/.test(i.signal||'')?-1:0;const agree=sh.agree||(sh.direction===liveDir?'agree':sh.direction===0||liveDir===0?'one-sided':'DISAGREE');
 shHtml=`<div class="kv small"><span class="mut">Shadow exact signal (ungraded)</span><span class="v mono"><b>${esc(sh.signal)}</b>${sh.grade?' · Grade '+esc(sh.grade):''} · ${esc(sh.regime)} (${sh.regimeScore}) · vs proxy ${esc(i.signal)}: <b style="color:${agree==='DISAGREE'?'#f87171':agree==='agree'?'#4ade80':'#fbbf24'}">${agree}</b></span></div>`;}
