@@ -6325,13 +6325,25 @@ async function nodeZonesRefresh(full){
  _nodeFetching=false;
  try{if(typeof D!=='undefined'&&D&&D.payload)render()}catch(e){}
 }
-function nodeShift(i){const xs=exactState(i);
+function nodeShift(i){if(i&&i.symbol==='BTC')return 0;const xs=exactState(i);
  if(xs&&xs.fresh&&xs.ex.last!=null&&i.price!=null)return xs.ex.last-i.price;
  return i.futuresShift||0}
 function nodeTagForInst(i,dirOverride,targetOverride){
- if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ'))return null;
- const built=_nodeZones[i.symbol];if(!built)return null;
+ if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ'&&i.symbol!=='BTC'))return null;
  const dir=dirOverride||pressureDir(i);if(!dir)return null;
+ if(i.symbol==='BTC'){
+  /* BTC node tag (Fresh Dec 30 2026, shadow): zones from BTC Attack Map
+     builder (Hyperliquid BTC perp 5m proxy, no ORB), same tag states as
+     ES/NQ. No shift — perp price is the displayed price. */
+  const built=(typeof BAM!=='undefined')?BAM.built:null;if(!built)return null;
+  const nt=MVExtras.nodeTagFor({sym:'BTC',dir,price:(typeof livePx!=='undefined'&&livePx.BTC)||i.price,
+   target:targetOverride!==undefined?targetOverride:i.target,
+   invalidation:i.invalidation,zones:built.zones,tol:built.tol,
+   medRange:built.medRange,fmtPrice:v=>'$'+fmt(v,0)});
+  if(nt)nt.text=nt.text.replace(/([\d,.]+) pts/g,'$$$1');
+  return nt;
+ }
+ const built=_nodeZones[i.symbol];if(!built)return null;
  const dec=decOf(i),shift=nodeShift(i);
  return MVExtras.nodeTagFor({sym:i.symbol,dir,price:i.price,
   target:targetOverride!==undefined?targetOverride:i.target,
@@ -6353,7 +6365,21 @@ function nodeTagLog(i,nt){try{
    "Don't count the touches" — value building toward the level or price
    alone. No vote/grade/size/confluence. Logged like node tag. */
 function valueTagForInst(i,dirOverride,nodeFutures){
- if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ')||!window.MVExtras||!MVExtras.valueTagFor)return null;
+ if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ'&&i.symbol!=='BTC')||!window.MVExtras||!MVExtras.valueTagFor)return null;
+ if(i.symbol==='BTC'){
+  /* BTC value line (Fresh Dec 30 2026, shadow): rolling POC from BTC perp
+     5m candle volume (proxy-labeled), BTC-scaled priors in valueTagFor
+     (bucket $50, migration $150, alone $400). No vote/grade/size. */
+  const cs=(typeof BAM!=='undefined'&&BAM.cache)?BAM.cache.slice(-30):[];
+  if(cs.length<2)return null;
+  const dir=dirOverride||pressureDir(i);
+  const vt=MVExtras.valueTagFor({sym:'BTC',dir,
+   price:(typeof livePx!=='undefined'&&livePx.BTC)||i.price,
+   nodePrice:nodeFutures!=null?nodeFutures:null,candles:cs,
+   now:cs[cs.length-1].t+300000});
+  if(vt)vt.text=vt.text.replace(/([\d,.]+) pts/g,'$$$1');
+  return vt;
+ }
  const xs=exactState(i);if(!xs||!xs.fresh||!xs.ex.candles1m)return null;
  const dir=dirOverride||pressureDir(i);
  return MVExtras.valueTagFor({sym:i.symbol,dir,price:xs.ex.last!=null?xs.ex.last:i.price,
@@ -6374,20 +6400,38 @@ function valueTagLineHtml(i,dirOverride,nodeFutures){
  valueTagLog(i,vt);
  const tone=vt.tag==='ACCEPTANCE'||vt.tag==='VALUE_MOVING_UP'||vt.tag==='VALUE_MOVING_DOWN'?'#4ade80'
   :vt.tag==='PRICE_ALONE'||vt.tag==='BREAKOUT_OFF'?'#fbbf24':'#a8a29e';
- const title='Value migration: rolling 45m POC vs prior window, exact CME candles (browser-persisted) · session POC '+(vt.sessionPoc!=null?fmt(vt.sessionPoc,decOf(i)):'—')+' · priors uncalibrated · shadow, no vote/grade/size';
- return `<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" title="${esc(title)}"><span class="lbl">📊 Value</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(vt.label)}</span><span class="small">${esc(vt.text)}</span><span class="mut small">shadow</span></div>`;
+ const title=(i.symbol==='BTC'
+  ?'Value migration: rolling 45m POC vs prior window, Hyperliquid BTC perp 5m volume (proxy) · session POC $'+(vt.sessionPoc!=null?fmt(vt.sessionPoc,0):'—')+' · BTC priors: migration $150, alone $400, uncalibrated'
+  :'Value migration: rolling 45m POC vs prior window, exact CME candles (browser-persisted) · session POC '+(vt.sessionPoc!=null?fmt(vt.sessionPoc,decOf(i)):'—')+' · priors uncalibrated')+' · shadow, no vote/grade/size/confluence';
+ const txtHtml=i.symbol==='BTC'
+  ?esc(vt.text).replace(/(\d(?:[\d,]*\d)?(?:\.\d+)?)/g,'<b style="color:#22d3ee">$1</b>')
+  :esc(vt.text);
+ return `<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" title="${esc(title)}"><span class="lbl">📊 Value</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(vt.label)}</span><span class="small">${txtHtml}</span><span class="mut small">shadow</span></div>`;
 }
 function nodeTagHtml(i){
- if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ')||!pressureDir(i))return'';
- const built=_nodeZones[i.symbol];
+ if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ'&&i.symbol!=='BTC')||!pressureDir(i))return'';
+ let built;
+ if(i.symbol==='BTC'){
+  /* Kick the BTC Attack Map fetch if the signal card renders first;
+     bamLoad re-renders BTC mode when zones land. */
+  if(typeof BAM!=='undefined'&&BAM.status==='idle'){BAM.status='loading';bamLoad(true)}
+  else if(typeof BAM!=='undefined'&&Date.now()-BAM.lastFetch>60000&&!BAM.loading)bamLoad(false);
+  built=(typeof BAM!=='undefined')?BAM.built:null;
+ }else built=_nodeZones[i.symbol];
  if(!built)return `<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">🗺 Node tag</span><span class="mut small">Attack Map zones loading… · shadow</span></div>`;
  const nt=nodeTagForInst(i);if(!nt)return'';
  nodeTagLog(i,nt);
  const tone=nt.tag==='AT_NODE'?'#4ade80':nt.tag==='INTO_WALL'?'#fbbf24':nt.tag==='CLEAR_RUNWAY'?'#22d3ee':'#a8a29e';
  const ageMin=Math.max(0,Math.round((Date.now()-built.at)/60000));
- const title=`Attack Map zones: proxy 5m candles (11d), levels futures-shifted · ${(nt.nodeNames||[]).join(' + ')||'node'}${nt.node&&nt.node.touches?` · ${nt.node.touches} touches, ${nt.node.rej} rejected / ${nt.node.acc} accepted`:''} · zones rebuilt ${ageMin}m ago, tag vs live price · shadow, no vote/grade/size`;
+ const title=(i.symbol==='BTC'
+  ?`BTC Attack Map zones: Hyperliquid BTC perp 5m proxy candles (11d), no ORB · `
+  :`Attack Map zones: proxy 5m candles (11d), levels futures-shifted · `)
+  +`${(nt.nodeNames||[]).join(' + ')||'node'}${nt.node&&nt.node.touches?` · ${nt.node.touches} touches, ${nt.node.rej} rejected / ${nt.node.acc} accepted`:''} · zones rebuilt ${ageMin}m ago, tag vs live price · shadow, no vote/grade/size/confluence`;
  const vtHtml=valueTagLineHtml(i,null,nt.nodePrice!=null?nt.nodePrice+nodeShift(i):null);
- return `<div style="margin:6px 0;border:2px solid #ffffff;background:rgba(255,255,255,.08);border-radius:8px;padding:8px 10px"><div class="row" style="gap:6px;flex-wrap:wrap" title="${esc(title)}"><span class="lbl">🗺 Node</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(nt.label)}</span><span class="small">${esc(nt.text)}</span><span class="mut small">shadow</span></div>${vtHtml}</div>`;
+ const txtHtml=i.symbol==='BTC'
+  ?esc(nt.text).replace(/(\d(?:[\d,]*\d)?(?:\.\d+)?)/g,'<b style="color:#22d3ee;font-size:15px;letter-spacing:.02em">$1</b>')
+  :esc(nt.text);
+ return `<div style="margin:6px 0;border:2px solid #ffffff;background:rgba(255,255,255,.08);border-radius:8px;padding:8px 10px"><div class="row" style="gap:6px;flex-wrap:wrap" title="${esc(title)}"><span class="lbl">🗺 Node</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(nt.label)}</span><span class="small">${txtHtml}</span><span class="mut small">shadow</span></div>${vtHtml}</div>`;
 }
 function nodePumpClause(i){
  const nt=nodeTagForInst(i);if(!nt)return'';
@@ -6409,19 +6453,19 @@ function nodeBounceClause(i,b){
  if(!b||!b.direction)return'';
  const nt=nodeTagForInst(i,b.direction,b.target);
  if(!nt)return'';
- const dec=decOf(i),shift=nodeShift(i);
+ const dec=decOf(i),shift=nodeShift(i),cur=i.symbol==='BTC'?'$':'';
  let txt;
- if(nt.tag==='AT_NODE')txt=`planned fade at node ${fmt(nt.nodePrice+shift,dec)} — level + invalidation defined`;
- else if(nt.tag==='MIDDLE')txt=`middle fade — nearest node ${nt.nearestDist!=null?fmt(nt.nearestDist,1)+' pts away':'outside window'}, no level to lean on`;
- else if(nt.tag==='INTO_WALL')txt=`fade into node ${fmt(nt.nodePrice+shift,dec)} ${fmt(nt.distPts,1)} pts ahead — target closer than the wall, no room`;
- else txt=`accepted through node ${fmt(nt.nodePrice+shift,dec)} — runway toward target`;
+ if(nt.tag==='AT_NODE')txt=`planned fade at node ${cur}${fmt(nt.nodePrice+shift,dec)} — level + invalidation defined`;
+ else if(nt.tag==='MIDDLE')txt=`middle fade — nearest node ${nt.nearestDist!=null?cur+fmt(nt.nearestDist,1)+(i.symbol==='BTC'?' away':' pts away'):'outside window'}, no level to lean on`;
+ else if(nt.tag==='INTO_WALL')txt=`fade into node ${cur}${fmt(nt.nodePrice+shift,dec)} ${cur}${fmt(nt.distPts,1)}${i.symbol==='BTC'?'':' pts'} ahead — target closer than the wall, no room`;
+ else txt=`accepted through node ${cur}${fmt(nt.nodePrice+shift,dec)} — runway toward target`;
  let rev='';
  const r=b.reversion;
  if(r&&r.phase&&r.phase!=='NONE'&&r.dir){
-  const built=_nodeZones[i.symbol],rd=r.dir==='up'?1:-1;
+  const built=i.symbol==='BTC'?((typeof BAM!=='undefined')?BAM.built:null):_nodeZones[i.symbol],rd=r.dir==='up'?1:-1;
   const mag=built?built.zones.filter(z=>z.cls==='magnet'&&(z.price-i.price)*rd>built.tol)
    .sort((a,c)=>Math.abs(a.price-i.price)-Math.abs(c.price-i.price))[0]:null;
-  if(mag)rev=` · reversion target: magnet ${fmt(mag.price+shift,dec)} (${fmt(Math.abs(mag.price-i.price),1)} pts)`;
+  if(mag)rev=` · reversion target: magnet ${cur}${fmt(mag.price+shift,dec)} (${cur}${fmt(Math.abs(mag.price-i.price),1)}${i.symbol==='BTC'?'':' pts'})`;
  }
  const numHtml=esc(txt+rev).replace(/(\d[\d,]*(?:\.\d+)?)/g,'<b style="color:#22d3ee;font-size:17px;letter-spacing:.02em">$1</b>');
  return `<div style="margin-top:10px;border:2px solid #ffffff;background:rgba(255,255,255,.08);border-radius:8px;padding:8px 10px;font-size:15px;line-height:1.55"><span class="lbl">🗺 Node</span> <span>${numHtml}</span> <span class="mut small">shadow</span>${valueTagLineHtml(i,b.direction,nt.nodePrice!=null?nt.nodePrice+shift:null)}</div>`;
