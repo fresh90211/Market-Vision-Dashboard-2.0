@@ -343,7 +343,7 @@ function amTouchStats(candles,level,tol){
  /* Episodes: price enters the zone band from outside; outcome over next 60m.
   * Rejection = favorable excursion without 2 closes through the far side.
   * Acceptance = 2 closes beyond level∓tol (level gave way). */
- let touches=0,rej=0,acc=0;const reactions=[];
+ let touches=0,rej=0,acc=0;const reactions=[],touchVols=[];
  for(let i=1;i<candles.length-2;i++){
   const prev=candles[i-1],c=candles[i];
   if(Math.abs(prev.c-level)<=tol)continue;                 // already inside
@@ -354,9 +354,72 @@ function amTouchStats(candles,level,tol){
   const beyond=win.filter(w=>fromAbove?w.c<level-tol:w.c>level+tol).length;
   const fav=fromAbove?Math.max(...win.map(w=>w.h))-level:level-Math.min(...win.map(w=>w.l));
   if(beyond>=2)acc++;else{rej++;if(fav>0)reactions.push(fav)}
+  /* Historical volume at the zone (Fresh Dec 30): volume traded while
+     price was in the band during this touch episode (first 30m), per bar. */
+  const band=win.slice(0,6).filter(w=>w.h>=level-tol&&w.l<=level+tol);
+  if(band.length)touchVols.push(band.reduce((a,w)=>a+(w.v||0),0)/band.length);
   i+=6;                                                    // one episode per approach
  }
- return{touches,rej,acc,median:amMed(reactions),n:reactions.length};
+ const medBarVol=amMed(candles.map(c=>c.v||0).filter(v=>v>0));
+ const touchVolAvg=touchVols.length?touchVols.reduce((a,b)=>a+b,0)/touchVols.length:null;
+ return{touches,rej,acc,median:amMed(reactions),n:reactions.length,
+  touchVolAvg,touchVolRatio:(touchVolAvg!=null&&medBarVol)?touchVolAvg/medBarVol:null};
+}
+/* Value-migration zone read (Fresh Dec 30 2026, shadow): "don't count
+   the touches" — is volume building toward this zone, away from it, or
+   already accepted through it? Rolling 45m POC vs prior window from
+   proxy 5m candle volume. Zone-quality display only: expected pts,
+   micros, confidence and goal path are NOT changed (Carlos rule). */
+function amPoc(bars,bucket){
+ const vols={};let total=0;
+ for(const b of bars){const v=b.v||0;if(!(v>0)||!(b.h>=b.l))continue;
+  const loI=Math.floor(b.l/bucket),hiI=Math.floor(b.h/bucket),span=Math.max(b.h-b.l,1e-9);
+  for(let k=loI;k<=hiI;k++){const ov=Math.min(b.h,(k+1)*bucket)-Math.max(b.l,k*bucket);
+   if(ov<=0&&hiI>loI)continue;vols[k]=(vols[k]||0)+(hiI===loI?v:v*Math.max(ov,0)/span)}
+  total+=v}
+ const idx=Object.keys(vols).map(Number);
+ if(!idx.length||total<=0)return null;
+ const pocI=idx.reduce((a,k)=>vols[k]>vols[a]?k:a,idx[0]);
+ return (pocI+0.5)*bucket;
+}
+function amValueState(sym,candles){
+ const bucket=sym==='NQ'?5:1,migT=sym==='NQ'?15:4;
+ if(!candles.length)return null;
+ const now=candles[candles.length-1].t+300000;
+ const win=(a,b)=>candles.filter(c=>c.t>=now-a*60000&&c.t<now-b*60000&&(c.v||0)>0);
+ const roll=amPoc(win(45,0),bucket),prior=amPoc(win(75,30),bucket);
+ const spanMin=candles.length>1?(candles[candles.length-1].t-candles[0].t)/60000:0;
+ return{rollingPoc:roll,priorPoc:prior,migT,
+  migrationPts:(roll!=null&&prior!=null)?roll-prior:null,
+  building:spanMin<45||roll==null};
+}
+function amZoneValue(vs,z,price){
+ if(!vs||vs.building||vs.rollingPoc==null)
+  return{label:'📊 value building',tone:'#a8a29e',
+   detail:'Value read building — needs 45 min of proxy volume (shadow, display only).'};
+ const poc=vs.rollingPoc,mig=vs.migrationPts||0,above=z.price>price;
+ const migTxt=`rolling POC ${amPx(poc)} (${mig>=0?'+':''}${amFmt(mig)} pts vs prior window, proxy volume)`;
+ if((above&&poc>z.price)||(!above&&poc<z.price))
+  return{label:'📊 value accepted through',tone:'#4ade80',
+   detail:`Value already accepted through this zone — ${migTxt}. The level gave way to volume, not just price (shadow).`};
+ const toward=above?mig>=vs.migT:mig<=-vs.migT;
+ const away=above?mig<=-vs.migT:mig>=vs.migT;
+ if(toward){
+  const extra=z.cls==='magnet'?' Magnet with value migrating toward it = real pull, people trading their way there.'
+   :z.cls==='short'?' Value building right under a short zone = acceptance risk if it breaks — zone weaker than its touch count says.'
+   :z.cls==='long'?' Value building toward support from above = defended zone.'
+   :'';
+  return{label:'📊 value building toward',tone:'#4ade80',
+   detail:`Volume building toward this zone — ${migTxt}.${extra} (shadow, no size change)`};
+ }
+ if(away){
+  const extra=z.cls==='magnet'?' Magnet with value stuck away = line only, price visiting it would be alone.'
+   :' Price reaching this zone would arrive without value behind it — alone.';
+  return{label:'📊 value building away',tone:'#fbbf24',
+   detail:`Volume building away from this zone — ${migTxt}.${extra} (shadow, no size change)`};
+ }
+ return{label:'📊 value steady',tone:'#a8a29e',
+  detail:`Value steady, no migration toward or away — ${migTxt} (shadow).`};
 }
 function amBuild(sym){
  const cfg=AM.cfg[sym],candles=AM.cache[sym]||[];
@@ -436,6 +499,15 @@ function amBuild(sym){
   return{...l,side,cls,dir,label,dist:l.price-price,...st,accRate};
  }).sort((a,b)=>Math.abs(a.dist)-Math.abs(b.dist)).slice(0,10)
    .sort((a,b)=>b.price-a.price);
+ const _vs=amValueState(sym,tagged.slice(-30));
+ zones.forEach(z=>{z.value=amZoneValue(_vs,z,price);
+  if(z.value){
+   if(z.touchVolRatio!=null)z.value.detail+=` Prior touches traded ${amFmt(z.touchVolRatio)}× normal bar volume at this zone (n=${z.touches} touches, proxy volume) — heavy prior volume = defended level, thin = level never really tested.`;
+   const above=z.price>price;
+   z.value.detail+=above
+    ?` To break/accept through: value building under the zone, rolling POC crosses above it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, fade context (priors, shadow).`
+    :` To break/accept through: value building above the zone, rolling POC crosses below it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, bounce context (priors, shadow).`;
+  }});
  /* Per-zone sizing: expected pts (haircut median), micros bounded by
   * confidence AND invalidation dollars vs per-trade cap + goal remaining. */
  const p=state.plan,st2=stats(),goalLeft=Math.max(0,(+p.goal||0)-st2.pnl);
@@ -543,11 +615,12 @@ function amRender(){
  $('#amZones').innerHTML=b.zones.map((z,zi)=>{const zOpen=AM.open.has(amZoneKey(z));return `<div class="amZone ${z.cls}" data-zi="${zi}" role="button" tabindex="0" title="Tap for zone detail">
   <div class="top"><span><span class="px">${amPx(z.price)}</span> <b>${esc(z.label)}</b>
   <span class="mut small">${esc(z.names.join(' + '))} · ${z.dist>=0?'+':''}${amFmt(z.dist)} pts from price</span></span>
-  <span class="chip">${z.touches?`${z.touches} touches · ${z.rej} rejected / ${z.acc} accepted`:'no touches in sample'}</span></div>
+  <span class="chip">${z.touches?`${z.touches} touches · ${z.rej} rejected / ${z.acc} accepted`:'no touches in sample'}</span>${z.value?`<span class="chip" style="border:1px solid ${z.value.tone};color:${z.value.tone}">${esc(z.value.label)}</span>`:''}</div>
   <div class="amDetail" id="amDetail${zi}" ${zOpen?'':'hidden'}><div class="small mut">${z.n?`Median reaction ${amFmt(z.median)} pts over 60m (n=${z.n})`:'Insufficient reaction history — treat as unproven.'}
   · Watch: ${z.dir>0?'absorption / reclaim at the zone, then confluence':z.dir<0?'absorption / rejection at the zone, then confluence':'break-and-retest or rejection — pick a side only after it shows'}
   · Target: ${z.target?amPx(z.target.price)+' ('+esc(z.target.names[0])+')':'next zone beyond map'}
   · Invalid: ${z.dir>=0?'acceptance below':'acceptance above'} ${amPx(z.inval)}</div>
+  ${z.value?`<div class="small" style="margin-top:4px">${esc(z.value.detail)}</div>`:''}
   <div class="amSize"><span>Expected <b>${z.expPts} pts</b></span>
   <span>Size <b>${z.micros} micros</b></span>
   <span class="green">If target hits <b>${money(z.reward)}</b></span>

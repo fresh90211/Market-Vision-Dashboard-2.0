@@ -228,6 +228,15 @@ async function main(){
               invalidation:i.invalidation,zones:bz.zones,tol:bz.tol,medRange:bz.medRange});
             return nt?{tag:nt.tag,label:nt.label,nodePrice:r2(nt.nodePrice),
               distPts:r2(nt.distPts),shadow:true}:null;})(),
+          valueTag:(()=>{try{const bz=nodeZones[sym];
+            const nt=bz?X.nodeTagFor({sym,dir,price:i.price,target:i.target,
+              invalidation:i.invalidation,zones:bz.zones,tol:bz.tol,medRange:bz.medRange}):null;
+            const vt=X.valueTagFor({sym,dir,price:i.price,
+              nodePrice:nt?nt.nodePrice:null,now:m.t+60000,
+              candles:sessCandles[sym].filter(c=>c.t<=m.t)});
+            return vt?{tag:vt.tag,label:vt.label,rollingPoc:r2(vt.rollingPoc),
+              sessionPoc:r2(vt.sessionPoc),migrationPts:r2(vt.migrationPts),
+              source:"proxy 1m replay",shadow:true}:null;}catch(e){return null;}})(),
           tags:X.computeTags({signal:i.signal,grade:i.grade,regime:i.regime,price:i.price,
             target:i.target,invalidation:i.invalidation,flow:{relVol:i.relVol},
             vwapBands:i.vwapZ==null?null:{z:i.vwapZ}},
@@ -266,6 +275,11 @@ async function main(){
       return {grade:g,n:es.length,hits:es.filter(e=>e.outcome==="target hit").length};}).filter(x=>x.n),
     byNodeTag:["AT_NODE","INTO_WALL","MIDDLE","CLEAR_RUNWAY"].map(tag=>{
       const es=episodes.filter(e=>e.nodeTag&&e.nodeTag.tag===tag);
+      return {tag,n:es.length,hits:es.filter(e=>e.outcome==="target hit").length,
+        hitRate:es.length?r2(es.filter(e=>e.outcome==="target hit").length/es.length*100):null,
+        avgMFE:avg(es.map(e=>e.mfe)),avgMAE:avg(es.map(e=>e.mae))};}).filter(x=>x.n),
+    byValueTag:["VALUE_MOVING_UP","VALUE_MOVING_DOWN","PRICE_ALONE","ACCEPTANCE","BREAKOUT_OFF","VALUE_STEADY","BUILDING"].map(tag=>{
+      const es=episodes.filter(e=>e.valueTag&&e.valueTag.tag===tag);
       return {tag,n:es.length,hits:es.filter(e=>e.outcome==="target hit").length,
         hitRate:es.length?r2(es.filter(e=>e.outcome==="target hit").length/es.length*100):null,
         avgMFE:avg(es.map(e=>e.mfe)),avgMAE:avg(es.map(e=>e.mae))};}).filter(x=>x.n)};
@@ -440,7 +454,7 @@ function render(d){
     <td class="${e.dir>0?"up":"dn"}">${esc(e.signal)}</td><td>${esc(e.bestGrade||"—")}</td>
     <td>${e.entry}</td><td>${e.target??"—"}</td><td>${e.invalidation??"—"}</td>
     <td class="up">+${e.mfe}</td><td class="dn">-${e.mae}</td><td>${e.durationMin}m</td>
-    <td>${esc(e.outcome)} ${fmtT(e.outcomeAt)}</td><td>${e.nodeTag?esc(e.nodeTag.label):"—"}</td></tr>`).join("");
+    <td>${esc(e.outcome)} ${fmtT(e.outcomeAt)}</td><td>${e.nodeTag?esc(e.nodeTag.label):"—"}</td><td>${e.valueTag?esc(e.valueTag.label):"—"}</td></tr>`).join("");
   const moveRows=sym=>A[sym].topMoves.map((m,i)=>`<tr><td>#${i+1}</td>
     <td class="${m.dir>0?"up":"dn"}">${m.dir>0?"▲ Up":"▼ Down"}</td><td>${fmtT(m.start)} → ${fmtT(m.end)}</td>
     <td>${m.pts} pts</td><td>${m.mins} min</td><td>${m.from} → ${m.to}</td></tr>`).join("");
@@ -504,7 +518,7 @@ a{color:var(--acc)}.scroll{overflow-x:auto}</style></head><body>
 </div>
 <h2>Sentiment recap</h2><div class="card"><p>${esc(blurb)}</p></div>
 <h2>Signal episodes</h2><p class="mut">Episode rule: a directional signal (LONG/SHORT SCALP OK or TREND LONG/SHORT) opens an episode; same-direction re-fires merge into it until the signal has been clear (WAIT/NO TRADE) for at least 5 consecutive minutes or flips direction — 1-minute flicker does not inflate the count. Entry/target/invalidation are from the first minute. MFE/MAE tracked on 1m candles until target, invalidation, or 4:00 PM close; both touched in one candle counts as invalidated (conservative).</p>
-<div class="card scroll"><table><tr><th>Time ET</th><th>Sym</th><th>Signal</th><th>Grade</th><th>Entry</th><th>Target</th><th>Invalid.</th><th>MFE</th><th>MAE</th><th>Dur.</th><th>Outcome</th><th>Node tag (shadow)</th></tr>${sigRows||'<tr><td colspan="12">No directional episodes fired.</td></tr>'}</table></div>
+<div class="card scroll"><table><tr><th>Time ET</th><th>Sym</th><th>Signal</th><th>Grade</th><th>Entry</th><th>Target</th><th>Invalid.</th><th>MFE</th><th>MAE</th><th>Dur.</th><th>Outcome</th><th>Node tag (shadow)</th><th>Value tag (shadow)</th></tr>${sigRows||'<tr><td colspan="13">No directional episodes fired.</td></tr>'}</table></div>
 <h2>Three longest moves</h2><p class="mut">Zigzag swings on 1m closes; a swing ends when price reverses by the threshold (ES ${A.ES.thresh} pts, NQ ${A.NQ.thresh} pts = max(10/30, 0.25× ORB range)). Mechanical, no lookahead dressing — the final swing is only confirmed at the close.</p>
 <div class="grid"><div class="card"><h3>ES</h3><table>${moveRows("ES")}</table></div>
 <div class="card"><h3>NQ</h3><table>${moveRows("NQ")}</table></div></div>
@@ -517,6 +531,10 @@ ${mocSec}
 <h2>Node-warning tag evidence — graded by tag (shadow)</h2><div class="card">
 <p class="mut">Attack Map node tag at episode entry (zones from 5m proxy candles up to the session open, no lookahead): AT NODE / INTO WALL / MIDDLE / CLEAR RUNWAY. Warning context only — no vote/grade/size effect until this evidence earns one. Small sample: read hit rates as anecdotes, not proof.</p>
 ${(s.byNodeTag&&s.byNodeTag.length)?`<table><tr><th>Tag</th><th>Episodes</th><th>Hits</th><th>Hit rate</th><th>Avg MFE</th><th>Avg MAE</th></tr>${s.byNodeTag.map(x=>`<tr><td>${esc(x.tag)}</td><td>${x.n}</td><td>${x.hits}</td><td>${x.hitRate??"—"}%</td><td class="up">+${x.avgMFE??"—"}</td><td class="dn">-${x.avgMAE??"—"}</td></tr>`).join("")}</table>`:'<p><b>No tagged episodes today</b> — labeled, not omitted.</p>'}
+</div>
+<h2>Value-migration tag evidence — graded by tag (shadow)</h2><div class="card">
+<p class="mut">Value tag at episode entry from proxy 1m replay candles (rolling 45m POC vs prior window; exact CME history is not archived server-side, so replay is proxy-labeled): VALUE MOVING UP/DOWN / PRICE ALONE / ACCEPTANCE / BREAKOUT OFF / VALUE STEADY / BUILDING. "Don't count the touches" — context only, no vote/grade/size effect until evidence earns one. Cross-tab with node tag comes after enough episodes. Small sample: anecdotes, not proof.</p>
+${(s.byValueTag&&s.byValueTag.length)?`<table><tr><th>Tag</th><th>Episodes</th><th>Hits</th><th>Hit rate</th><th>Avg MFE</th><th>Avg MAE</th></tr>${s.byValueTag.map(x=>`<tr><td>${esc(x.tag)}</td><td>${x.n}</td><td>${x.hits}</td><td>${x.hitRate??"—"}%</td><td class="up">+${x.avgMFE??"—"}</td><td class="dn">-${x.avgMAE??"—"}</td></tr>`).join("")}</table>`:'<p><b>No value-tagged episodes today</b> — labeled, not omitted.</p>'}
 </div>
 ${footprintSec(d.footprint)}
 <h2>Headlines & catalysts</h2><div class="card">

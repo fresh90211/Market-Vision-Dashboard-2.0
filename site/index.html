@@ -5140,6 +5140,95 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
       " pts away — no level to lean on", nearest, nearestDist);
   }
 
+  /* Value-migration tag (Fresh Dec 30 2026, shadow): "don't count the
+     touches" — where volume is building matters more than tap count.
+     Rolling 45m POC vs prior-window POC (migration), price distance from
+     rolling POC (alone), POC beyond node (acceptance), price back across
+     POC (breakout off). Priors uncalibrated: migration ES 4 / NQ 15 pts
+     per ~30m, alone ES 10 / NQ 40 pts beyond rolling POC, acceptance =
+     rolling + last-10m POC both beyond node. Context only: no vote,
+     grade, sizing, or confluence effect. Candles {t,o,h,l,c,v} or
+     [t,o,h,l,c,v] arrays, volume-bearing. */
+  function pocOfBars(bars, bucket) {
+    var vols = {}, total = 0;
+    bars.forEach(function (b) {
+      var h = b.h, l = b.l, v = b.v || 0;
+      if (!(v > 0) || !(h >= l)) return;
+      var loI = Math.floor(l / bucket), hiI = Math.floor(h / bucket);
+      var span = Math.max(h - l, 1e-9);
+      for (var k = loI; k <= hiI; k++) {
+        var ov = Math.min(h, (k + 1) * bucket) - Math.max(l, k * bucket);
+        if (ov <= 0 && hiI > loI) continue;
+        vols[k] = (vols[k] || 0) + (hiI === loI ? v : v * Math.max(ov, 0) / span);
+      }
+      total += v;
+    });
+    var idx = Object.keys(vols).map(Number);
+    if (!idx.length || total <= 0) return null;
+    var pocI = idx.reduce(function (a, k) { return vols[k] > vols[a] ? k : a; }, idx[0]);
+    return (pocI + 0.5) * bucket;
+  }
+  function valueTagFor(o) {
+    if (!o || o.price == null || !o.candles || !o.candles.length) return null;
+    var sym = o.sym || "ES";
+    var bucket = o.bucket || (sym === "NQ" ? 5 : sym === "BTC" ? 50 : 1);
+    var migT = o.migPts || (sym === "NQ" ? 15 : sym === "BTC" ? 150 : 4);
+    var aloneT = o.alonePts || (sym === "NQ" ? 40 : sym === "BTC" ? 400 : 10);
+    var bars = o.candles.map(function (b) {
+      return Array.isArray(b) ? { t: b[0], o: b[1], h: b[2], l: b[3], c: b[4], v: b[5] || 0 } : b;
+    }).filter(function (b) { return b && b.t != null && (b.v || 0) > 0 && isFinite(b.c); })
+      .sort(function (a, b) { return a.t - b.t; });
+    if (!bars.length) return null;
+    var now = o.now || bars[bars.length - 1].t + 60000;
+    var spanMin = (bars[bars.length - 1].t - bars[0].t) / 60000;
+    var win = function (fromMin, toMin) {
+      return bars.filter(function (b) {
+        return b.t >= now - fromMin * 60000 && b.t < now - toMin * 60000;
+      });
+    };
+    var roll = pocOfBars(win(45, 0), bucket);
+    var prior = pocOfBars(win(75, 30), bucket);
+    var last10 = pocOfBars(win(10, 0), bucket);
+    var session = pocOfBars(bars, bucket);
+    var dir = o.dir || 0, price = o.price;
+    var mig = (roll != null && prior != null) ? roll - prior : null;
+    var base = { shadow: true, rollingPoc: roll, priorPoc: prior,
+      sessionPoc: session, migrationPts: mig, spanMin: Math.round(spanMin),
+      priceVsPocPts: roll != null ? price - roll : null };
+    var fmtD = function (v) { return Math.round(Math.abs(v) * 10) / 10; };
+    function mk(tag, label, text) {
+      return Object.assign({}, base, { tag: tag, label: label, text: text });
+    }
+    if (spanMin < 45 || roll == null)
+      return mk("BUILDING", "VALUE BUILDING",
+        "value building — " + Math.round(spanMin) + " min of volume so far (needs 45)");
+    // ACCEPTANCE: volume building beyond the node, held ~10m.
+    if (dir && o.nodePrice != null && roll != null && last10 != null &&
+        (roll - o.nodePrice) * dir > 0 && (last10 - o.nodePrice) * dir > 0)
+      return mk("ACCEPTANCE", "ACCEPTANCE",
+        "volume building " + (dir > 0 ? "above" : "below") + " the node — value accepted through, POC " +
+        fmtD(roll - o.nodePrice) + " pts beyond");
+    // BREAKOUT OFF: value migrated with the move, price back across POC.
+    if (dir && mig != null && mig * dir >= migT && (price - roll) * dir < 0)
+      return mk("BREAKOUT_OFF", "BREAKOUT OFF",
+        "price back " + (dir > 0 ? "below" : "above") + " the POC — breakout off, value no longer with it");
+    // PRICE ALONE: price far beyond rolling POC, value not following.
+    if (roll != null && Math.abs(price - roll) >= aloneT &&
+        (mig == null || mig * Math.sign(price - roll) < migT))
+      return mk("PRICE_ALONE", "PRICE ALONE",
+        "price " + fmtD(price - roll) + " pts " + (price > roll ? "above" : "below") +
+        " rolling POC, value not following — breakout alone, fake risk");
+    if (mig != null && mig >= migT)
+      return mk("VALUE_MOVING_UP", "VALUE MOVING UP",
+        "value climbing — rolling POC up " + fmtD(mig) + " pts, breakout has company");
+    if (mig != null && mig <= -migT)
+      return mk("VALUE_MOVING_DOWN", "VALUE MOVING DOWN",
+        "value sliding — rolling POC down " + fmtD(mig) + " pts, breakdown has company");
+    return mk("VALUE_STEADY", "VALUE STEADY",
+      "value steady — rolling POC " + fmtD(price - roll) + " pts " +
+      (price >= roll ? "below" : "above") + " price, no migration");
+  }
+
   var api = {
     computePressure: computePressure,
     computeExactPressure: computeExactPressure,
@@ -5157,6 +5246,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     recomputeDerived: recomputeDerived,
     buildNodeZones: buildNodeZones,
     nodeTagFor: nodeTagFor,
+    valueTagFor: valueTagFor,
     agg5: agg5,
     magOrb: magOrb
   };
@@ -6258,6 +6348,35 @@ function nodeTagLog(i,nt){try{
   distPts:nt.distPts!=null?Math.round(nt.distPts*10)/10:null,shadow:true});
  localStorage.setItem(key,JSON.stringify(log.slice(-300)));
 }catch(e){}}
+/* Value-migration line (Fresh Dec 30 2026, shadow): rolling 45m POC vs
+   prior window from persisted exact CME candles, in the node box.
+   "Don't count the touches" — value building toward the level or price
+   alone. No vote/grade/size/confluence. Logged like node tag. */
+function valueTagForInst(i,dirOverride,nodeFutures){
+ if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ')||!window.MVExtras||!MVExtras.valueTagFor)return null;
+ const xs=exactState(i);if(!xs||!xs.fresh||!xs.ex.candles1m)return null;
+ const dir=dirOverride||pressureDir(i);
+ return MVExtras.valueTagFor({sym:i.symbol,dir,price:xs.ex.last!=null?xs.ex.last:i.price,
+  nodePrice:nodeFutures!=null?nodeFutures:null,candles:xs.ex.candles1m,now:Date.now()});
+}
+function valueTagLog(i,vt){try{
+ const key='mv-value-tag-log';let log=JSON.parse(localStorage.getItem(key)||'[]');
+ if(!Array.isArray(log))log=[];
+ const last=log[log.length-1];
+ if(last&&last.sym===i.symbol&&last.signal===i.signal&&last.tag===vt.tag&&Date.now()-last.at<3600000)return;
+ log.push({at:Date.now(),sym:i.symbol,signal:i.signal,tag:vt.tag,
+  rollingPoc:vt.rollingPoc,sessionPoc:vt.sessionPoc,
+  migrationPts:vt.migrationPts!=null?Math.round(vt.migrationPts*10)/10:null,shadow:true});
+ localStorage.setItem(key,JSON.stringify(log.slice(-300)));
+}catch(e){}}
+function valueTagLineHtml(i,dirOverride,nodeFutures){
+ const vt=valueTagForInst(i,dirOverride,nodeFutures);if(!vt)return'';
+ valueTagLog(i,vt);
+ const tone=vt.tag==='ACCEPTANCE'||vt.tag==='VALUE_MOVING_UP'||vt.tag==='VALUE_MOVING_DOWN'?'#4ade80'
+  :vt.tag==='PRICE_ALONE'||vt.tag==='BREAKOUT_OFF'?'#fbbf24':'#a8a29e';
+ const title='Value migration: rolling 45m POC vs prior window, exact CME candles (browser-persisted) · session POC '+(vt.sessionPoc!=null?fmt(vt.sessionPoc,decOf(i)):'—')+' · priors uncalibrated · shadow, no vote/grade/size';
+ return `<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" title="${esc(title)}"><span class="lbl">📊 Value</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(vt.label)}</span><span class="small">${esc(vt.text)}</span><span class="mut small">shadow</span></div>`;
+}
 function nodeTagHtml(i){
  if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ')||!pressureDir(i))return'';
  const built=_nodeZones[i.symbol];
@@ -6267,7 +6386,8 @@ function nodeTagHtml(i){
  const tone=nt.tag==='AT_NODE'?'#4ade80':nt.tag==='INTO_WALL'?'#fbbf24':nt.tag==='CLEAR_RUNWAY'?'#22d3ee':'#a8a29e';
  const ageMin=Math.max(0,Math.round((Date.now()-built.at)/60000));
  const title=`Attack Map zones: proxy 5m candles (11d), levels futures-shifted · ${(nt.nodeNames||[]).join(' + ')||'node'}${nt.node&&nt.node.touches?` · ${nt.node.touches} touches, ${nt.node.rej} rejected / ${nt.node.acc} accepted`:''} · zones rebuilt ${ageMin}m ago, tag vs live price · shadow, no vote/grade/size`;
- return `<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap" title="${esc(title)}"><span class="lbl">🗺 Node</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(nt.label)}</span><span class="small">${esc(nt.text)}</span><span class="mut small">shadow</span></div>`;
+ const vtHtml=valueTagLineHtml(i,null,nt.nodePrice!=null?nt.nodePrice+nodeShift(i):null);
+ return `<div style="margin:6px 0;border:2px solid #ffffff;background:rgba(255,255,255,.08);border-radius:8px;padding:8px 10px"><div class="row" style="gap:6px;flex-wrap:wrap" title="${esc(title)}"><span class="lbl">🗺 Node</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(nt.label)}</span><span class="small">${esc(nt.text)}</span><span class="mut small">shadow</span></div>${vtHtml}</div>`;
 }
 function nodePumpClause(i){
  const nt=nodeTagForInst(i);if(!nt)return'';
@@ -6304,7 +6424,7 @@ function nodeBounceClause(i,b){
   if(mag)rev=` · reversion target: magnet ${fmt(mag.price+shift,dec)} (${fmt(Math.abs(mag.price-i.price),1)} pts)`;
  }
  const numHtml=esc(txt+rev).replace(/(\d[\d,]*(?:\.\d+)?)/g,'<b style="color:#22d3ee;font-size:17px;letter-spacing:.02em">$1</b>');
- return `<div style="margin-top:10px;border:2px solid #ffffff;background:rgba(255,255,255,.08);border-radius:8px;padding:8px 10px;font-size:15px;line-height:1.55"><span class="lbl">🗺 Node</span> <span>${numHtml}</span> <span class="mut small">shadow</span></div>`;
+ return `<div style="margin-top:10px;border:2px solid #ffffff;background:rgba(255,255,255,.08);border-radius:8px;padding:8px 10px;font-size:15px;line-height:1.55"><span class="lbl">🗺 Node</span> <span>${numHtml}</span> <span class="mut small">shadow</span>${valueTagLineHtml(i,b.direction,nt.nodePrice!=null?nt.nodePrice+shift:null)}</div>`;
 }
 nodeZonesRefresh(true);setInterval(()=>nodeZonesRefresh(false),60000);
 
@@ -8503,7 +8623,7 @@ async function bamFetch(full){
  return out;
 }
 function bamTouchStats(candles,level,tol){
- let touches=0,rej=0,acc=0;const reactions=[];
+ let touches=0,rej=0,acc=0;const reactions=[],touchVols=[];
  for(let i=1;i<candles.length-2;i++){
   const prev=candles[i-1],c=candles[i];
   if(Math.abs(prev.c-level)<=tol)continue;
@@ -8514,9 +8634,45 @@ function bamTouchStats(candles,level,tol){
   const beyond=win.filter(w=>fromAbove?w.c<level-tol:w.c>level+tol).length;
   const fav=fromAbove?Math.max(...win.map(w=>w.h))-level:level-Math.min(...win.map(w=>w.l));
   if(beyond>=2)acc++;else{rej++;if(fav>0)reactions.push(fav)}
+  const band=win.slice(0,6).filter(w=>w.h>=level-tol&&w.l<=level+tol);
+  if(band.length)touchVols.push(band.reduce((a,w)=>a+(w.v||0),0)/band.length);
   i+=6;
  }
- return{touches,rej,acc,median:bamMed(reactions),n:reactions.length};
+ const medBarVol=bamMed(candles.map(c=>c.v||0).filter(v=>v>0));
+ const touchVolAvg=touchVols.length?touchVols.reduce((a,b)=>a+b,0)/touchVols.length:null;
+ return{touches,rej,acc,median:bamMed(reactions),n:reactions.length,
+  touchVolAvg,touchVolRatio:(touchVolAvg!=null&&medBarVol)?touchVolAvg/medBarVol:null};
+}
+/* BTC zone value read (Fresh Dec 30 2026, shadow): same value-migration
+   read as ES/NQ Attack Map — building toward / away / accepted through,
+   from rolling 45m POC vs prior window (Hyperliquid BTC perp volume,
+   proxy-labeled). Display only: expected move, qty, $ risk unchanged. */
+function bamZoneValue(vt,z,price){
+ if(!vt||vt.tag==='BUILDING'||vt.rollingPoc==null)
+  return{label:'📊 value building',tone:'#a8a29e',
+   detail:'Value read building — needs 45 min of volume (shadow, display only).'};
+ const poc=vt.rollingPoc,mig=vt.migrationPts||0,above=z.price>price,migT=150;
+ const migTxt=`rolling POC $${bamFmt(poc)} (${mig>=0?'+':'−'}$${bamFmt(Math.abs(mig))} vs prior window, perp volume)`;
+ if((above&&poc>z.price)||(!above&&poc<z.price))
+  return{label:'📊 value accepted through',tone:'#4ade80',
+   detail:`Value already accepted through this zone — ${migTxt}. The level gave way to volume, not just price (shadow).`};
+ const toward=above?mig>=migT:mig<=-migT;
+ const away=above?mig<=-migT:mig>=migT;
+ if(toward){
+  const extra=z.cls==='magnet'?' Magnet with value migrating toward it = real pull.'
+   :z.cls==='short'?' Value building right under a short zone = acceptance risk if it breaks — zone weaker than its touch count says.'
+   :z.cls==='long'?' Value building toward support from above = defended zone.':'';
+  return{label:'📊 value building toward',tone:'#4ade80',
+   detail:`Volume building toward this zone — ${migTxt}.${extra} (shadow, no size change)`};
+ }
+ if(away){
+  const extra=z.cls==='magnet'?' Magnet with value stuck away = line only, price visiting it would be alone.'
+   :' Price reaching this zone would arrive without value behind it — alone.';
+  return{label:'📊 value building away',tone:'#fbbf24',
+   detail:`Volume building away from this zone — ${migTxt}.${extra} (shadow, no size change)`};
+ }
+ return{label:'📊 value steady',tone:'#a8a29e',
+  detail:`Value steady, no migration toward or away — ${migTxt} (shadow).`};
 }
 function bamBuild(){
  const candles=BAM.cache;if(candles.length<50)return null;
@@ -8587,6 +8743,15 @@ function bamBuild(){
   if(l.kind==='caution'&&cls!=='caution'){cls='caution';label='CAUTION — thin node, price can slip through'}
   return{...l,side,cls,dir,label,dist:l.price-price,...st,accRate};
  }).sort((a,b)=>Math.abs(a.dist)-Math.abs(b.dist)).slice(0,10).sort((a,b)=>b.price-a.price);
+ const _bvt=(window.MVExtras&&MVExtras.valueTagFor)?MVExtras.valueTagFor({sym:'BTC',dir:0,price,candles:tagged.slice(-30),now:tagged[tagged.length-1].t+300000}):null;
+ zones.forEach(z=>{z.value=bamZoneValue(_bvt,z,price);
+  if(z.value){
+   if(z.touchVolRatio!=null)z.value.detail+=` Prior touches traded ${bamFmt(z.touchVolRatio,1)}× normal bar volume at this zone (n=${z.touches} touches, perp volume) — heavy prior volume = defended level, thin = level never really tested.`;
+   const above=z.price>price;
+   z.value.detail+=above
+    ?` To break/accept through: value building under the zone, rolling POC crosses above it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, fade context (priors, shadow).`
+    :` To break/accept through: value building above the zone, rolling POC crosses below it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, bounce context (priors, shadow).`;
+  }});
  const prior=Math.min(300,Math.max(75,(medRange||1200)*0.12));
  zones.forEach(z=>{
   const toward=zones.filter(o=>z.dir>0?o.price>z.price+tol:o.price<z.price-tol)
@@ -8720,11 +8885,12 @@ function btcAttackMapCard(p){
    style="border:1px solid var(--border);border-left:4px solid ${col};border-radius:10px;padding:8px 10px;margin:6px 0;cursor:pointer">
   <div class="row spread" style="flex-wrap:wrap;gap:4px"><span><b class="mono">$${bamFmt(z.price)}</b> <b style="color:${col}">${esc(z.label)}</b>
   <span class="mut small">${esc(z.names.slice(0,4).join(' + ')+(z.names.length>4?' +'+(z.names.length-4)+' more':''))} · ${z.dist>=0?'+':'−'}$${bamFmt(Math.abs(z.dist))} from price</span></span>
-  <span class="chip">${z.touches?`${z.touches} touches · ${z.rej} rejected / ${z.acc} accepted`:'no touches in sample'}</span></div>
+  <span class="chip">${z.touches?`${z.touches} touches · ${z.rej} rejected / ${z.acc} accepted`:'no touches in sample'}</span>${z.value?`<span class="chip" style="border:1px solid ${z.value.tone};color:${z.value.tone}">${esc(z.value.label)}</span>`:''}</div>
   ${zOpen?`<div class="small mut" style="margin-top:6px">${z.n?`Median reaction $${bamFmt(z.median)} over 60m (n=${z.n})`:'Insufficient reaction history — treat as unproven.'}
   · Watch: ${z.cls==='magnet'?'decision point, not direction — trade toward it only with confirmation, fade the rejection, invalidation on acceptance':z.dir>0?'absorption / reclaim at the zone, then confluence':z.dir<0?'absorption / rejection at the zone, then confluence':'break-and-retest or rejection — pick a side only after it shows'}
   · Target: ${z.target?'$'+bamFmt(z.target.price)+' ('+esc(z.target.names[0])+')':'next zone beyond map'}
   · Invalid: ${z.dir>=0?'acceptance below':'acceptance above'} $${bamFmt(z.inval)}</div>
+  ${z.value?`<div class="small" style="margin-top:4px">${esc(z.value.detail)}</div>`:''}
   <div class="small" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px 16px">
   <span>Expected move <b>$${bamFmt(z.expDollars)}</b></span>
   <span>Size <b>${z.qty.toFixed(3)} BTC</b> ($${bamFmt(z.riskDollars)} risk)</span>

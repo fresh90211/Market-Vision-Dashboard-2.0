@@ -2557,6 +2557,95 @@
       " pts away — no level to lean on", nearest, nearestDist);
   }
 
+  /* Value-migration tag (Fresh Dec 30 2026, shadow): "don't count the
+     touches" — where volume is building matters more than tap count.
+     Rolling 45m POC vs prior-window POC (migration), price distance from
+     rolling POC (alone), POC beyond node (acceptance), price back across
+     POC (breakout off). Priors uncalibrated: migration ES 4 / NQ 15 pts
+     per ~30m, alone ES 10 / NQ 40 pts beyond rolling POC, acceptance =
+     rolling + last-10m POC both beyond node. Context only: no vote,
+     grade, sizing, or confluence effect. Candles {t,o,h,l,c,v} or
+     [t,o,h,l,c,v] arrays, volume-bearing. */
+  function pocOfBars(bars, bucket) {
+    var vols = {}, total = 0;
+    bars.forEach(function (b) {
+      var h = b.h, l = b.l, v = b.v || 0;
+      if (!(v > 0) || !(h >= l)) return;
+      var loI = Math.floor(l / bucket), hiI = Math.floor(h / bucket);
+      var span = Math.max(h - l, 1e-9);
+      for (var k = loI; k <= hiI; k++) {
+        var ov = Math.min(h, (k + 1) * bucket) - Math.max(l, k * bucket);
+        if (ov <= 0 && hiI > loI) continue;
+        vols[k] = (vols[k] || 0) + (hiI === loI ? v : v * Math.max(ov, 0) / span);
+      }
+      total += v;
+    });
+    var idx = Object.keys(vols).map(Number);
+    if (!idx.length || total <= 0) return null;
+    var pocI = idx.reduce(function (a, k) { return vols[k] > vols[a] ? k : a; }, idx[0]);
+    return (pocI + 0.5) * bucket;
+  }
+  function valueTagFor(o) {
+    if (!o || o.price == null || !o.candles || !o.candles.length) return null;
+    var sym = o.sym || "ES";
+    var bucket = o.bucket || (sym === "NQ" ? 5 : sym === "BTC" ? 50 : 1);
+    var migT = o.migPts || (sym === "NQ" ? 15 : sym === "BTC" ? 150 : 4);
+    var aloneT = o.alonePts || (sym === "NQ" ? 40 : sym === "BTC" ? 400 : 10);
+    var bars = o.candles.map(function (b) {
+      return Array.isArray(b) ? { t: b[0], o: b[1], h: b[2], l: b[3], c: b[4], v: b[5] || 0 } : b;
+    }).filter(function (b) { return b && b.t != null && (b.v || 0) > 0 && isFinite(b.c); })
+      .sort(function (a, b) { return a.t - b.t; });
+    if (!bars.length) return null;
+    var now = o.now || bars[bars.length - 1].t + 60000;
+    var spanMin = (bars[bars.length - 1].t - bars[0].t) / 60000;
+    var win = function (fromMin, toMin) {
+      return bars.filter(function (b) {
+        return b.t >= now - fromMin * 60000 && b.t < now - toMin * 60000;
+      });
+    };
+    var roll = pocOfBars(win(45, 0), bucket);
+    var prior = pocOfBars(win(75, 30), bucket);
+    var last10 = pocOfBars(win(10, 0), bucket);
+    var session = pocOfBars(bars, bucket);
+    var dir = o.dir || 0, price = o.price;
+    var mig = (roll != null && prior != null) ? roll - prior : null;
+    var base = { shadow: true, rollingPoc: roll, priorPoc: prior,
+      sessionPoc: session, migrationPts: mig, spanMin: Math.round(spanMin),
+      priceVsPocPts: roll != null ? price - roll : null };
+    var fmtD = function (v) { return Math.round(Math.abs(v) * 10) / 10; };
+    function mk(tag, label, text) {
+      return Object.assign({}, base, { tag: tag, label: label, text: text });
+    }
+    if (spanMin < 45 || roll == null)
+      return mk("BUILDING", "VALUE BUILDING",
+        "value building — " + Math.round(spanMin) + " min of volume so far (needs 45)");
+    // ACCEPTANCE: volume building beyond the node, held ~10m.
+    if (dir && o.nodePrice != null && roll != null && last10 != null &&
+        (roll - o.nodePrice) * dir > 0 && (last10 - o.nodePrice) * dir > 0)
+      return mk("ACCEPTANCE", "ACCEPTANCE",
+        "volume building " + (dir > 0 ? "above" : "below") + " the node — value accepted through, POC " +
+        fmtD(roll - o.nodePrice) + " pts beyond");
+    // BREAKOUT OFF: value migrated with the move, price back across POC.
+    if (dir && mig != null && mig * dir >= migT && (price - roll) * dir < 0)
+      return mk("BREAKOUT_OFF", "BREAKOUT OFF",
+        "price back " + (dir > 0 ? "below" : "above") + " the POC — breakout off, value no longer with it");
+    // PRICE ALONE: price far beyond rolling POC, value not following.
+    if (roll != null && Math.abs(price - roll) >= aloneT &&
+        (mig == null || mig * Math.sign(price - roll) < migT))
+      return mk("PRICE_ALONE", "PRICE ALONE",
+        "price " + fmtD(price - roll) + " pts " + (price > roll ? "above" : "below") +
+        " rolling POC, value not following — breakout alone, fake risk");
+    if (mig != null && mig >= migT)
+      return mk("VALUE_MOVING_UP", "VALUE MOVING UP",
+        "value climbing — rolling POC up " + fmtD(mig) + " pts, breakout has company");
+    if (mig != null && mig <= -migT)
+      return mk("VALUE_MOVING_DOWN", "VALUE MOVING DOWN",
+        "value sliding — rolling POC down " + fmtD(mig) + " pts, breakdown has company");
+    return mk("VALUE_STEADY", "VALUE STEADY",
+      "value steady — rolling POC " + fmtD(price - roll) + " pts " +
+      (price >= roll ? "below" : "above") + " price, no migration");
+  }
+
   var api = {
     computePressure: computePressure,
     computeExactPressure: computeExactPressure,
@@ -2574,6 +2663,7 @@
     recomputeDerived: recomputeDerived,
     buildNodeZones: buildNodeZones,
     nodeTagFor: nodeTagFor,
+    valueTagFor: valueTagFor,
     agg5: agg5,
     magOrb: magOrb
   };
