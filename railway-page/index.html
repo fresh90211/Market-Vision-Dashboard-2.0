@@ -6695,7 +6695,7 @@ window._bounceDetailOpen=window._bounceDetailOpen||(()=>{try{return JSON.parse(l
 window.toggleBounceDetail=window.toggleBounceDetail||(sym=>{window._bounceDetailOpen[sym]=!window._bounceDetailOpen[sym];
  try{localStorage.setItem('mv-bounce-detail-open',JSON.stringify(window._bounceDetailOpen))}catch(e){}
  render();});
-function bounceBlock(i){const b=i.bounce;if(!b||b.state==='NONE')return b?`<div class="inset small" style="margin-top:10px"><span class="lbl">Countertrend bounce</span> <span class="mut">${esc(b.detail||'No bounce setup — trend intact, no countertrend scalp alert.')}</span>${reversionLine(b)}${nodeBounceClause(i,b)}</div>`:'';
+function bounceBlock(i){const b=i.bounce;if(!b||b.state==='NONE')return b?`<div class="inset" style="margin-top:10px"><span class="disp" style="font-size:17px;font-weight:800;color:#fbbf24">↩ ${esc(b.label||'No countertrend bounce')}</span> <button type="button" onclick="toggleBounceDetail('${i.symbol}')" aria-expanded="${!!window._bounceDetailOpen[i.symbol]}" style="all:unset;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;padding:2px 0"><span class="small mut" style="font-weight:700;letter-spacing:.06em">${window._bounceDetailOpen[i.symbol]?'▾ hide detail':'▸ show detail'}</span></button>${window._bounceDetailOpen[i.symbol]?`<div class="small mut" style="margin-top:6px">${esc(b.detail||'No bounce setup — trend intact, no countertrend scalp alert.')}</div>`:''}${reversionLine(b)}${nodeBounceClause(i,b)}</div>`:'';
 const dec=decOf(i),tone=b.state==='TRIGGERED'?'#4ade80':b.state==='FAILED'?'#f87171':'#fbbf24';const warnBg=b.state==='ALERT'?'rgba(251,191,36,.22)':b.state==='WATCH'?'rgba(251,191,36,.16)':'rgba(0,0,0,.45)';
 const changed=prevBounce[i.symbol]&&prevBounce[i.symbol]!==b.state;
 return `<div class="inset ${changed?'flash':''}" style="margin-top:10px;border:2px solid ${tone};--ring:${tone};background:${warnBg};box-shadow:0 0 0 1px rgba(251,191,36,.35) inset">
@@ -6716,8 +6716,7 @@ const row=(zz,tone)=>zz?`<div class="kv small"><span style="color:${tone};font-w
 <span class="v">${zz.inZone?'IN ZONE':fmt(Math.abs(zz.distPts),dec)+' pts away'} · ${esc(zz.freshness)} · ${zz.strengthAtr}×ATR departure · ${etTime(zz.createdAt)} ET${z.source==='exact-cme'?' exact CME':fut(i,zz.mid,dec)}</span></div>`
 :`<div class="kv small"><span class="mut">No live ${tone==='#4ade80'?'demand below':'supply above'} zone</span><span class="v mut">—</span></div>`;
 return `<div class="inset" style="margin-top:10px"><div class="lbl">Supply / demand zones · ${z.source==='exact-cme'?'exact CME candles':'proxy-derived'}, uncalibrated</div>
-${row(z.nearestDemand,'#4ade80')}${row(z.nearestSupply,'#f87171')}
-<div class="mut small">${esc(z.note||'')}</div></div>`}
+${row(z.nearestDemand,'#4ade80')}${row(z.nearestSupply,'#f87171')}</div>`}
 /* Volume profile from persisted exact candles (Dec 30): relay snapshot
    never carried volumeProfile (only the frozen Dec 23 GitHub collector
    computed it), so the box read unavailable despite live CME. Port of
