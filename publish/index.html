@@ -6303,7 +6303,8 @@ function nodeBounceClause(i,b){
    .sort((a,c)=>Math.abs(a.price-i.price)-Math.abs(c.price-i.price))[0]:null;
   if(mag)rev=` · reversion target: magnet ${fmt(mag.price+shift,dec)} (${fmt(Math.abs(mag.price-i.price),1)} pts)`;
  }
- return `<div style="margin-top:10px;border:2px solid #ffffff;background:rgba(255,255,255,.08);border-radius:8px;padding:8px 10px;font-size:15px;line-height:1.4"><span class="lbl">🗺 Node</span> <span>${esc(txt)}${esc(rev)}</span> <span class="mut small">shadow</span></div>`;
+ const numHtml=esc(txt+rev).replace(/(\d[\d,]*(?:\.\d+)?)/g,'<b style="color:#22d3ee;font-size:17px;letter-spacing:.02em">$1</b>');
+ return `<div style="margin-top:10px;border:2px solid #ffffff;background:rgba(255,255,255,.08);border-radius:8px;padding:8px 10px;font-size:15px;line-height:1.55"><span class="lbl">🗺 Node</span> <span>${numHtml}</span> <span class="mut small">shadow</span></div>`;
 }
 nodeZonesRefresh(true);setInterval(()=>nodeZonesRefresh(false),60000);
 
