@@ -286,7 +286,7 @@ async function loadMarket(){try{const r=await fetch('data.json',{cache:'no-store
  const env=market.environment||{},brief=market.dayBrief||{},clock=market.sessionClock||{},cats=market.catalysts||{};
  const inst=(market.instruments||[]).map(i=>`<div class="tile"><span>${esc(i.symbol)} · ${esc(i.signal||'—')} · Grade ${esc(i.grade||'—')}</span><b>${esc(i.price??'—')}</b><div class="small mut">${esc(i.orb?.statusLabel||'ORB unavailable')}<br>Session range ${esc(i.rangeAtr?.sessionRange??'—')} · ATR5m ${esc(i.rangeAtr?.atr5m??'—')}</div></div>`).join('');
  const next=cats.next?`${esc(cats.next.title)} · ${esc(cats.next.dayLabel||'')} ${esc(cats.next.timeET||'')} · ${esc(cats.next.impact||'')}`:'No next catalyst in feed';
- $('#marketRead').innerHTML=`<p><b>Environment:</b> ${esc(env.score??'—')} · ${esc(env.state||'—')}</p><p>${esc(env.summary||'Environment summary unavailable.')}</p><p><b>Daily Brief:</b> ${esc(brief.headline||'—')}</p><p>${esc(brief.summary||brief.brief||'Brief unavailable.')}</p><p><b>Session clock:</b> ${esc(clock.phase||market.session?.phase||'—')} · ${esc(clock.window||'')} — ${esc(clock.detail||'')}</p><p><b>Next catalyst:</b> ${next}</p><div class="grid">${inst}</div><p class="mut">Seed as of ${market.asOf?new Date(market.asOf).toLocaleString('en-US',{timeZone:'America/New_York'}):'—'} ET. Delayed/proxy inputs keep Market Vision’s labels; this page does not invent live confirmation.</p>`;
+ if(typeof amRender==='function'&&AM.built[AM.sym])amRender();$('#marketRead').innerHTML=`<p><b>Environment:</b> ${esc(env.score??'—')} · ${esc(env.state||'—')}</p><p>${esc(env.summary||'Environment summary unavailable.')}</p><p><b>Daily Brief:</b> ${esc(brief.headline||'—')}</p><p>${esc(brief.summary||brief.brief||'Brief unavailable.')}</p><p><b>Session clock:</b> ${esc(clock.phase||market.session?.phase||'—')} · ${esc(clock.window||'')} — ${esc(clock.detail||'')}</p><p><b>Next catalyst:</b> ${next}</p><div class="grid">${inst}</div><p class="mut">Seed as of ${market.asOf?new Date(market.asOf).toLocaleString('en-US',{timeZone:'America/New_York'}):'—'} ET. Delayed/proxy inputs keep Market Vision’s labels; this page does not invent live confirmation.</p>`;
  abnormalReasons=[];
  if(Math.abs(+env.score)>=60)abnormalReasons.push(`extreme environment score ${env.score}`);
  if((env.gateEffects||[]).length)abnormalReasons.push('environment gate effects active: '+env.gateEffects.join('; '));
@@ -317,7 +317,8 @@ const AM={sym:'ES',cache:{},built:{},timer:null,loading:false,open:new Set(),sta
  cfg:{ES:{coin:'xyz:SP500',pv:5,bucket:2,round:25,scalpPrior:8,minRange:12},
       NQ:{coin:'xyz:XYZ100',pv:2,bucket:8,round:100,scalpPrior:30,minRange:45}}};
 try{AM.offset=JSON.parse(localStorage.getItem('mv-am-offset')||'{}')}catch(e){AM.offset={}}
-const amOff=()=>+AM.offset[AM.sym]||0;
+const amAutoOff=()=>{try{const i=(market.instruments||[]).find(x=>x.symbol===AM.sym);return i&&isFinite(+i.futuresShift)?+i.futuresShift:0}catch(e){return 0}};
+const amOff=()=>AM.offset[AM.sym]!=null?+AM.offset[AM.sym]||0:amAutoOff();
 const amFmt=(n,d=1)=>n==null||!isFinite(n)?'—':(+n).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
 const amPx=n=>amFmt(n==null?n:n+amOff());
 const amMed=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
@@ -538,7 +539,7 @@ function amRender(){
  $('#amGlance').textContent=` ${b.sym} ${amPx(b.price)} · ${inZone?'⚡ IN ZONE: '+near.names[0]:near?'nearest zone '+amFmt(Math.abs(near.dist))+' pts away':'no zones'} · shadow`;
  $('#amMeta').textContent=`${b.sym} ${amPx(b.price)} · action window ${b.rangeLo!=null?amPx(b.rangeLo)+'–'+amPx(b.rangeHi):'—'} (median session range ${amFmt(b.medRange)} pts, n=${b.rangeN} sessions) · lookback: ${b.sessions} prior sessions of 5m proxy candles in sample (target layers 20d reactions / 60d structure / 6mo landmarks pending historical pull — not yet in sample) · updated ${new Date(b.at).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'})} ET`;
  $('#amGoal').innerHTML=amGoalPath(b);
- const _off=amOff();$('#amOffsetNote').textContent=_off?`offset ${_off>=0?'+':''}${amFmt(_off)} pts applied — prices match your chart`:'proxy prices — enter your chart price to align zone numbers';
+ const _off=amOff(),_man=AM.offset[AM.sym]!=null;$('#amOffsetNote').textContent=_off?`${_man?'manual':'auto'} offset ${_off>=0?'+':''}${amFmt(_off)} pts — zone prices in futures terms${_man?' (Clear offset returns to auto)':''}`:'proxy prices — enter your chart price to align zone numbers';
  $('#amZones').innerHTML=b.zones.map((z,zi)=>{const zOpen=AM.open.has(amZoneKey(z));return `<div class="amZone ${z.cls}" data-zi="${zi}" role="button" tabindex="0" title="Tap for zone detail">
   <div class="top"><span><span class="px">${amPx(z.price)}</span> <b>${esc(z.label)}</b>
   <span class="mut small">${esc(z.names.join(' + '))} · ${z.dist>=0?'+':''}${amFmt(z.dist)} pts from price</span></span>
