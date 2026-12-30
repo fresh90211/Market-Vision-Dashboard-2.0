@@ -6403,9 +6403,29 @@ function valueTagLineHtml(i,dirOverride,nodeFutures){
  const title=(i.symbol==='BTC'
   ?'Value migration: rolling 45m POC vs prior window, Hyperliquid BTC perp 5m volume (proxy) · session POC $'+(vt.sessionPoc!=null?fmt(vt.sessionPoc,0):'—')+' · BTC priors: migration $150, alone $400, uncalibrated'
   :'Value migration: rolling 45m POC vs prior window, exact CME candles (browser-persisted) · session POC '+(vt.sessionPoc!=null?fmt(vt.sessionPoc,decOf(i)):'—')+' · priors uncalibrated')+' · shadow, no vote/grade/size/confluence';
+ /* Consequence wording (Fresh Dec 30 2026): state what the value read
+    means for the box it sits in. Counter-trend box (dirOverride set):
+    acceptance/value holding mitigates the warning, price alone or
+    breakout off elevates it. Main signal box: acceptance/migration with
+    the signal confirms participation, migration against it is caution. */
+ const ctxDir=dirOverride||pressureDir(i),counter=dirOverride!=null;
+ const migAligned=(vt.tag==='VALUE_MOVING_UP'&&ctxDir>0)||(vt.tag==='VALUE_MOVING_DOWN'&&ctxDir<0);
+ const migAgainst=(vt.tag==='VALUE_MOVING_UP'&&ctxDir<0)||(vt.tag==='VALUE_MOVING_DOWN'&&ctxDir>0);
+ const lacking=vt.tag==='PRICE_ALONE'||vt.tag==='BREAKOUT_OFF';
+ let consequence='';
+ if(counter){
+  if(vt.tag==='ACCEPTANCE'||migAgainst)consequence='counter-trend risk mitigated — value acceptance';
+  else if(lacking)consequence='counter-trend risk elevated — participation lacking';
+  else if(migAligned)consequence='counter-trend risk elevated — participation building';
+ }else{
+  if(vt.tag==='ACCEPTANCE'||migAligned)consequence='participation confirms direction';
+  else if(migAgainst)consequence='caution — acceptance against signal';
+  else if(lacking)consequence='caution — participation lacking';
+ }
+ const fullText=vt.text+(consequence?' · '+consequence:'');
  const txtHtml=i.symbol==='BTC'
-  ?esc(vt.text).replace(/(\d(?:[\d,]*\d)?(?:\.\d+)?)/g,'<b style="color:#22d3ee">$1</b>')
-  :esc(vt.text);
+  ?esc(fullText).replace(/(\d(?:[\d,]*\d)?(?:\.\d+)?)/g,'<b style="color:#22d3ee">$1</b>')
+  :esc(fullText);
  return `<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" title="${esc(title)}"><span class="lbl">📊 Value</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(vt.label)}</span><span class="small">${txtHtml}</span><span class="mut small">shadow</span></div>`;
 }
 function nodeTagHtml(i){
