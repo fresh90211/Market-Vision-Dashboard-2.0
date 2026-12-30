@@ -5121,18 +5121,22 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         if (so && ['complete','failed'].includes(so.phase) && i.orb &&
             so.markedAt === i.orb.markedAt &&
             ['armed','testing','forming'].includes(i.orb.phase)) i.orb = so;
-        var seedExact = (seedInst[i.symbol] || {}).exactCme;
-        /* tastytrade delayed/unfunded: exact paused, proxy only */ delete i.exactCme;
-        /* Relay exact (tick-built candles) persists across seed reloads
-         * in window._exactLive; it outranks seed exact for ORB. */
+        /* Exact CME via live Railway relay (Dec 27 grant, real-time
+         * restored Dec 30). Seed exactCme (GitHub collector) is frozen
+         * Dec 23 — never attached; relay snapshot+candles persist in
+         * window._exactLive across seed reloads. Freshness gates
+         * downstream (7m) self-neutralize to labeled proxy if relay
+         * drops/stales. */
+        delete i.exactCme;
         var rl = (typeof window !== "undefined" && window._exactLive &&
                   window._exactLive[i.symbol]) || null;
-        if (false && rl && rl.candles && rl.candles.length) { /* exact paused */
-          i.exactCme = Object.assign({}, i.exactCme || {}, {
-            candles1m: rl.candles.slice(-420), candleMeta: rl.meta || null,
-            last: rl.last != null ? rl.last : (i.exactCme || {}).last,
+        if (rl && (rl.snap || (rl.candles && rl.candles.length))) {
+          i.exactCme = Object.assign({}, rl.snap || {}, {
+            candles1m: (rl.candles || []).slice(-420),
+            candleMeta: rl.meta || null,
+            last: rl.last != null ? rl.last : (rl.snap || {}).last,
             receivedAtMs: Math.max(rl.receivedAtMs || 0,
-              (i.exactCme || {}).receivedAtMs || 0) || null,
+              (rl.snap || {}).receivedAtMs || 0) || null,
             relayFeed: true });
         }
         try { X.applyExactOrbEnv(i, now); } catch (e) { /* proxy stands */ }
@@ -5198,8 +5202,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         /* Exact CME snapshot (incl. tape) must be attached BEFORE the
          * pressure detectors run so fresh exact tape can drive the
          * display chips; stale/absent tape falls back to proxy. */
-        var seedExact = (seedInst[i.symbol] || {}).exactCme;
-        /* tastytrade delayed/unfunded: exact paused, proxy only */ delete i.exactCme;
+        /* relay exactCme attached in overlay above rides through */
         i.pressureTrades = trades[i.symbol === "ES" ? 0 : 1];
         i._pressureCandles = (i.symbol === "ES" ? esC : nqC).slice(-180);
         i._reversionCandles = (i.symbol === "ES" ? esC : nqC).slice(-240);
@@ -5218,7 +5221,7 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
         /* Exact CME snapshot rides from the seed untouched: the in-page
          * proxy engine must never overwrite the exact headline. Render
          * ages it out (fresh <=7m) and falls back to labeled proxy. */
-        delete i.exactCme; /* tastytrade delayed/unfunded */
+        /* exactCme (relay) untouched by proxy engine */
         ["futuresAnchor", "futuresAnchorAt", "futuresEstimate", "futuresShift",
          "futuresUncertainty", "futuresEstimateNote", "basis", "anchorMethod",
          "anchorSource", "anchorEtf", "anchorEtfPrice", "anchorEtfAt",
@@ -6113,7 +6116,7 @@ function orbSelfCheck(){
       let bars=(raw||[]).map(c=>({t:+c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c})).filter(c=>isFinite(c.c)&&c.c>0).sort((a,b)=>a.t-b.t);
       const orbBars=bars.filter(c=>c.t>=openMs&&c.t<markedAt);
       if(orbBars.length<10)throw new Error(`backup proxy only ${orbBars.length}/15 ORB minutes`);
-      const exactLast=null,proxyLast=bars[bars.length-1].c; /* exact paused */
+      const exactLast=(i.exactCme&&i.exactCme.last!=null&&i.exactCme.receivedAtMs&&Date.now()-i.exactCme.receivedAtMs<=7*60000)?i.exactCme.last:null,proxyLast=bars[bars.length-1].c;
       const shift=exactLast!=null?exactLast-proxyLast:(i.futuresShift||0);
       bars=bars.map(c=>({t:c.t,o:c.o+shift,h:c.h+shift,l:c.l+shift,c:c.c+shift}));
       const scan=window.MVExtras&&MVExtras.exactOrbScan?MVExtras.exactOrbScan(bars,now,null,markedAt):null;
@@ -6159,7 +6162,7 @@ catch(e){MVLive.state.liveOk=false;MVLive.state.lastError=String(e&&e.message||e
 finally{MVLive.state.running=false;}}
 
 const EXACT_FRESH_MS=7*60*1000;
-function exactState(i){return null; /* tastytrade exact paused: delayed/unfunded, proxy only */ const ex=i&&i.exactCme;if(!ex)return null;const at=ex.receivedAtMs||null;const ageMs=at?Date.now()-at:null;const fresh=!!(at&&ageMs<=EXACT_FRESH_MS&&(ex.last!=null||ex.bid!=null));return{ex,ageMs,fresh,ageLabel:ageMs==null?'age unknown':ageMs<90000?Math.max(0,Math.round(ageMs/1000))+'s old':Math.round(ageMs/60000)+'m old'}}
+function exactState(i){const ex=i&&i.exactCme;if(!ex)return null;const at=ex.receivedAtMs||null;const ageMs=at?Date.now()-at:null;const fresh=!!(at&&ageMs<=EXACT_FRESH_MS&&(ex.last!=null||ex.bid!=null));return{ex,ageMs,fresh,ageLabel:ageMs==null?'age unknown':ageMs<90000?Math.max(0,Math.round(ageMs/1000))+'s old':Math.round(ageMs/60000)+'m old'}}
 async function tick(){try{const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'allMids',dex:'xyz'})});const m=await r.json();
 for(const[sym,coin]of[['ES','xyz:SP500'],['NQ','xyz:XYZ100']]){const v=parseFloat(m[coin]);if(!v)continue;
 const inst=D&&D.payload?D.payload.instruments.find(x=>x.symbol===sym):null;const exactFresh=inst&&exactState(inst)&&exactState(inst).fresh;
@@ -6213,7 +6216,7 @@ async function load(){if(_loadBusy)return;_loadBusy=true;
  * the same live signal state); signal/grade recomputation stays on the
  * 1-minute candle engine (liveTick) and never flips on a single tick. */
 let lastExactAsOf=0;
-async function pollExact(){return; /* tastytrade exact paused: delayed/unfunded */ if(!SEED)return;try{const r=await fetch('exact_cme.json?v='+Date.now(),{cache:'no-store'});if(!r.ok)return;const snap=await r.json();if(!snap||!snap.instruments||!(snap.asOfMs>lastExactAsOf))return;lastExactAsOf=snap.asOfMs;let changed=false;for(const i of SEED.payload.instruments){const ex=snap.instruments[i.symbol];if(ex){i.exactCme=Object.assign({},ex,{source:snap.source,provenance:snap.provenance});changed=true;}}if(changed)applyLive();}catch(e){}}
+async function pollExact(){return; /* seed exact_cme.json frozen Dec 23 (old GitHub secrets) — relay WS is the exact source; never overwrite relay with stale snapshot */ if(!SEED)return;try{const r=await fetch('exact_cme.json?v='+Date.now(),{cache:'no-store'});if(!r.ok)return;const snap=await r.json();if(!snap||!snap.instruments||!(snap.asOfMs>lastExactAsOf))return;lastExactAsOf=snap.asOfMs;let changed=false;for(const i of SEED.payload.instruments){const ex=snap.instruments[i.symbol];if(ex){i.exactCme=Object.assign({},ex,{source:snap.source,provenance:snap.provenance});changed=true;}}if(changed)applyLive();}catch(e){}}
 /* Railway relay live-tick client — inserted into site/index.html after
  * pollExact() by dashboard-relay.patch (prepared, NOT pushed).
  * Set MV_RELAY_URL to the Railway domain Fresh generates, e.g.
@@ -6241,9 +6244,11 @@ function relayApply(updates){
   if(updates.BTC&&updates.BTC.footprint){
     window._fpLive.BTC={fp:updates.BTC.footprint,at:Date.now()};
     try{fpAlertCheck('BTC',updates.BTC.footprint);}catch(e){}}
-  /* ES/NQ relay exact+footprint paused (tastytrade delayed/unfunded); BTC unaffected */
-  for(const i of SEED.payload.instruments){ if(i.symbol==='ES'||i.symbol==='NQ')continue; /* exact paused */
+  /* ES/NQ exact+footprint live via relay (real-time restored Dec 30) */
+  for(const i of SEED.payload.instruments){
     const u=updates[i.symbol];if(!u||u.receivedAtMs==null)continue;
+    exactLiveStore(i.symbol,u);
+    if(window._exactLive[i.symbol])window._exactLive[i.symbol].snap=u;
     const cur=i.exactCme||{};
     if(u.footprint){window._fpLive[i.symbol]={fp:u.footprint,at:Date.now()};
       try{fpAlertCheck(i.symbol,u.footprint);}catch(e){}}
@@ -6363,7 +6368,7 @@ const xs=exactState(i),ex=xs?xs.ex:null,exactFresh=!!(xs&&xs.fresh);
 const headline=exactFresh?(ex.last!=null?ex.last:ex.bid):(livePx[i.symbol]||i.price);
 const exactLine=ex?`<div class="mono small" style="margin-top:2px">${exactFresh?`bid ${fmt(ex.bid,dec)}${ex.bidSize!=null?' ×'+fmt(ex.bidSize,0):''} / ask ${fmt(ex.ask,dec)}${ex.askSize!=null?' ×'+fmt(ex.askSize,0):''} · vol ${fmt(ex.dayVolume,0)}`:`⚠ CME stale (${xs.ageLabel}) — proxy estimate`}</div>`:'';
 return `<div class="card ${changed?'flash':''}${volumeBurstClass(i)}" style="background:${bg};border:2px solid ${ring};--ring:${ring};padding:16px">
-<div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol} <span class="mut small" style="font-weight:500">${exactFresh?`CME ${esc(ex.contract||'')} · ${xs.ageLabel}`:'Hyperliquid index proxy — real-time, NOT CME futures print · exact flow unavailable'}</span></span>
+<div class="row spread"><span style="font-size:18px;font-weight:700">${i.symbol} <span class="mut small" style="font-weight:500">${exactFresh?`CME ${esc(ex.contract||'')} · ${xs.ageLabel}`:'Hyperliquid index proxy — real-time, NOT CME futures print · exact reconnecting'}</span></span>
 <span class="mono" id="live-${i.symbol}" style="font-size:24px;font-weight:700">${fmt(headline,dec)}</span></div>
 ${exactLine}
 <div class="row" style="align-items:baseline"><span class="disp${volumeBurstLabelClass(i)}" style="font-size:34px;font-weight:700;color:${fg};line-height:1.1">${esc(i.signal)}</span>
@@ -6653,7 +6658,7 @@ return `<div class="card" style="background:#2a1e05;border:2px solid #f59e0b">
 <div class="row spread"><h2 class="ph" style="margin:0">${i.symbol} opening range · ORB signal</h2>
 <span class="mono mut small">${esc(o.dateLabel||'')} · exact CME ticks</span></div>
 <div class="row" style="align-items:baseline"><span class="disp" style="font-size:27px;font-weight:700;color:#fbbf24">ORB AWAITING DATA — range draws 9:30–9:45 AM ET</span></div>
-<p style="margin:6px 0">New futures day — opening range has not formed yet. Levels mark at 9:45 AM ET from live proxy 1m candles (exact flow unavailable), then confirmation tracking starts (two consecutive healthy 1m candles beyond the line).</p>
+<p style="margin:6px 0">New futures day — opening range has not formed yet. Levels mark at 9:45 AM ET from exact CME 1m candles when relay coverage is complete (live proxy fallback, labeled), then confirmation tracking starts (two consecutive healthy 1m candles beyond the line).</p>
 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">
 <div class="inset"><div class="lbl">ORB high</div><div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24">—</div><div class="mono mut small">draws 9:30–9:45</div></div>
 <div class="inset"><div class="lbl">ORB mid · failure line</div><div class="mono" style="font-size:18px;font-weight:900">—</div><div class="mono mut small">range 0 pts · pending</div></div>
@@ -8891,7 +8896,7 @@ function indexSpring(i,p,nowOverride){
  else if(proxyC.length>=40){c1=proxyC;source='proxy-fallback';
   sourceLabel=exactC.length>=40
    ?'⚠ exact '+(exactGaps>3?'partial':'stale')+' — proxy fallback candles'
-   :'proxy candles · exact flow unavailable';}
+   :'proxy candles · exact candles building';}
  else if(exactC.length>=40){c1=exactC;source='exact-cme';
   sourceLabel='exact CME 1m candles';}
  else{base.sourceLabel=exactC.length
@@ -9128,8 +9133,9 @@ function footprintCard(p,forceSym){
   const sym=forceSym||(['ES','NQ','BTC'].includes(window._fpSym)
     ?window._fpSym:'NQ'),win=window._fpWin;
   const isBtc=sym==='BTC';
-  if(!isBtc)return `<div class="card" id="footprint-card" style="padding:10px 14px"><div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap"><span class="small mut" style="letter-spacing:.08em;font-weight:700">👣 FOOTPRINT — ${sym}</span><span class="small mut">shadow, no vote</span></div><div class="small" style="margin:8px 0">⚠ ES/NQ flow unavailable — no footprint read right now, and nothing is faked in its place. BTC footprint stays live.</div><div class="row" style="gap:6px"><button class="cy" onclick="setFpSym('BTC')">₿ BTC footprint</button></div></div>`;
   const live=window._fpLive&&window._fpLive[sym];
+  if(!isBtc&&!(live&&live.fp&&live.fp.levels&&live.fp.levels.length&&Date.now()-live.at<=60000))
+    return `<div class="card" id="footprint-card" style="padding:10px 14px"><div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap"><span class="small mut" style="letter-spacing:.08em;font-weight:700">👣 FOOTPRINT — ${sym}</span><span class="small mut">shadow, no vote</span></div><div class="small" style="margin:8px 0">Exact footprint reconnecting — no read until live prints arrive, and nothing is faked in its place.</div><div class="row" style="gap:6px"><button class="cy" onclick="setFpSym('ES')">ES</button><button class="cy" onclick="setFpSym('NQ')">NQ</button><button class="cy" onclick="setFpSym('BTC')">₿ BTC footprint</button></div></div>`;
   const isLive=!!(live&&live.fp&&live.fp.profile&&live.fp.profile.totalVolume>0
     &&live.fp.levels&&live.fp.levels.length);
   const fp=isLive?live.fp:fpMock(sym);
@@ -9191,8 +9197,8 @@ ${grid}</div>
  * RED on conflict/veto; YELLOW names what is missing. Direction +
  * why always beside the light. Shadow/display only: NO vote, no
  * signal/grade/size effect, uncalibrated — graded before any weight.
- * ES/NQ flow is unavailable right now (shown grey, caps at YELLOW);
- * BTC flow is live from footprint + absorption + delta. */
+ * ES/NQ flow live from relay footprint/delta (grey + yellow cap only
+ * when stale); BTC flow live from footprint + absorption + delta. */
 function confluenceRead(i,p,env){
  const sym=i.symbol,isBtc=sym==='BTC';
  const t=tagsFor(i,env);
@@ -9222,7 +9228,19 @@ function confluenceRead(i,p,env){
  else add('🎯','Trigger','pending','no aligned trigger yet — wait for sweep / MSS+FVG / BOS'+(isBtc?'':' / ORB confirm'));
  /* Flow */
  if(!isBtc){
-   add('🌊','Flow','unavail','ES/NQ flow unavailable');
+   const fpE=window._fpLive&&window._fpLive[sym];
+   const fpFresh=fpE&&fpE.fp&&Date.now()-fpE.at<=60000;
+   const actE=fpFresh?(fpE.fp.absorption&&fpE.fp.absorption.active)||[]:[];
+   const trappedAgainstE=actE.find(a=>dir>0?a.trapped==='buyers':a.trapped==='sellers');
+   const trappedForE=actE.find(a=>dir>0?a.trapped==='sellers':a.trapped==='buyers');
+   const w5=fpFresh&&fpE.fp.windows?fpE.fp.windows.m5:null;
+   const fpDelta=w5&&w5.total>0?w5.delta:null;
+   const deltaE=i.pressure?i.pressure.deltaPct:null;
+   if(!fpFresh)add('🌊','Flow','unavail','exact flow stale — relay reconnecting');
+   else if(trappedAgainstE){add('🌊','Flow','fail',(dir>0?'buyers':'sellers')+' trapped at '+fmt(trappedAgainstE.level,0)+' — heavy flow, price not moving');vetoes.push('trapped against direction');}
+   else if(dir&&((fpDelta!=null&&Math.sign(fpDelta)===dir&&Math.abs(fpDelta)>=20)||trappedForE))
+     add('🌊','Flow','pass',[fpDelta!=null?'footprint delta '+(fpDelta>0?'+':'')+fpDelta+' (5m)':null,trappedForE?(dir>0?'sellers':'buyers')+' trapped at '+fmt(trappedForE.level,0):null,deltaE!=null?'pressure delta '+sgn(deltaE,0)+'%':null].filter(Boolean).join(' · '));
+   else add('🌊','Flow','pending','exact flow not confirming yet'+(fpDelta!=null?' — footprint delta '+(fpDelta>0?'+':'')+fpDelta+' (5m)':'')+' — waiting on delta / trapped side');
  }else{
    const fp=window._fpLive&&window._fpLive.BTC&&window._fpLive.BTC.fp;
    const act=(fp&&fp.absorption&&fp.absorption.active)||[];
@@ -9309,7 +9327,7 @@ function confluenceCard(p){
  if(!insts.length)return'';
  const panels=insts.map(i=>{try{return confluencePanel(i,p,p.environment)}catch(e){
    return `<div class="inset" style="padding:7px 12px"><b>${esc(i.symbol)}</b> <span class="mut">Confluence read unavailable.</span></div>`}});
- return confluenceShell(panels,'<div class="mut" style="font-size:11px;margin-top:5px">ES/NQ flow unavailable, so ES/NQ cap at yellow for now.</div>');
+ return confluenceShell(panels,'<div class="mut" style="font-size:11px;margin-top:5px">Flow reads exact footprint/delta while the relay is live; stale flow caps at yellow.</div>');
 }
 function btcConfluenceCard(p){
  const i=p.btc&&p.btc.instrument;if(!i)return'';
@@ -9327,7 +9345,7 @@ function springCard(p){
  return `<div class="card" id="spring-meter" style="padding:10px 14px">
 <div class="row spread" style="align-items:center;gap:10px;flex-wrap:wrap">
 <span class="small mut" style="letter-spacing:.08em;font-weight:700">🌀 ABSORPTION METER — ES/NQ COIL</span>
-<span class="small mut">shadow, no vote · proxy candles · exact flow unavailable</span></div>
+<span class="small mut">shadow, no vote · exact CME candles when coverage complete, else labeled proxy fallback</span></div>
 <div class="small mut" style="margin:4px 0 8px">Quiet coil on a shelf — shelf sets direction.</div>
 <div class="grid2md" style="gap:10px">${panels.join('')}</div>
 </div>`;
