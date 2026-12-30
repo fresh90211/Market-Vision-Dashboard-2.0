@@ -6709,9 +6709,7 @@ const cdHtml=cd?`<div class="kv small"><span class="mut">Sampled cumulative delt
 let shHtml='';
 if(sh&&sh.state==='OK'){const liveDir=/LONG/.test(i.signal||'')?1:/SHORT/.test(i.signal||'')?-1:0;const agree=sh.agree||(sh.direction===liveDir?'agree':sh.direction===0||liveDir===0?'one-sided':'DISAGREE');
 shHtml=`<div class="kv small"><span class="mut">Shadow exact signal (ungraded)</span><span class="v mono"><b>${esc(sh.signal)}</b>${sh.grade?' · Grade '+esc(sh.grade):''} · ${esc(sh.regime)} (${sh.regimeScore}) · vs proxy ${esc(i.signal)}: <b style="color:${agree==='DISAGREE'?'#f87171':agree==='agree'?'#4ade80':'#fbbf24'}">${agree}</b></span></div>`;}
-return `<div class="inset" style="margin-top:10px"><div class="lbl">Exact CME volume profile · sampled cumulative delta · shadow signal · display-only, no vote/grade/size</div>
-${vpHtml}${cdHtml}${shHtml}
-<div class="mut small">Profile is an OHLCV approximation (candle volume spread across its range — not trade-at-price, not dark pool; HVN/POC are futures volume nodes). Cumulative delta counts sampled collector windows only, gaps excluded. Shadow mirrors core thresholds on exact candles, pre-environment, archived for grading.</div></div>`}
+return `<div class="inset" style="margin-top:10px">${vpHtml}${cdHtml}${shHtml}</div>`}
 
 function shelfChip(i){const ws=(i.areaWarnings&&i.areaWarnings.warnings)||[];const w=ws.find(x=>x.class==='SWEPT/RECLAIM')||ws.find(x=>x.class==='SWEEP WATCH'&&x.area&&x.area.shelf);if(!w)return'';const dec=decOf(i);const reclaim=w.class==='SWEPT/RECLAIM';const col=reclaim?'#f87171':'#fbbf24';return `<div style="margin:4px 0"><span class="chip" style="border:1px solid ${col};color:${col};font-weight:900">⚠ ${esc(w.class)} · shelf ${fmt(w.area.level,dec)} · ${w.distancePts>0?'+':''}${fmt(w.distancePts,dec)} pts ${esc(w.direction)}${reclaim?' · reclaimed on volume climax':''}</span></div>`}
 function areaWarningsBlock(i){if(i.symbol!=='ES'&&i.symbol!=='NQ')return'';const xs=exactState(i);if(!xs||!xs.ex)return'';
@@ -6779,8 +6777,6 @@ ${(()=>{const z=(sz.entryZones||[]).find(z=>z.favored);return z?`<div class="sma
 ${i.targetPassed?'<div class="small warn" style="margin-top:4px">⚠ Target already reached/passed on proxy — plan played out, wait for fresh setup.</div>':''}
 <p class="small" style="margin:10px 0 4px"><b>Kill it if:</b> <span class="mut">${(i.killConditions||[]).map(esc).join(' · ')}</span></p>
 <div class="inset small" style="font-weight:500">🌐 Environment effect: ${esc(i.envEffect||'')}</div>
-<div class="mono mut small" style="margin-top:6px">day ${sgn(i.dayChangePct)}%</div>
-${i.futuresEstimate?`<div class="mono small" style="margin-top:2px">${exactFresh?'✓ exact CME':'≈ futures estimate'} <b>${fmt(i.futuresEstimate,dec)}</b> <span class="mut">(${esc(i.futuresEstimateNote||'estimate, not a CME print')})</span></div>`:''}
 </div>`}
 function dayBriefCard(p){const b=p.dayBrief;if(!b)return'';
 const todayET=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
