@@ -6747,6 +6747,22 @@ kind:(w.class==='TRAP RISK'||w.class==='SWEPT'||w.class==='SWEPT/RECLAIM')?'dang
 meta:'exact CME area warning · display-only, uncalibrated',source:'market-vision'});}}
 try{localStorage.setItem('mvAreaWarnSeenV1',JSON.stringify([...areaWarnSeen].slice(-200)))}catch(e){}}
 function envReasonLi(r){const m=String(r).match(/^Environment ([+-]?\d+(?:\.\d+)?)/);if(!m)return `<li>${esc(r)}</li>`;const v=parseFloat(m[1]);const col=v>0?'#4ade80':v<0?'#f87171':'#e5e7eb';const bg=v>0?'rgba(74,222,128,.15)':v<0?'rgba(248,113,113,.15)':'rgba(229,231,235,.10)';const html=esc(r).replace(/^Environment ([+-]?\d+(?:\.\d+)?)/,`Environment <span style="color:${col};background:${bg};font-weight:800;padding:1px 6px;border-radius:5px">$1</span>`);return `<li class="envReason" style="border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:5px 10px;margin:4px 0">${html}</li>`}
+/* Signal-card detail collapse (Fresh Dec 30 2026): Environment box stays
+ * visible; regime/location/trigger/session/ORB verbiage underneath folds
+ * into a tap-to-expand strip so normal view goes Environment -> countertrend.
+ * Same pattern as Confluence/Absorption: persist per instrument, drag-safe
+ * (button inside card, grips stay top-level). Display only. */
+window._envDetailOpen=(()=>{try{return JSON.parse(localStorage.getItem('mv-env-detail-open')||'{}')}catch(e){return{}}})();
+window.toggleEnvDetail=sym=>{window._envDetailOpen[sym]=!window._envDetailOpen[sym];
+ try{localStorage.setItem('mv-env-detail-open',JSON.stringify(window._envDetailOpen))}catch(e){}
+ render();};
+function reasonsBlock(i,xform){const rs=(i.reasons||[]).map(r=>xform?xform(r):r);
+const ei=rs.findIndex(r=>/^Environment [+-]?\d/.test(String(r)));
+if(ei<0)return `<ul>${rs.map(r=>envReasonLi(r)).join('')}</ul>`;
+const envLi=envReasonLi(rs[ei]),rest=rs.filter((_,ix)=>ix!==ei);
+if(!rest.length)return `<ul>${envLi}</ul>`;
+const open=!!window._envDetailOpen[i.symbol];
+return `<ul>${envLi}</ul><button type="button" onclick="toggleEnvDetail('${i.symbol}')" aria-expanded="${open}" style="all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;cursor:pointer;-webkit-tap-highlight-color:transparent;padding:4px 2px 2px"><span class="small mut" style="font-weight:700;letter-spacing:.06em">REGIME · LOCATION · TRIGGER · ORB</span><span class="small mut" style="margin-left:auto;white-space:nowrap">${open?'▾ hide':'▸ show'}</span></button>${open?`<ul>${rest.map(r=>envReasonLi(r)).join('')}</ul>`:''}`}
 function banner(i){const[bg,fg,ring]=stateStyle(i.signal),dec=decOf(i),sz=i.sizing||{};
 const changed=prevState[i.symbol]&&prevState[i.symbol]!==i.signal;
 const xs=exactState(i),ex=xs?xs.ex:null,exactFresh=!!(xs&&xs.fresh);
@@ -6763,7 +6779,7 @@ ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGE
 ${shelfChip(i)}
 <div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
 ${tagBlock(i,D.payload.environment)}
-<ul>${(i.reasons||[]).map(r=>envReasonLi(r)).join('')}</ul>
+${reasonsBlock(i)}
 ${bounceBlock(i)}
 ${zonesBlock(i)}
 ${exactProfileBlock(i)}
@@ -8073,7 +8089,7 @@ ${gradeChip(i,p.btc?p.btc.environment:null,ring,fg)}
 ${changed?'<span class="chip" style="background:#22d3ee;color:#000">STATE CHANGED</span>':''}</div>
 <div style="font-weight:500;margin:4px 0">${esc(i.archetype||'')}</div>
 ${tagBlock(i,p.btc?p.btc.environment:null)}
-<ul>${(i.reasons||[]).map(r=>envReasonLi(usdPts(r))).join('')}</ul>
+${reasonsBlock(i,usdPts)}
 ${usdPts(bounceBlock(i))}
 <div class="inset" style="margin-top:10px;padding:14px 16px">${btcSpringHtml(i,p)}</div>
 ${confBox(i,p)}
