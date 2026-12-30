@@ -6696,10 +6696,10 @@ window.toggleBounceDetail=window.toggleBounceDetail||(sym=>{window._bounceDetail
  try{localStorage.setItem('mv-bounce-detail-open',JSON.stringify(window._bounceDetailOpen))}catch(e){}
  render();});
 function bounceBlock(i){const b=i.bounce;if(!b||b.state==='NONE')return b?`<div class="inset small" style="margin-top:10px"><span class="lbl">Countertrend bounce</span> <span class="mut">${esc(b.detail||'No bounce setup — trend intact, no countertrend scalp alert.')}</span>${reversionLine(b)}${nodeBounceClause(i,b)}</div>`:'';
-const dec=decOf(i),tone=b.state==='TRIGGERED'?'#4ade80':b.state==='ALERT'?'#22d3ee':b.state==='FAILED'?'#f87171':'#fbbf24';
+const dec=decOf(i),tone=b.state==='TRIGGERED'?'#4ade80':b.state==='FAILED'?'#f87171':'#fbbf24';const warnBg=b.state==='ALERT'?'rgba(251,191,36,.22)':b.state==='WATCH'?'rgba(251,191,36,.16)':'rgba(0,0,0,.45)';
 const changed=prevBounce[i.symbol]&&prevBounce[i.symbol]!==b.state;
-return `<div class="inset ${changed?'flash':''}" style="margin-top:10px;border:2px solid ${tone};--ring:${tone};background:rgba(0,0,0,.45)">
-<div class="row spread"><span class="disp" style="font-size:18px;font-weight:700;color:${tone}">↩ ${esc(b.label)}</span>
+return `<div class="inset ${changed?'flash':''}" style="margin-top:10px;border:2px solid ${tone};--ring:${tone};background:${warnBg};box-shadow:0 0 0 1px rgba(251,191,36,.35) inset">
+<div class="row spread"><span class="disp" style="font-size:19px;font-weight:800;letter-spacing:.02em;color:${b.state==='WATCH'||b.state==='ALERT'?'#fde68a':tone}">↩ ${esc(b.label)}</span>
 <span class="chip" style="border:1px solid ${tone};color:${tone}">scalp only · ${b.sizeLabel||((b.suggestedMicros??1)+' micros')}</span></div>
 <button type="button" onclick="toggleBounceDetail('${i.symbol}')" aria-expanded="${!!window._bounceDetailOpen[i.symbol]}" style="all:unset;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;padding:2px 0"><span class="small mut" style="font-weight:700;letter-spacing:.06em">${window._bounceDetailOpen[i.symbol]?'▾ hide detail':'▸ show detail'}</span></button>${reversionLine(b)}${nodeBounceClause(i,b)}
 <div class="grid2md small" style="gap:4px 16px;margin-top:10px">
