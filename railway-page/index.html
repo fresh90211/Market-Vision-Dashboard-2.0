@@ -6228,6 +6228,13 @@ const MV_RELAY_URL='wss://market-vision-dashboard-20-production.up.railway.app/w
 let relayBackoff=1000,relayRenderTimer=null;
 window._fpLive={};/* footprint payloads by symbol (shadow, no vote) */
 window._exactLive={};/* relay exact candles/meta by symbol; survives seed reloads */
+/* Persist exact candles across page reloads/relay restarts (Dec 30):
+   relay candle history is in-memory and resets on redeploy, so a fresh
+   page load otherwise drops Absorption to proxy until 40 bars rebuild. */
+try{const _ec=JSON.parse(localStorage.getItem('mv-exact-candles')||'{}');
+ for(const _s of['ES','NQ']){const _b=(_ec[_s]||[]).filter(b=>Array.isArray(b)&&Date.now()-b[0]<8*3600000);
+  if(_b.length){const _byT={};_b.forEach(b=>_byT[b[0]]=b);
+   window._exactLive[_s]={byT:_byT,candles:_b};}}}catch(e){}
 function exactLiveStore(sym,u){
   if(!u)return;const cur=window._exactLive[sym]||{byT:{}};
   const put=b=>{if(Array.isArray(b)&&b.length>=5&&isFinite(+b[0]))cur.byT[b[0]]=b;};
@@ -6238,6 +6245,9 @@ function exactLiveStore(sym,u){
   cur.candles=Object.keys(cur.byT).map(k=>cur.byT[k]).sort((a,b)=>a[0]-b[0]).slice(-420);
   const keep={};cur.candles.forEach(b=>keep[b[0]]=b);cur.byT=keep;
   window._exactLive[sym]=cur;
+  try{const _all={};for(const _s of['ES','NQ']){const _c=window._exactLive[_s];
+    if(_c&&_c.candles)_all[_s]=_c.candles.slice(-180);}
+   localStorage.setItem('mv-exact-candles',JSON.stringify(_all));}catch(e){}
 }
 function relayApply(updates){
   if(!SEED||!updates)return;let changed=false;
@@ -7552,6 +7562,7 @@ function btcSpringHtml(i,p){
 <div style="height:14px;background:rgba(255,255,255,.08);border-radius:7px;margin:8px 0"><div style="height:14px;width:${barW}%;background:${color};border-radius:7px"></div></div>
 <div style="font-size:16px;line-height:1.5">${esc(s.reason)}</div>
 <div style="display:inline-block;font-size:16px;line-height:1.6;border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:9px 14px;margin:6px 0">Triggers: break &gt;<span style="color:#4ade80;background:rgba(74,222,128,.15);font-size:18px;font-weight:800;padding:2px 8px;border-radius:6px">$${fmt(s.trigUp,0)}</span> = springing up · break &lt;<span style="color:#f87171;background:rgba(248,113,113,.15);font-size:18px;font-weight:800;padding:2px 8px;border-radius:6px">$${fmt(s.trigDn,0)}</span> = springing down</div>
+<div class="small mut">Candles: ${esc(s.sourceLabel)}</div>
 ${absToggleBtn('BTC',!!window._absOpen.BTC)}${window._absOpen.BTC?`<div style="font-size:15px;line-height:1.45">${springPatternHtml(s,0)}</div>
 <div class="mut" style="font-size:14px;line-height:1.55;margin-top:6px">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?'vol '+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':'no volume — scored 0'}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
 <div class="mut" style="font-size:14px;line-height:1.55">Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div>`:''}</div>`;
@@ -8893,10 +8904,17 @@ function indexSpring(i,p,nowOverride){
  let c1,source,sourceLabel;
  if(exactFresh){c1=exactC;source='exact-cme';
   sourceLabel='exact CME 1m candles';}
- else if(proxyC.length>=40){c1=proxyC;source='proxy-fallback';
-  sourceLabel=exactC.length>=40
-   ?'⚠ exact '+(exactGaps>3?'partial':'stale')+' — proxy fallback candles'
-   :'proxy candles · exact candles building';}
+ else if(proxyC.length>=40){source='proxy-fallback';
+  /* Proxy candles are index-perp scale (~281 NQ / ~63 ES below futures):
+     shift to futures scale off the fresh exact print so trigger levels
+     read in CME terms, labeled proxy — never raw proxy numbers. */
+  const exLast=(ex.last!=null&&isFinite(+ex.last)&&ex.receivedAtMs&&now-ex.receivedAtMs<=7*60000)?+ex.last:null;
+  const pShift=exLast!=null?exLast-(+proxyC.at(-1)[4])
+   :(isFinite(+i.futuresEstimate)&&isFinite(+i.price)?+i.futuresEstimate-+i.price:0);
+  c1=pShift?proxyC.map(c=>[c[0],+c[1]+pShift,+c[2]+pShift,+c[3]+pShift,+c[4]+pShift,c[5]]):proxyC;
+  sourceLabel=(exactC.length>=40
+   ?'⚠ exact '+(exactGaps>3?'partial':'stale')+' — proxy candles shifted to futures scale'
+   :'proxy candles shifted to futures scale · exact candles building ('+exactC.length+'/40)');}
  else if(exactC.length>=40){c1=exactC;source='exact-cme';
   sourceLabel='exact CME 1m candles';}
  else{base.sourceLabel=exactC.length
@@ -8911,9 +8929,8 @@ function indexSpring(i,p,nowOverride){
  /* Exact candles are futures-scale; proxy price/livePx is offset by
     futuresShift — never mix scales for px or shelf references. */
  const shift=(source==='exact-cme'&&isFinite(+i.futuresShift))?+i.futuresShift:0;
- base.px=source==='exact-cme'
-  ?(ex.last!=null&&isFinite(+ex.last)?+ex.last:+c1.at(-1)[4])
-  :(livePx[sym]||i.price||+c1.at(-1)[4]);
+ base.px=(ex.last!=null&&isFinite(+ex.last)&&ex.receivedAtMs&&now-ex.receivedAtMs<=7*60000)
+  ?+ex.last:+c1.at(-1)[4];
  /* Stale self-neutralizes: never show a live-looking score on old candles */
  if(ageMin>5){base.state='STALE';
   base.reason='Last candle '+Math.round(ageMin)+'m ago — no score on stale data.';
@@ -9076,6 +9093,7 @@ function indexSpringPanel(i,p){
 <div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;margin:4px 0"><div style="height:8px;width:${s.score}%;background:${color};border-radius:4px"></div></div>
 <div>${esc(s.reason)}</div>
 <div class="small" style="display:inline-block;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:5px 10px;margin:4px 0">Triggers: break &gt;<span style="color:#4ade80;background:rgba(74,222,128,.15);font-weight:800;padding:1px 6px;border-radius:5px">${fmt(s.trigUp,dec)}</span> = springing up · break &lt;<span style="color:#f87171;background:rgba(248,113,113,.15);font-weight:800;padding:1px 6px;border-radius:5px">${fmt(s.trigDn,dec)}</span> = springing down</div>
+<div class="small mut">Candles: ${esc(s.sourceLabel)}</div>
 ${absToggleBtn(s.sym,!!window._absOpen[s.sym])}${window._absOpen[s.sym]?`${springPatternHtml(s,dec)}
 <div class="small mut">Compression ${s.parts.compression}/30 · Quiet ${s.parts.quiet}/20 · Absorption ${s.parts.absorption}/25 (${s.hasVolume?(s.source==='exact-cme'?'exact vol ':'proxy vol ')+(s.volRatio?s.volRatio.toFixed(2):'—')+'×':(s.source==='exact-cme'?'exact vol thin — scored 0':'proxy vol thin — scored 0')}) · Shelf ${s.parts.location}/15 · Time ${s.parts.time}/10${s.shelfNotes.length?' · '+esc(s.shelfNotes.join(' · ')):''}</div>
 <div class="small mut">Session: ${esc(s.session.label)}${s.session.phase?' · '+esc(s.session.phase):''} · ${esc(s.sourceLabel)} · Episodes: ${log.length}${graded.length?' · +15m hits '+hits+'/'+graded.length:''}</div>`:''}</div>`;
