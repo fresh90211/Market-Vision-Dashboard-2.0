@@ -6707,12 +6707,54 @@ const row=(zz,tone)=>zz?`<div class="kv small"><span style="color:${tone};font-w
 return `<div class="inset" style="margin-top:10px"><div class="lbl">Supply / demand zones · ${z.source==='exact-cme'?'exact CME candles':'proxy-derived'}, uncalibrated</div>
 ${row(z.nearestDemand,'#4ade80')}${row(z.nearestSupply,'#f87171')}
 <div class="mut small">${esc(z.note||'')}</div></div>`}
+/* Volume profile from persisted exact candles (Dec 30): relay snapshot
+   never carried volumeProfile (only the frozen Dec 23 GitHub collector
+   computed it), so the box read unavailable despite live CME. Port of
+   collector volume_profile(): OHLCV approximation, volume spread
+   overlap-weighted across buckets in each candle range. Candles are
+   the browser-persisted merged set, so profile survives relay
+   restarts/reloads. Shadow/display only. */
+function exactVpFromCandles(sym,bars,last){
+ if(!bars||!bars.length)return null;
+ const bucket=sym==='ES'?1:5,dec=sym==='ES'?1:0;
+ const et=new Date(new Date().toLocaleString('en-US',{timeZone:'America/New_York'}));
+ const rthStart=Date.now()-((et.getHours()-9)*60+(et.getMinutes()-30))*60000-et.getSeconds()*1000;
+ let use=bars.filter(b=>Array.isArray(b)&&b[0]>=rthStart&&b[5]>0);
+ if(use.length<3)use=bars.filter(b=>Array.isArray(b)&&b[5]>0).slice(-180);
+ if(!use.length)return null;
+ const vols={};let total=0;
+ for(const b of use){const h=b[2],l=b[3],v=b[5]||0;if(v<=0||h<l)continue;
+  const loI=Math.floor(l/bucket),hiI=Math.floor(h/bucket),span=Math.max(h-l,1e-9);
+  for(let k=loI;k<=hiI;k++){const ov=Math.min(h,(k+1)*bucket)-Math.max(l,k*bucket);
+   if(ov<=0&&hiI>loI)continue;vols[k]=(vols[k]||0)+(hiI===loI?v:v*Math.max(ov,0)/span);}
+  total+=v;}
+ const idx=Object.keys(vols).map(Number).sort((a,b)=>a-b);
+ if(!idx.length||total<=0)return null;
+ const pocI=idx.reduce((a,k)=>vols[k]>vols[a]?k:a,idx[0]);
+ let lo=pocI,hi=pocI,acc=vols[pocI];
+ while(acc<0.70*total&&(lo>idx[0]||hi<idx[idx.length-1])){
+  const below=lo>idx[0]?(vols[lo-1]||0):-1,above=hi<idx[idx.length-1]?(vols[hi+1]||0):-1;
+  if(above>=below){hi++;acc+=vols[hi]||0;}else{lo--;acc+=vols[lo]||0;}}
+ const pocVol=vols[pocI],node=k=>({price:+((k+0.5)*bucket).toFixed(2),volume:Math.round(vols[k])});
+ const hvn=[],lvn=[];
+ for(const k of idx){const L=vols[k-1]||0,R=vols[k+1]||0;
+  if(k!==pocI&&vols[k]>=0.6*pocVol&&vols[k]>=L&&vols[k]>=R)hvn.push(node(k));
+  if(k>idx[0]&&k<idx[idx.length-1]&&vols[k]<=0.3*pocVol&&vols[k]<=L&&vols[k]<=R)lvn.push(node(k));}
+ const nearest=ns=>{if(last==null||!ns.length)return{above:null,below:null};
+  const a=ns.filter(n=>n.price>last),b=ns.filter(n=>n.price<last);
+  return{above:a.length?a.reduce((x,n)=>n.price<x.price?n:x):null,
+         below:b.length?b.reduce((x,n)=>n.price>x.price?n:x):null};};
+ return{bucketPts:bucket,totalVolume:Math.round(total),
+  poc:+((pocI+0.5)*bucket).toFixed(dec),
+  valueAreaHigh:+((hi+1)*bucket).toFixed(dec),valueAreaLow:+(lo*bucket).toFixed(dec),
+  candleCount:use.length,building:use.length<30,
+  nearestHvn:nearest(hvn),nearestLvn:nearest(lvn)};}
 function exactProfileBlock(i){if(i.symbol!=='ES'&&i.symbol!=='NQ')return'';const xs=exactState(i);if(!xs||!xs.ex)return'';const ex=xs.ex,dec=decOf(i);
 if(!xs.fresh)return `<div class="inset small" style="margin-top:10px"><span class="lbl">Exact volume profile · cumulative delta · shadow</span> <span class="mut">exact CME STALE (${xs.ageLabel}) — hidden, not estimated from proxy.</span></div>`;
-const vp=ex.volumeProfile,cd=ex.cumDelta,sh=i.exactShadow||ex.shadow;
+const vp=ex.volumeProfile||exactVpFromCandles(i.symbol,ex.candles1m,ex.last),cd=ex.cumDelta,sh=i.exactShadow||ex.shadow;
 const node=n=>n?fmt(n.price,dec):'—';
-const vpHtml=vp?`<div class="kv small"><span class="mut">POC · value area (70%)</span><span class="v mono"><b>${fmt(vp.poc,dec)}</b> · ${fmt(vp.valueAreaLow,dec)}–${fmt(vp.valueAreaHigh,dec)} · vol ${fmt(vp.totalVolume,0)} · ${vp.bucketPts}pt buckets</span></div>
-<div class="kv small"><span class="mut">Nearest HVN above/below</span><span class="v mono">${node(vp.nearestHvn&&vp.nearestHvn.above)} / ${node(vp.nearestHvn&&vp.nearestHvn.below)} · LVN ${node(vp.nearestLvn&&vp.nearestLvn.above)} / ${node(vp.nearestLvn&&vp.nearestLvn.below)}</span></div>`:'<div class="small mut">Volume profile unavailable (no exact candle volume yet).</div>';
+const vpHtml=vp?`<div class="kv small"><span class="mut">POC · value area (70%)${vp.building?' · building — '+vp.candleCount+' min':''}</span><span class="v mono"><b>${fmt(vp.poc,dec)}</b> · ${fmt(vp.valueAreaLow,dec)}–${fmt(vp.valueAreaHigh,dec)} · vol ${fmt(vp.totalVolume,0)} · ${vp.bucketPts}pt buckets</span></div>
+<div class="kv small"><span class="mut">Nearest HVN above/below</span><span class="v mono">${node(vp.nearestHvn&&vp.nearestHvn.above)} / ${node(vp.nearestHvn&&vp.nearestHvn.below)} · LVN ${node(vp.nearestLvn&&vp.nearestLvn.above)} / ${node(vp.nearestLvn&&vp.nearestLvn.below)}</span></div>`:'<div class="small mut">Volume profile building — waiting on exact candle volume.</div>';
 const cdHtml=cd?`<div class="kv small"><span class="mut">Sampled cumulative delta</span><span class="v mono" style="color:${cd.delta>0?'#4ade80':cd.delta<0?'#f87171':'inherit'}"><b>${cd.delta>0?'+':''}${fmt(cd.delta,0)}</b> (${cd.deltaPct==null?'—':(cd.deltaPct>0?'+':'')+fmt(cd.deltaPct,1)+'%'} of classified) · coverage ${cd.coveragePctOfRth==null?'—':fmt(cd.coveragePctOfRth,1)+'% of RTH'} · ${cd.windowCount} windows · classified ${cd.classifiedPct==null?'—':fmt(cd.classifiedPct,0)+'%'} · quote-rule ${cd.quoteRulePct==null?'—':fmt(cd.quoteRulePct,0)+'%'}</span></div>`:'';
 let shHtml='';
 if(sh&&sh.state==='OK'){const liveDir=/LONG/.test(i.signal||'')?1:/SHORT/.test(i.signal||'')?-1:0;const agree=sh.agree||(sh.direction===liveDir?'agree':sh.direction===0||liveDir===0?'one-sided':'DISAGREE');
