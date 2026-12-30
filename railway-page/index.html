@@ -6183,12 +6183,20 @@ chip('regime '+(t.regime||'n/a'),t.chop?'#f87171':'#a8a29e'),
 chip(t.timeLane+' lane',t.timeLane==='morning'?'#4ade80':t.timeLane==='afternoon'?'#fbbf24':'#a8a29e'),
 chip('copper/gold '+(t.copperGold||'n/a'),t.copperGold==='aligned'?'#4ade80':t.copperGold==='against'?'#f87171':'#a8a29e'),
 chip('macro '+(t.macro||'n/a'),t.macro==='aligned'?'#4ade80':t.macro==='against'?'#f87171':'#a8a29e'),
-chip(t.riskLtTarget==null?'invalidation vs noise n/a':t.riskLtTarget?'⚠ invalidation inside noise (risk '+fmt(t.riskPts,1)+' < target '+fmt(t.targetPts,1)+')':'invalidation ≥ target dist ('+fmt(t.riskPts,1)+' vs '+fmt(t.targetPts,1)+')',t.riskLtTarget?'#fbbf24':'#a8a29e')].join(' ');
+chip(t.riskLtTarget==null?'invalidation vs noise n/a':t.riskLtTarget?'⚠ invalidation inside noise (risk '+fmt(t.riskPts,1)+' < target '+fmt(t.targetPts,1)+')':'invalidation ≥ target dist ('+fmt(t.riskPts,1)+' vs '+fmt(t.targetPts,1)+')',t.riskLtTarget?'#fbbf24':'#a8a29e')];
+/* Vote bubbles collapse (Fresh Dec 30 2026): 2.0 specificity + votes-agree
+ * box stays visible; remaining chips fold behind tap. Persist per symbol. */
+window._votesOpen=window._votesOpen||(()=>{try{return JSON.parse(localStorage.getItem('mv-votes-open')||'{}')}catch(e){return{}}})();
+window.toggleVotes=window.toggleVotes||(sym=>{window._votesOpen[sym]=!window._votesOpen[sym];
+ try{localStorage.setItem('mv-votes-open',JSON.stringify(window._votesOpen))}catch(e){}
+ render();});
+const votesOpen=!!window._votesOpen[i.symbol];
+const chipsHtml=chips[0]+`<button type="button" onclick="toggleVotes('${i.symbol}')" aria-expanded="${votesOpen}" style="all:unset;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;padding:2px 4px"><span class="small mut" style="font-weight:700;letter-spacing:.06em">VOTES ${votesOpen?'▾ hide':'▸ show'}</span></button>`+(votesOpen?chips.slice(1).join(' '):'');
 const head=t.sponsored?`<div style="border:2px solid #22c55e;background:rgba(5,46,22,.55);border-radius:8px;padding:8px 10px;margin:8px 0"><span class="disp" style="font-size:18px;font-weight:900;color:#4ade80">✓ SPONSORED</span> <span class="mono small">${t.votesAgree} votes agree · env aligned +${t.envAligned} · relVol ${fmt(t.relVol,2)}×</span><div class="mut small">2.0 confirmation stack (Dec 17–18 replay: 11/15 hits) — display guidance, analysis only.</div></div>`
 :t.pumpFake?`<div style="border:2px solid #ef4444;background:rgba(46,10,10,.55);border-radius:8px;padding:8px 10px;margin:8px 0"><span class="disp" style="font-size:18px;font-weight:900;color:#f87171">⚠ PUMP-FAKE RISK</span> <span class="mono small">${t.votesAgree} vote${t.votesAgree===1?'':'s'} agree · ${esc(t.pumpReasons.join(' · '))}</span><div class="mut small">2.0 warning: grade capped at C, size halved below (originals shown). Replay: flagged lane 13/40 hits, captured 15/20 pump fakes.</div>${nodePumpClause(i)}</div>`:'';
 const pressureRow=pressureRowHtml(i,t.pressure,t.dir);
 if(!t.dir)return pressureRow;
-return `${head}${nodeTagHtml(i)}${pressureRow}<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap"><span class="lbl">2.0 specificity</span>${chips}</div>`}
+return `${head}${nodeTagHtml(i)}${pressureRow}<div class="row" style="gap:6px;margin:6px 0;flex-wrap:wrap;align-items:center"><span class="lbl">2.0 specificity</span>${chipsHtml}</div>`}
 function gradeChip(i,env,ring,fg){if(!i.grade)return'';const t=tagsFor(i,env);
 if(t&&t.pumpFake&&i.grade!=='C')return `<span class="chip" style="border:1px solid #ef4444;color:#f87171">Grade C <s style="opacity:.65">was ${esc(i.grade)}</s> · 2.0 pump-fake cap</span>`;
 return `<span class="chip" style="border:1px solid ${ring};color:${fg}">Grade ${esc(i.grade)}</span>`}
