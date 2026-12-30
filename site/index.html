@@ -5206,24 +5206,24 @@ a{color:var(--tx);text-decoration:underline;text-decoration-color:var(--dim)}
     if (dir && o.nodePrice != null && roll != null && last10 != null &&
         (roll - o.nodePrice) * dir > 0 && (last10 - o.nodePrice) * dir > 0)
       return mk("ACCEPTANCE", "ACCEPTANCE",
-        "volume building " + (dir > 0 ? "above" : "below") + " the node — value accepted through, POC " +
+        "enough volume through the node — value accepted " + (dir > 0 ? "above" : "below") + ", POC " +
         fmtD(roll - o.nodePrice) + " pts beyond");
     // BREAKOUT OFF: value migrated with the move, price back across POC.
     if (dir && mig != null && mig * dir >= migT && (price - roll) * dir < 0)
       return mk("BREAKOUT_OFF", "BREAKOUT OFF",
-        "price back " + (dir > 0 ? "below" : "above") + " the POC — breakout off, value no longer with it");
+        "price back " + (dir > 0 ? "below" : "above") + " the POC — breakout off, volume didn't hold, watch out");
     // PRICE ALONE: price far beyond rolling POC, value not following.
     if (roll != null && Math.abs(price - roll) >= aloneT &&
         (mig == null || mig * Math.sign(price - roll) < migT))
       return mk("PRICE_ALONE", "PRICE ALONE",
         "price " + fmtD(price - roll) + " pts " + (price > roll ? "above" : "below") +
-        " rolling POC, value not following — breakout alone, fake risk");
+        " rolling POC, value not following — need more volume to get through, watch out");
     if (mig != null && mig >= migT)
       return mk("VALUE_MOVING_UP", "VALUE MOVING UP",
-        "value climbing — rolling POC up " + fmtD(mig) + " pts, breakout has company");
+        "value climbing — rolling POC up " + fmtD(mig) + " pts, enough volume building to get through");
     if (mig != null && mig <= -migT)
       return mk("VALUE_MOVING_DOWN", "VALUE MOVING DOWN",
-        "value sliding — rolling POC down " + fmtD(mig) + " pts, breakdown has company");
+        "value sliding — rolling POC down " + fmtD(mig) + " pts, enough volume building to get through");
     return mk("VALUE_STEADY", "VALUE STEADY",
       "value steady — rolling POC " + fmtD(price - roll) + " pts " +
       (price >= roll ? "below" : "above") + " price, no migration");
@@ -8746,11 +8746,11 @@ function bamBuild(){
  const _bvt=(window.MVExtras&&MVExtras.valueTagFor)?MVExtras.valueTagFor({sym:'BTC',dir:0,price,candles:tagged.slice(-30),now:tagged[tagged.length-1].t+300000}):null;
  zones.forEach(z=>{z.value=bamZoneValue(_bvt,z,price);
   if(z.value){
-   if(z.touchVolRatio!=null)z.value.detail+=` Prior touches traded ${bamFmt(z.touchVolRatio,1)}× normal bar volume at this zone (n=${z.touches} touches, perp volume) — heavy prior volume = defended level, thin = level never really tested.`;
+   if(z.touchVolRatio!=null)z.value.detail+=` Pre-plan: prior touches traded ${bamFmt(z.touchVolRatio,1)}× normal bar volume at this zone (n=${z.touches} touches, perp volume) — heavy prior volume = defended level, thin = level never really tested.`;
    const above=z.price>price;
    z.value.detail+=above
-    ?` To break/accept through: value building under the zone, rolling POC crosses above it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, fade context (priors, shadow).`
-    :` To break/accept through: value building above the zone, rolling POC crosses below it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, bounce context (priors, shadow).`;
+    ?` Volume needed to break: value building value building under the zone, rolling POC crosses above it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, fade context (priors, shadow).`
+    :` Volume needed to break: value building value building above the zone, rolling POC crosses below it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, bounce context (priors, shadow).`;
   }});
  const prior=Math.min(300,Math.max(75,(medRange||1200)*0.12));
  zones.forEach(z=>{

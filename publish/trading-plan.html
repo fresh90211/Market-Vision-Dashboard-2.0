@@ -502,11 +502,11 @@ function amBuild(sym){
  const _vs=amValueState(sym,tagged.slice(-30));
  zones.forEach(z=>{z.value=amZoneValue(_vs,z,price);
   if(z.value){
-   if(z.touchVolRatio!=null)z.value.detail+=` Prior touches traded ${amFmt(z.touchVolRatio)}× normal bar volume at this zone (n=${z.touches} touches, proxy volume) — heavy prior volume = defended level, thin = level never really tested.`;
+   if(z.touchVolRatio!=null)z.value.detail+=` Pre-plan: prior touches traded ${amFmt(z.touchVolRatio)}× normal bar volume at this zone (n=${z.touches} touches, proxy volume) — heavy prior volume = defended level, thin = level never really tested.`;
    const above=z.price>price;
    z.value.detail+=above
-    ?` To break/accept through: value building under the zone, rolling POC crosses above it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, fade context (priors, shadow).`
-    :` To break/accept through: value building above the zone, rolling POC crosses below it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, bounce context (priors, shadow).`;
+    ?` Volume needed to break: value building value building under the zone, rolling POC crosses above it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, fade context (priors, shadow).`
+    :` Volume needed to break: value building value building above the zone, rolling POC crosses below it and holds ~10 min with participation at or above prior-touch volume. Thin or alone push through = break likely fails, bounce context (priors, shadow).`;
   }});
  /* Per-zone sizing: expected pts (haircut median), micros bounded by
   * confidence AND invalidation dollars vs per-trade cap + goal remaining. */

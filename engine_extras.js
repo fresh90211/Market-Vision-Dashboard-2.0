@@ -2623,24 +2623,24 @@
     if (dir && o.nodePrice != null && roll != null && last10 != null &&
         (roll - o.nodePrice) * dir > 0 && (last10 - o.nodePrice) * dir > 0)
       return mk("ACCEPTANCE", "ACCEPTANCE",
-        "volume building " + (dir > 0 ? "above" : "below") + " the node — value accepted through, POC " +
+        "enough volume through the node — value accepted " + (dir > 0 ? "above" : "below") + ", POC " +
         fmtD(roll - o.nodePrice) + " pts beyond");
     // BREAKOUT OFF: value migrated with the move, price back across POC.
     if (dir && mig != null && mig * dir >= migT && (price - roll) * dir < 0)
       return mk("BREAKOUT_OFF", "BREAKOUT OFF",
-        "price back " + (dir > 0 ? "below" : "above") + " the POC — breakout off, value no longer with it");
+        "price back " + (dir > 0 ? "below" : "above") + " the POC — breakout off, volume didn't hold, watch out");
     // PRICE ALONE: price far beyond rolling POC, value not following.
     if (roll != null && Math.abs(price - roll) >= aloneT &&
         (mig == null || mig * Math.sign(price - roll) < migT))
       return mk("PRICE_ALONE", "PRICE ALONE",
         "price " + fmtD(price - roll) + " pts " + (price > roll ? "above" : "below") +
-        " rolling POC, value not following — breakout alone, fake risk");
+        " rolling POC, value not following — need more volume to get through, watch out");
     if (mig != null && mig >= migT)
       return mk("VALUE_MOVING_UP", "VALUE MOVING UP",
-        "value climbing — rolling POC up " + fmtD(mig) + " pts, breakout has company");
+        "value climbing — rolling POC up " + fmtD(mig) + " pts, enough volume building to get through");
     if (mig != null && mig <= -migT)
       return mk("VALUE_MOVING_DOWN", "VALUE MOVING DOWN",
-        "value sliding — rolling POC down " + fmtD(mig) + " pts, breakdown has company");
+        "value sliding — rolling POC down " + fmtD(mig) + " pts, enough volume building to get through");
     return mk("VALUE_STEADY", "VALUE STEADY",
       "value steady — rolling POC " + fmtD(price - roll) + " pts " +
       (price >= roll ? "below" : "above") + " price, no migration");
