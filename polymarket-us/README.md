@@ -13,3 +13,26 @@ Analysis/paper only. No orders, no API key. Public gateway https://gateway.polym
 Edge hypotheses (uncalibrated): late-window distance vs price; stale target after BTC move;
 thin spread/depth; single-target vs Kalshi strike ladder (no safer rung, timing is the choice).
 probe.py prints live windows + sports sample.
+
+## Paper automated trader (2026-12-30)
+Page order: Polymarket BTC offerings (5m/15m/1h/1d + hourly strikes) ->
+paper bot -> BTC framework -> sports.
+Paper bot (localStorage log, kill switch, default ON paper): 5m/15m/1h,
+one entry/window, min edge after fee >=8pts (fee~coeff*p*(1-p), coeff~0.095),
+price 15-85c, framework bias agrees (or WAIT + edge>=12), >=40% window left,
+distance >=0.5x vol-remaining ($35/min prior). Stake $25 / day stop -$75 are
+PLACEHOLDERS for Fresh to set. Settlement vs spot proxy (official BRTI 60s avg).
+Grades P&L/win% by window + edge bucket. Uncalibrated, no +EV claim.
+Bug fixed: bbo shortQuote/bestBid can be null at window end -> crashed BTC cards.
+
+## Live execution skeleton: client.py (DRY-RUN default)
+api.polymarket.us Ed25519 (X-PM-Access-Key/Timestamp/Signature over
+timestamp+METHOD+path). POST /v1/orders (+Idempotency-Key), POST
+/v1/order/preview, POST /v1/orders/open/cancel, GET /v1/portfolio/positions,
+GET /v1/account/balances. Refuses live unless POLYMARKET_LIVE=1 +
+POLYMARKET_FRESH_AUTHORIZED=1 + keys in env.
+Fresh creates Key ID/Secret at polymarket.us/developer (verified app account,
+same sign-in method; secret shown once) and enters them HIMSELF via secure
+entry / Railway env vars. NEVER in chat, GitHub, or the static page - a secret
+in GitHub Pages is public to anyone. Live bot must run on a server (Railway),
+not GitHub Pages (static, no secrets, no scheduler). Paper-grade first.

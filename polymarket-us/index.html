@@ -14,11 +14,17 @@ button{background:#0f766e;color:#fff;border:0;padding:8px 14px;border-radius:8px
 <div class="sub">Analysis / paper only — no orders, no API key. Public gateway data. Settlement index: CF Benchmarks BRTI (60s trimmed average at window start/end). Spot reference: Coinbase (not settlement).</div>
 <p><span class="muted">BTC spot (Coinbase ref)</span><br><span class="big" id="spot">—</span> <span class="muted" id="updated"></span>
 <button onclick="loadAll()">Refresh</button> <span class="muted">auto-refresh 15s</span></p>
-<h2>₿ BTC Up / Down — price to beat</h2>
-<div class="grid" id="btc"><div class="card">Loading live windows…</div></div>
+<h2 style="font-size:24px">₿ Polymarket BTC Offerings — Up / Down (price to beat)</h2><div class="muted">Live Polymarket US markets first: 5m · 15m · 1h · 1d. Target = window-open BRTI. Up wins if end ≥ target.</div>
+<div class="grid" id="btc"><div class="card">Loading live Polymarket BTC windows…</div></div><div class="card"><h3>Hourly strike markets (BTC above …)</h3><div id="strikes" class="muted">Loading strikes…</div></div>
 <div class="card"><h3>Edge read (shadow, uncalibrated — no +EV claim)</h3>
 <p class="muted">Model: normal CDF of distance-to-target ÷ (recent vol estimate × √time-left). Vol prior: $35/min (labelled prior, not fitted). Edge = model − market Up price. Late-window distance, stale target after a BTC move, and thin spread/depth are the hypotheses under test vs Kalshi strikes: Polymarket gives ONE target (window-open price) so the whole book reprices around a single line — no strike ladder to pick a safer rung, but the target is known exactly and distance/time is a clean binary. Kalshi lets you buy distance (farther strike, cheaper); here distance is given, you only choose timing/side. Fees: feeCoefficient shown per market (~0.095 BTC) — check before any paper grading.</p>
 <div id="edge"></div></div>
+<h2>🤖 Paper Automated Trader — PAPER ONLY</h2>
+<div class="card" style="border-color:#f59e0b"><b style="color:#f59e0b">PAPER — no live orders, no API key, execution disabled.</b>
+<div class="muted">Rules (uncalibrated priors, Fresh to set): windows 5m/15m/1h · one entry per window · min edge after fee ≥8 pts (fee ≈ coeff×p×(1−p), coeff ~0.095) · price cap 85¢, floor 15¢ · framework bias must agree or be WAIT-neutral with edge ≥12 pts · entry only with ≥40% of window left (5m ≥2m, 15m ≥6m, 1h ≥20m) · distance ≥0.5×vol-remaining · stake $25 placeholder · day stop −$75 placeholder (bot pauses). Settlement: window-end spot vs priceToBeat (BRTI proxy, labelled — official is BRTI 60s avg).</div>
+<p><button id="botToggle" onclick="toggleBot()">Pause paper bot</button> <button onclick="if(confirm('Clear paper log?')){localStorage.removeItem('pm-paper-log');renderBot()}">Clear log</button>
+<span id="botState" class="muted"></span></p>
+<div id="botSummary">Loading…</div><div id="botLog"></div></div>
 <h2>₿ BTC Framework (Market Vision) → Polymarket reads</h2>
 <div class="card"><div class="muted">Portable shadow layer computed live from Hyperliquid BTC 1m candles: trend/EMA, momentum, RSI, volume, POC/value, Fib swing, node distance, absorption proxy (volume vs range), Move Clock minute, confluence L/T/F/P/C. Full Market Vision BTC page (13-vote, Move Card/Clock, Absorption Meter, Footprint, Node/Value, Attack Map, Fib, Environment, News Sentiment) embedded below — same site, untouched. Paper signals only.</div>
 <div id="framework">Loading framework…</div><div id="windowreads"></div></div>
@@ -34,33 +40,45 @@ const cdf=x=>0.5*(1+Math.tanh(x/Math.sqrt(2)*0.7978845608)); // approx
 let spot=null;
 async function j(u){const r=await fetch(u);if(!r.ok)throw new Error(u+" "+r.status);return r.json()}
 async function loadBTC(){
- const d=await j(GW+"/v1/search?query="+encodeURIComponent("BTC Up or Down"));
+ const [d,d5]=await Promise.all([j(GW+"/v1/search?query="+encodeURIComponent("BTC Up or Down")),j(GW+"/v1/search?query="+encodeURIComponent("BTC 5m"))]);
+ d.events=[...(d.events||[]),...(d5.events||[])];
  const seen={},order={"5m":0,"15m":1,"1h":2,"1d":3};
  for(const e of d.events||[]){ if(!e.slug.startsWith("btc-updown-"))continue;
    const m=e.markets[0],t=m.assetPriceTerms||{}; if(!t.priceToBeat)continue;
-   const h=t.horizon; if(seen[h]&&new Date(seen[h].t.windowEnd)<new Date(t.windowEnd)&&new Date(t.windowStart)>Date.now())continue;
+   const h=t.horizon; if(new Date(t.windowEnd)<Date.now()-30000)continue; if(seen[h]&&new Date(seen[h].t.windowEnd)<new Date(t.windowEnd)&&new Date(t.windowStart)>Date.now())continue;
    if(!seen[h]||Math.abs(new Date(t.windowEnd)-Date.now())<Math.abs(new Date(seen[h].t.windowEnd)-Date.now()))seen[h]={m,t};
  }
- // also ensure 5m (search may omit) via dedicated query
- if(!seen["5m"]){const d5=await j(GW+"/v1/search?query="+encodeURIComponent("bitcoin 5 minute"));
-  for(const e of d5.events||[]){if(e.slug.startsWith("btc-updown-5m")){const m=e.markets[0];seen["5m"]={m,t:m.assetPriceTerms};break}}}
  let html="",edges="";
  for(const h of Object.keys(seen).sort((a,b)=>order[a]-order[b])){
   const {m,t}=seen[h],target=+t.priceToBeat.value,end=new Date(t.windowEnd),mins=Math.max(0,(end-Date.now())/60000);
   const b=(await j(`${GW}/v1/markets/${m.slug}/bbo`)).marketData;
-  const up=+b.longQuote.value,down=+b.shortQuote.value,dist=spot?spot-target:null;
+  const up=+(b.longQuote?.value??b.currentPx?.value??0.5),down=+(b.shortQuote?.value??(1-up)),dist=spot?spot-target:null;
   const vol=35*Math.sqrt(Math.max(mins,0.1)),model=dist==null?null:cdf(dist/vol),edge=model==null?null:model-up;
   html+=`<div class="card"><div class="muted">BTC ${h} · ${m.subtitle||""}</div>
    <div class="big">${fmt$(target)}</div><div class="muted">price to beat (BRTI)</div>
    <p>Distance: <b class="${dist>=0?'up':'down'}">${dist==null?'—':(dist>=0?'+':'')+fmt$(dist).replace('$-','-$')+" ("+(100*dist/target).toFixed(3)+"%)"}</b><br>
    Time left: <b>${mins<60?mins.toFixed(1)+" min":(mins/60).toFixed(1)+" h"}</b> · ends ${end.toLocaleTimeString()}<br>
    <span class="up">Up ${(100*up).toFixed(0)}¢</span> · <span class="down">Down ${(100*down).toFixed(0)}¢</span><br>
-   <span class="muted">BBO ${b.bestBid.value} / ${b.bestAsk.value} · depth ${b.bidDepth}/${b.askDepth} · shares ${Math.round(+b.sharesTraded).toLocaleString()} · OI ${Math.round(+b.openInterest).toLocaleString()} · feeCoeff ${m.feeCoefficient}</span></p>
+   <span class="muted">BBO ${b.bestBid?.value??'—'} / ${b.bestAsk?.value??'—'} · depth ${b.bidDepth}/${b.askDepth} · shares ${Math.round(+b.sharesTraded).toLocaleString()} · OI ${Math.round(+b.openInterest).toLocaleString()} · feeCoeff ${m.feeCoefficient}</span></p>
    <div class="bar"><i style="width:${100*up}%"></i></div></div>`;
   edges+=`<tr><td>${h}</td><td>${dist==null?'—':fmt$(dist)}</td><td>${mins.toFixed(1)}m</td><td>${model==null?'—':(100*model).toFixed(1)+'%'}</td><td>${(100*up).toFixed(0)}%</td><td>${edge==null?'—':(edge>=0?'+':'')+(100*edge).toFixed(1)+' pts'}</td></tr>`;
  }
  document.getElementById("btc").innerHTML=html||"No BTC windows returned";
  document.getElementById("edge").innerHTML=`<table><tr><th>Window</th><th>Distance</th><th>Left</th><th>Model Up</th><th>Market Up</th><th>Edge (shadow)</th></tr>${edges}</table>`;
+ window._windows=Object.keys(seen).map(h=>{const{m,t}=seen[h];return{h,slug:m.slug,target:+t.priceToBeat.value,end:t.windowEnd,start:t.windowStart,fee:+m.feeCoefficient||0.095}});
+ // attach prices from edge calc by re-reading bbo cache
+ for(const w of window._windows){try{const b=(await j(`${GW}/v1/markets/${w.slug}/bbo`)).marketData;w.up=+(b.longQuote?.value??b.currentPx?.value??0.5);w.down=+(b.shortQuote?.value??(1-w.up))}catch(e){}}
+ runPaperBot();
+}
+async function loadStrikes(){
+ try{const d=await j(GW+"/v1/search?query="+encodeURIComponent("BTC above"));
+  const ev=(d.events||[]).find(e=>e.slug.startsWith("btc-above-hr-"));
+  if(!ev){document.getElementById("strikes").textContent="No hourly strike event returned";return}
+  const ms=ev.markets.map(m=>({slug:m.slug,strike:+(m.assetPriceTerms?.strike?.value||0)})).filter(x=>x.strike).sort((a,b)=>Math.abs(a.strike-(spot||a.strike))-Math.abs(b.strike-(spot||b.strike))).slice(0,8).sort((a,b)=>a.strike-b.strike);
+  let rows="";
+  for(const x of ms){try{const b=(await j(`${GW}/v1/markets/${x.slug}/bbo`)).marketData;rows+=`<tr><td>Above ${fmt$(x.strike)}</td><td class="up">Yes ${(100*+(b.longQuote?.value??b.currentPx?.value??0.5)).toFixed(0)}¢</td><td class="down">No ${(100*+(b.shortQuote?.value??(1-+(b.longQuote?.value??0.5)))).toFixed(0)}¢</td></tr>`}catch(e){}}
+  document.getElementById("strikes").innerHTML=`<div class="muted">${ev.slug} · nearest strikes to spot · ${ev.markets.length} strikes listed</div><table>${rows}</table>`;
+ }catch(e){document.getElementById("strikes").textContent="Strikes load error: "+e.message}
 }
 async function loadSports(){
  const leagues=[["Basketball · NBA","Knicks","nba"],["Football · NFL","Eagles","nfl"],["Soccer · EPL","Arsenal","epl"],["Hockey · NHL","Bruins","nhl"]];
@@ -84,7 +102,7 @@ async function loadAll(){
   document.getElementById("spot").textContent=fmt$(spot);}catch(e){}
  document.getElementById("updated").textContent="updated "+new Date().toLocaleTimeString();
  try{await loadBTC()}catch(e){document.getElementById("btc").innerHTML="BTC load error: "+e.message}
- loadSports();
+ loadStrikes();loadSports();
 }
 
 async function loadFramework(){
@@ -116,5 +134,51 @@ async function loadFramework(){
 }
 const _loadAll=loadAll;loadAll=async()=>{await _loadAll();await loadFramework();
  const fw=window._fw;if(fw)document.getElementById("windowreads").innerHTML=`<p class="muted">Window read: framework <b>${fw.dir}</b> (${fw.bull}/${fw.total}) vs each window's target distance/time/Up price in cards + edge table above. LONG bias + price above target + late window = Up read strengthens; LONG bias but below target early = needs reclaim, not chase. Shadow/uncalibrated, paper only.</p>`};
+// ===== PAPER BOT (no orders ever from this page) =====
+const BOT={stake:25,dayStop:-75,minEdge:0.08,strongEdge:0.12,maxPrice:0.85,minPrice:0.15,minLeftFrac:0.4};
+const botLog=()=>JSON.parse(localStorage.getItem('pm-paper-log')||'[]');
+const saveLog=l=>localStorage.setItem('pm-paper-log',JSON.stringify(l.slice(-300)));
+const botOn=()=>localStorage.getItem('pm-paper-on')!=='0';
+function toggleBot(){localStorage.setItem('pm-paper-on',botOn()?'0':'1');renderBot()}
+function dayPnl(l){const today=new Date().toDateString();return l.filter(e=>e.settled&&new Date(e.end).toDateString()===today).reduce((a,e)=>a+e.pnl,0)}
+function runPaperBot(){
+ let log=botLog(),changed=false;
+ // settle expired vs spot proxy
+ for(const e of log){if(!e.settled&&Date.now()>new Date(e.end)&&spot){const upWin=spot>=e.target;e.settled=true;e.settleSpot=spot;e.win=(e.side==='Up')===upWin;e.pnl=e.win?e.stake*(1-e.price)/e.price-e.feeEst:-e.stake-e.feeEst;changed=true}}
+ if(botOn()&&spot&&window._windows&&dayPnl(log)>BOT.dayStop){
+  const fw=window._fw,bias=fw?fw.dir:'WAIT';
+  for(const w of window._windows){
+   if(!['5m','15m','1h'].includes(w.h)||w.up==null)continue;
+   const mins=(new Date(w.end)-Date.now())/60000,total=(new Date(w.end)-new Date(w.start))/60000;
+   if(mins<total*BOT.minLeftFrac)continue;
+   if(log.some(e=>e.slug===w.slug))continue; // one per window
+   const dist=spot-w.target,vol=35*Math.sqrt(Math.max(mins,0.1));
+   if(Math.abs(dist)<0.5*vol)continue;
+   const model=cdf(dist/vol);
+   for(const [side,price,fair] of [['Up',w.up,model],['Down',w.down,1-model]]){
+    if(price>BOT.maxPrice||price<BOT.minPrice)continue;
+    const fee=w.fee*price*(1-price),edge=fair-price-fee;
+    const agree=(side==='Up'&&bias.includes('LONG'))||(side==='Down'&&bias.includes('SHORT'));
+    const neutral=bias.includes('WAIT');
+    if(edge>=BOT.minEdge&&(agree||(neutral&&edge>=BOT.strongEdge))){
+     log.push({slug:w.slug,h:w.h,side,price,target:w.target,spotAtEntry:spot,dist,minsLeft:+mins.toFixed(1),model:+fair.toFixed(3),edge:+edge.toFixed(3),feeEst:+(BOT.stake*fee/Math.max(price,0.01)).toFixed(2),stake:BOT.stake,bias,entered:new Date().toISOString(),end:w.end,settled:false});
+     changed=true;break;
+    }
+   }
+  }
+ }
+ if(changed)saveLog(log);
+ renderBot();
+}
+function renderBot(){
+ const log=botLog(),s=log.filter(e=>e.settled),wins=s.filter(e=>e.win).length,pnl=s.reduce((a,e)=>a+e.pnl,0);
+ document.getElementById('botToggle').textContent=botOn()?'⏸ Pause paper bot (kill switch)':'▶ Resume paper bot';
+ document.getElementById('botState').textContent=botOn()?(dayPnl(log)<=BOT.dayStop?'DAY STOP hit — paused':'PAPER bot ON · stake $'+BOT.stake+' · day stop $'+BOT.dayStop):'PAPER bot PAUSED';
+ const byH={};s.forEach(e=>{byH[e.h]=byH[e.h]||{n:0,w:0,p:0};byH[e.h].n++;byH[e.h].w+=e.win?1:0;byH[e.h].p+=e.pnl});
+ const byE={};s.forEach(e=>{const b=e.edge>=0.15?'edge≥15':e.edge>=0.10?'edge10-15':'edge8-10';byE[b]=byE[b]||{n:0,w:0,p:0};byE[b].n++;byE[b].w+=e.win?1:0;byE[b].p+=e.pnl});
+ const fmt=o=>Object.entries(o).map(([k,v])=>`${k}: ${v.w}/${v.n} $${v.p.toFixed(2)}`).join(' · ')||'—';
+ document.getElementById('botSummary').innerHTML=`<p><b>Paper P&L $${pnl.toFixed(2)}</b> · settled ${s.length} · win ${s.length?Math.round(100*wins/s.length):0}% · open ${log.length-s.length} · today $${dayPnl(log).toFixed(2)}<br><span class="muted">By window: ${fmt(byH)}<br>By edge: ${fmt(byE)}</span></p>`;
+ document.getElementById('botLog').innerHTML=log.length?`<table><tr><th>Window</th><th>Side @price</th><th>Target / dist</th><th>Edge</th><th>Bias</th><th>Result</th></tr>${log.slice(-15).reverse().map(e=>`<tr><td>${e.h}<br><span class="muted">${new Date(e.entered).toLocaleTimeString()}</span></td><td>${e.side} ${(100*e.price).toFixed(0)}¢ $${e.stake}</td><td>${fmt$(e.target)}<br><span class="muted">${e.dist>=0?'+':''}${e.dist.toFixed(0)} · ${e.minsLeft}m left</span></td><td>+${(100*e.edge).toFixed(1)}pts</td><td>${e.bias}</td><td>${e.settled?(e.win?'✅':'❌')+' $'+e.pnl.toFixed(2):'open'}</td></tr>`).join('')}</table>`:'<p class="muted">No paper entries yet — bot waits for edge + bias + distance. That is correct behaviour, not a bug.</p>';
+}
 loadAll();setInterval(loadAll,15000);
 </script></body></html>
