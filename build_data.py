@@ -126,6 +126,8 @@ def seed_from_state(path):
         p["btcSeed"] = old["payload"]["btcSeed"]
     if (old.get("payload") or {}).get("greeks"):
         p["greeks"] = old["payload"]["greeks"]  # hourly Tradier block survives re-seed
+    if (old.get("payload") or {}).get("gexWalls"):
+        p["gexWalls"] = old["payload"]["gexWalls"]  # Webull walls survive re-seed
     prev_bounce = {i["symbol"]: i.get("bounce") for i in
                    (old.get("payload") or {}).get("instruments", [])}
     for i in p["instruments"]:
@@ -220,6 +222,10 @@ def refresh_tape(data):
         merge_exact_cme(data)
     except Exception as e:  # exact layer degraded, proxy estimate stands
         print("exact CME merge failed (keeping proxy estimate):", e)
+    try:
+        build_gex_walls(data)
+    except Exception as e:
+        print("gex walls load failed (keeping prior block, age-labeled):", e)
     try:
         build_greeks(data)
     except Exception as e:
@@ -2375,6 +2381,21 @@ def _write_biotech_flow_file(block):
                 json.dump(block, f)
         except Exception as e:
             print("biotech_flow.json write failed", path, e)
+
+
+def build_gex_walls(data):
+    """Webull GEX walls block (webull_gex.py, 15-min local pull) into
+    payload.gexWalls. Shadow/display only. Keeps prior block age-labeled
+    when the file is missing/older; never fabricates."""
+    path = os.path.join(BASE, "gex_walls.json")
+    try:
+        block = json.load(open(path))
+    except Exception:
+        return data["payload"].get("gexWalls")
+    prev = data["payload"].get("gexWalls") or {}
+    if block.get("asOf", 0) >= prev.get("asOf", 0) and block.get("symbols"):
+        data["payload"]["gexWalls"] = block
+    return data["payload"].get("gexWalls")
 
 
 def build_greeks(data):

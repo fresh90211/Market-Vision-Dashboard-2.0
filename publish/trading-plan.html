@@ -73,7 +73,10 @@ details.amWrap>summary{cursor:pointer;list-style:none}details.amWrap>summary::-w
 <span><i style="background:rgba(167,139,250,.55)"></i>Magnet / node</span>
 <span><i style="background:rgba(251,191,36,.55)"></i>Caution / trap</span>
 <span><i style="background:rgba(139,152,169,.35)"></i>No-trade middle</span>
-<span><i style="background:rgba(34,211,238,.25)"></i>Reasonable range</span></div>
+<span><i style="background:rgba(34,211,238,.25)"></i>Reasonable range</span>
+<span><i style="background:rgba(248,113,113,.9)"></i>Call wall / ceiling (Webull GEX)</span>
+<span><i style="background:rgba(74,222,128,.9)"></i>Put wall / floor (Webull GEX)</span></div>
+<div id="amGex" class="small" style="margin:6px 0"></div>
 <div id="amGoal" class="small"></div>
 <div id="amZones"></div>
 <p class="small mut">Shadow/display only — no vote, grade, or size change on the main dashboard, and nothing here places a trade. Zones are a plan, not a promise: only attack when price reaches a zone <b>and</b> live confirmation shows (absorption, reclaim, break-and-retest, confluence). Middle of the map = sit on hands. Expected points are a conservative haircut of the median historical reaction where history exists — never guaranteed. ES/NQ flow is unavailable currently; levels are proxy-based estimates, so confirm the exact level on your chart. Alerts fire in-page (and sync to the main dashboard) when price enters or approaches a zone, if alerts are enabled above.</p>
@@ -550,6 +553,33 @@ function amGoalPath(b){
  const legs=picks.map(z=>`${z.label.replace('ATTACK ','')} @ ${amPx(z.price)}: ${z.expPts} pts × ${z.micros} micros = <b>${money(z.reward)}</b> (risk ${money(z.risk$)})`).join(' &nbsp;+&nbsp; ');
  return `<b>🎯 Goal path (${money(goalLeft)} to goal):</b> ${legs} &nbsp;=&nbsp; <b>${money(sum)}</b>${sum>=goalLeft?' — covers the goal if every trigger confirms.':' — partial; do not force the rest.'} <span class="mut">Only if price reaches each zone AND confirms. No trigger, no trade.</span>`;
 }
+
+/* Webull GEX walls overlay (Fresh Dec 31 2026, shadow/display only):
+   payload.gexWalls from data.json (Webull chains 15-min pull, SPY->ES
+   QQQ->NQ ratio-translated). Call wall = red ceiling, put wall = green
+   floor, dashed flip, IV expected-move band. Stale >45m neutral.
+   No vote/grade/size change; confirm with footprint/absorption. */
+function amGexLevels(b){
+ const g=(market&&market.gexWalls)||null;
+ const sym=b.sym==='ES'?'SPY':'QQQ',v=g&&g.symbols?g.symbols[sym]:null;
+ if(!v||!v.spot)return null;
+ const age=Math.round((Date.now()-g.asOf)/60000);
+ const ratio=b.price/v.spot;
+ return {age,stale:age>(g.staleAfterMin||45),sym,
+  cw:v.callWall*ratio,pw:v.putWall*ratio,
+  flip:v.zeroGamma?v.zeroGamma*ratio:null,
+  em:v.expMove?v.expMove*ratio:null,atmIv:v.atmIv,note:g.note||''};
+}
+function amGexRender(b){
+ const el=$('#amGex');if(!el)return;
+ const L=amGexLevels(b);
+ if(!L){el.innerHTML='<span class="mut">🧱 Webull GEX walls: no chain in seed yet — next 15-min pull populates. Nothing estimated.</span>';return}
+ const tol=b.sym==='NQ'?10:2.5;
+ const tag=Math.abs(b.price-L.cw)<=tol?'⚡ AT CALL WALL':Math.abs(b.price-L.pw)<=tol?'⚡ AT PUT FLOOR':
+  b.price>L.cw?'above call wall':b.price<L.pw?'below put floor':'between walls';
+ const confl=L.em&&Math.abs(L.cw-(b.price+L.em))<=tol*2?' · <b>wall + IV edge align</b> (confluence, shadow)':'';
+ el.innerHTML=`<span style="${L.stale?'opacity:.55;filter:grayscale(.6)':''}">🧱 <b>Webull GEX walls</b> (${L.sym}→${b.sym} est, shadow) — <b style="color:#f87171">ceiling ${amPx(L.cw)}</b> (${L.cw-b.price>=0?'+':''}${amFmt(L.cw-b.price)} pts) · <b style="color:#4ade80">floor ${amPx(L.pw)}</b> (${amFmt(L.pw-b.price)} pts)${L.flip?' · flip '+amPx(L.flip):''}${L.em?' · IV range ±'+amFmt(L.em,0)+' pts':''}${L.atmIv?' · ATM IV '+L.atmIv+'%':''} · ${tag}${confl} · updated ${L.age}m ago${L.stale?' · <b>STALE — neutral</b>':''} · OI daily, gamma/IV intraday · sign convention assumed · no vote/grade/size</span>`;
+}
 function amDraw(b){
  const cv=$('#amCanvas');if(!cv||!b)return;
  const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
@@ -559,6 +589,7 @@ function amDraw(b){
  let lo=Math.min(...cs.map(c=>c.l),b.price),hi=Math.max(...cs.map(c=>c.h),b.price);
  b.zones.forEach(z=>{lo=Math.min(lo,z.price-b.tol);hi=Math.max(hi,z.price+b.tol)});
  if(b.rangeLo!=null){lo=Math.min(lo,b.rangeLo);hi=Math.max(hi,b.rangeHi)}
+ const _gx=amGexLevels(b);if(_gx&&!_gx.stale){lo=Math.min(lo,_gx.pw);hi=Math.max(hi,_gx.cw);if(_gx.em){lo=Math.min(lo,b.price-_gx.em);hi=Math.max(hi,b.price+_gx.em)}}
  const pad=(hi-lo)*0.06||1;lo-=pad;hi+=pad;
  const labelW=118,plotW=W-labelW-8,Y=p=>H-14-((p-lo)/(hi-lo))*(H-28);AM._y={lo,hi,H};
  /* reasonable-range band */
@@ -589,6 +620,23 @@ function amDraw(b){
   x.fillStyle=up?'rgba(74,222,128,.85)':'rgba(248,113,113,.85)';
   const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));
   x.fillRect(cx-bw/2,y1,bw,Math.max(1,y2-y1))});
+ /* Webull GEX walls + IV band (shadow) */
+ if(_gx&&!_gx.stale){
+  if(_gx.em){x.fillStyle='rgba(167,139,250,.08)';
+   x.fillRect(0,Y(b.price+_gx.em),plotW,Y(b.price-_gx.em)-Y(b.price+_gx.em));
+   x.fillStyle='#a78bfa';x.font='10px Inter,sans-serif';
+   x.fillText('IV range ±'+amFmt(_gx.em,0),6,Y(b.price+_gx.em)+11)}
+  const wall=(px,col,lab)=>{x.strokeStyle=col;x.lineWidth=2;x.beginPath();
+   x.moveTo(0,Y(px));x.lineTo(plotW,Y(px));x.stroke();x.lineWidth=1;
+   x.fillStyle=col;x.font='bold 10px Inter,sans-serif';
+   x.fillText(lab+' '+amPx(px),plotW+6,Y(px)+3)};
+  wall(_gx.cw,'#f87171','CALL WALL');
+  wall(_gx.pw,'#4ade80','PUT FLOOR');
+  if(_gx.flip){x.strokeStyle='rgba(34,211,238,.8)';x.setLineDash([3,3]);
+   x.beginPath();x.moveTo(0,Y(_gx.flip));x.lineTo(plotW,Y(_gx.flip));x.stroke();x.setLineDash([]);
+   x.fillStyle='#22d3ee';x.font='10px Inter,sans-serif';
+   x.fillText('FLIP '+amPx(_gx.flip),plotW+6,Y(_gx.flip)+3)}
+ }
  /* current price */
  x.strokeStyle='#e6edf3';x.setLineDash([5,4]);x.beginPath();
  x.moveTo(0,Y(b.price));x.lineTo(plotW,Y(b.price));x.stroke();x.setLineDash([]);
@@ -610,7 +658,7 @@ function amRender(){
  const inZone=near&&Math.abs(near.dist)<=b.tol;
  $('#amGlance').textContent=` ${b.sym} ${amPx(b.price)} · ${inZone?'⚡ IN ZONE: '+near.names[0]:near?'nearest zone '+amFmt(Math.abs(near.dist))+' pts away':'no zones'} · shadow`;
  $('#amMeta').textContent=`${b.sym} ${amPx(b.price)} · action window ${b.rangeLo!=null?amPx(b.rangeLo)+'–'+amPx(b.rangeHi):'—'} (median session range ${amFmt(b.medRange)} pts, n=${b.rangeN} sessions) · lookback: ${b.sessions} prior sessions of 5m proxy candles in sample (target layers 20d reactions / 60d structure / 6mo landmarks pending historical pull — not yet in sample) · updated ${new Date(b.at).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'})} ET`;
- $('#amGoal').innerHTML=amGoalPath(b);
+ $('#amGoal').innerHTML=amGoalPath(b);amGexRender(b);
  const _off=amOff(),_man=AM.offset[AM.sym]!=null;$('#amOffsetNote').textContent=_off?`${_man?'manual':'auto'} offset ${_off>=0?'+':''}${amFmt(_off)} pts — zone prices in futures terms${_man?' (Clear offset returns to auto)':''}`:'proxy prices — enter your chart price to align zone numbers';
  $('#amZones').innerHTML=b.zones.map((z,zi)=>{const zOpen=AM.open.has(amZoneKey(z));return `<div class="amZone ${z.cls}" data-zi="${zi}" role="button" tabindex="0" title="Tap for zone detail">
   <div class="top"><span><span class="px">${amPx(z.price)}</span> <b>${esc(z.label)}</b>

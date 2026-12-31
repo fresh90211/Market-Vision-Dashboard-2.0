@@ -6437,6 +6437,32 @@ function valueTagLineHtml(i,dirOverride,nodeFutures){
   :esc(fullText);
  return `<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center" title="${esc(title)}"><span class="lbl">📊 Value</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(vt.label)}</span><span class="small">${txtHtml}</span><span class="mut small">shadow</span></div>`;
 }
+
+/* Webull GEX wall line (Fresh Dec 31 2026, shadow/display only):
+   call wall = ceiling, put wall = floor, from payload.gexWalls
+   (Webull chains 15-min, SPY->ES QQQ->NQ ratio-translated).
+   No vote/grade/sizing; stale >45m neutral. */
+function gexWallHtml(i){
+ if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ'))return'';
+ const g=(typeof SEED!=='undefined'&&SEED&&SEED.payload)?SEED.payload.gexWalls:null;
+ const sym=i.symbol==='ES'?'SPY':'QQQ',v=g&&g.symbols?g.symbols[sym]:null;
+ if(!v||!v.spot)return'';
+ const age=Math.round((Date.now()-g.asOf)/60000),stale=age>(g.staleAfterMin||45);
+ const ratio=i.price/v.spot,dec=decOf(i);
+ const cw=v.callWall*ratio,pw=v.putWall*ratio,fl=v.zeroGamma?v.zeroGamma*ratio:null;
+ const em=v.expMove?v.expMove*ratio:null;
+ const tol=i.symbol==='NQ'?10:2.5;
+ let tag,tone;
+ if(Math.abs(i.price-cw)<=tol){tag='AT CALL WALL';tone='#f87171'}
+ else if(Math.abs(i.price-pw)<=tol){tag='AT PUT FLOOR';tone='#4ade80'}
+ else if(i.price>cw){tag='ABOVE CALL WALL';tone='#fbbf24'}
+ else if(i.price<pw){tag='BELOW PUT FLOOR';tone='#fbbf24'}
+ else{tag='BETWEEN WALLS';tone='#22d3ee'}
+ const confl=em&&Math.abs(cw-(i.price+em))<=tol*2?' · wall + IV edge align (confluence, shadow)':'';
+ const txt=`ceiling ${fmt(cw,dec)} (${cw-i.price>=0?'+':''}${fmt(cw-i.price,1)} pts) · floor ${fmt(pw,dec)} (${pw-i.price>=0?'+':''}${fmt(pw-i.price,1)} pts)${fl?' · flip '+fmt(fl,dec):''}${em?' · IV range ±'+fmt(em,0):''}${confl}`;
+ const title=`Webull ${sym} chain gamma walls (0DTE + next expiry), ratio-translated to ${i.symbol} estimate. Sign convention assumed. OI daily, gamma/IV intraday. Updated ${age}m ago. Shadow/display only — no vote, grade, or sizing.`;
+ return `<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center;${stale?'opacity:.55;filter:grayscale(.6)':''}" title="${esc(title)}"><span class="lbl">🧱 Wall</span><span class="chip mono" style="border:1px solid ${stale?'#f87171':tone};color:${stale?'#f87171':tone};font-weight:700">${stale?'STALE — neutral':tag}</span><span class="small">${esc(txt)}</span><span class="mut small">Webull 15m · ${age}m old · shadow</span></div>`;
+}
 function nodeTagHtml(i){
  if(!i||(i.symbol!=='ES'&&i.symbol!=='NQ'&&i.symbol!=='BTC')||!pressureDir(i))return'';
  let built;
@@ -6460,7 +6486,7 @@ function nodeTagHtml(i){
  const txtHtml=i.symbol==='BTC'
   ?esc(nt.text).replace(/(\d(?:[\d,]*\d)?(?:\.\d+)?)/g,'<b style="color:#22d3ee;font-size:15px;letter-spacing:.02em">$1</b>')
   :esc(nt.text);
- return `<div style="margin:6px 0;border:2px solid #ffffff;background:rgba(255,255,255,.08);border-radius:8px;padding:8px 10px"><div class="row" style="gap:6px;flex-wrap:wrap" title="${esc(title)}"><span class="lbl">🗺 Node</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(nt.label)}</span><span class="small">${txtHtml}</span><span class="mut small">shadow</span></div>${vtHtml}</div>`;
+ return `<div style="margin:6px 0;border:2px solid #ffffff;background:rgba(255,255,255,.08);border-radius:8px;padding:8px 10px"><div class="row" style="gap:6px;flex-wrap:wrap" title="${esc(title)}"><span class="lbl">🗺 Node</span><span class="chip mono" style="border:1px solid ${tone};color:${tone};font-weight:700">${esc(nt.label)}</span><span class="small">${txtHtml}</span><span class="mut small">shadow</span></div>${vtHtml}${gexWallHtml(i)}</div>`;
 }
 function nodePumpClause(i){
  const nt=nodeTagForInst(i);if(!nt)return'';

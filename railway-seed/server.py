@@ -40,6 +40,8 @@ state = {
 lock = threading.Lock()
 BRIEF_FILE = os.path.join(HERE, "brief_latest.json")
 NEWS_FILE = os.path.join(HERE, "news_latest.json")
+GEX_FILE = os.path.join(HERE, "gex_latest.json")
+_gex = None
 _news = None
 BRIEF_URL = "https://muse.ai/s/d-o-s-morning-brief-yh6xcxtxv3qxvxbe/gHR2NWd4csT1GZzKVz6-dzrU1bPAOAExfoMLYH6Z76E"
 _brief = None
@@ -86,6 +88,26 @@ def merge_brief(seed):
         pass
     return seed
 
+
+
+def load_gex():
+    global _gex
+    if _gex is None:
+        try:
+            _gex = json.load(open(GEX_FILE))
+        except Exception:
+            _gex = {}
+    return _gex
+
+def merge_gex(seed):
+    try:
+        live = load_gex()
+        cur = seed["payload"].get("gexWalls") or {}
+        if live.get("symbols") and live.get("asOf", 0) >= cur.get("asOf", 0):
+            seed["payload"]["gexWalls"] = live
+    except Exception:
+        pass
+    return seed
 
 
 def read_seed():
@@ -221,7 +243,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path in ("/seed.json", "/data.json"):
             try:
                 _, seed_obj = read_seed()
-                raw = json.dumps(merge_brief(seed_obj)).encode()
+                raw = json.dumps(merge_gex(merge_brief(seed_obj))).encode()
             except Exception as e:
                 self._send(503, json.dumps(
                     {"error": "seed unavailable", "detail": str(e)}).encode())
@@ -246,7 +268,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = self.path.split("?")[0]
-        if route not in ("/brief", "/news"):
+        if route not in ("/brief", "/news", "/gex"):
             self._send(404, b'{"error":"not found"}'); return
         token = os.environ.get("MV_BRIEF_INGEST_TOKEN", "")
         auth = self.headers.get("Authorization", "")
@@ -256,6 +278,16 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", "0"))
             if n <= 0 or n > 262144: raise ValueError("size")
             data = json.loads(self.rfile.read(n))
+            if route == "/gex":
+                if not isinstance(data.get("symbols"), dict) or not data.get("asOf"):
+                    raise ValueError("shape")
+                global _gex
+                _gex = data
+                try:
+                    with open(GEX_FILE, "w") as f: json.dump(_gex, f)
+                except Exception: pass
+                self._send(200, json.dumps({"ok": True, "asOf": data["asOf"]}).encode())
+                return
             if route == "/news":
                 if not re.fullmatch(r"20\d\d-\d\d-\d\d", data.get("dateET") or ""):
                     raise ValueError("shape")
