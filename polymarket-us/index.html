@@ -1,0 +1,84 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Polymarket US Monitor</title>
+<style>
+body{background:#0b0f14;color:#e8e3d5;font-family:system-ui,sans-serif;margin:0;padding:16px;max-width:1100px;margin:auto}
+h1{font-size:26px;margin:4px 0}.sub{color:#9fb3b8;font-size:13px}
+.card{background:#131a22;border:1px solid #24313d;border-radius:12px;padding:14px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.big{font-size:30px;font-weight:700}.up{color:#2dd4bf}.down{color:#fb923c}.muted{color:#9fb3b8;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;border-bottom:1px solid #24313d;text-align:left}
+.bar{height:8px;background:#24313d;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:#2dd4bf}
+button{background:#0f766e;color:#fff;border:0;padding:8px 14px;border-radius:8px;cursor:pointer}
+</style></head><body>
+<h1>Polymarket US Monitor</h1>
+<div class="sub">Analysis / paper only — no orders, no API key. Public gateway data. Settlement index: CF Benchmarks BRTI (60s trimmed average at window start/end). Spot reference: Coinbase (not settlement).</div>
+<p><span class="muted">BTC spot (Coinbase ref)</span><br><span class="big" id="spot">—</span> <span class="muted" id="updated"></span>
+<button onclick="loadAll()">Refresh</button> <span class="muted">auto-refresh 15s</span></p>
+<h2>₿ BTC Up / Down — price to beat</h2>
+<div class="grid" id="btc"><div class="card">Loading live windows…</div></div>
+<div class="card"><h3>Edge read (shadow, uncalibrated — no +EV claim)</h3>
+<p class="muted">Model: normal CDF of distance-to-target ÷ (recent vol estimate × √time-left). Vol prior: $35/min (labelled prior, not fitted). Edge = model − market Up price. Late-window distance, stale target after a BTC move, and thin spread/depth are the hypotheses under test vs Kalshi strikes: Polymarket gives ONE target (window-open price) so the whole book reprices around a single line — no strike ladder to pick a safer rung, but the target is known exactly and distance/time is a clean binary. Kalshi lets you buy distance (farther strike, cheaper); here distance is given, you only choose timing/side. Fees: feeCoefficient shown per market (~0.095 BTC) — check before any paper grading.</p>
+<div id="edge"></div></div>
+<h2>🏀🏈⚽🏒 Sports moneylines (basic list)</h2>
+<div id="sports"><div class="card">Loading…</div></div>
+<script>
+const GW="https://gateway.polymarket.us";
+const fmt$=v=>"$"+Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
+const cdf=x=>0.5*(1+Math.tanh(x/Math.sqrt(2)*0.7978845608)); // approx
+let spot=null;
+async function j(u){const r=await fetch(u);if(!r.ok)throw new Error(u+" "+r.status);return r.json()}
+async function loadBTC(){
+ const d=await j(GW+"/v1/search?query="+encodeURIComponent("BTC Up or Down"));
+ const seen={},order={"5m":0,"15m":1,"1h":2,"1d":3};
+ for(const e of d.events||[]){ if(!e.slug.startsWith("btc-updown-"))continue;
+   const m=e.markets[0],t=m.assetPriceTerms||{}; if(!t.priceToBeat)continue;
+   const h=t.horizon; if(seen[h]&&new Date(seen[h].t.windowEnd)<new Date(t.windowEnd)&&new Date(t.windowStart)>Date.now())continue;
+   if(!seen[h]||Math.abs(new Date(t.windowEnd)-Date.now())<Math.abs(new Date(seen[h].t.windowEnd)-Date.now()))seen[h]={m,t};
+ }
+ // also ensure 5m (search may omit) via dedicated query
+ if(!seen["5m"]){const d5=await j(GW+"/v1/search?query="+encodeURIComponent("bitcoin 5 minute"));
+  for(const e of d5.events||[]){if(e.slug.startsWith("btc-updown-5m")){const m=e.markets[0];seen["5m"]={m,t:m.assetPriceTerms};break}}}
+ let html="",edges="";
+ for(const h of Object.keys(seen).sort((a,b)=>order[a]-order[b])){
+  const {m,t}=seen[h],target=+t.priceToBeat.value,end=new Date(t.windowEnd),mins=Math.max(0,(end-Date.now())/60000);
+  const b=(await j(`${GW}/v1/markets/${m.slug}/bbo`)).marketData;
+  const up=+b.longQuote.value,down=+b.shortQuote.value,dist=spot?spot-target:null;
+  const vol=35*Math.sqrt(Math.max(mins,0.1)),model=dist==null?null:cdf(dist/vol),edge=model==null?null:model-up;
+  html+=`<div class="card"><div class="muted">BTC ${h} · ${m.subtitle||""}</div>
+   <div class="big">${fmt$(target)}</div><div class="muted">price to beat (BRTI)</div>
+   <p>Distance: <b class="${dist>=0?'up':'down'}">${dist==null?'—':(dist>=0?'+':'')+fmt$(dist).replace('$-','-$')+" ("+(100*dist/target).toFixed(3)+"%)"}</b><br>
+   Time left: <b>${mins<60?mins.toFixed(1)+" min":(mins/60).toFixed(1)+" h"}</b> · ends ${end.toLocaleTimeString()}<br>
+   <span class="up">Up ${(100*up).toFixed(0)}¢</span> · <span class="down">Down ${(100*down).toFixed(0)}¢</span><br>
+   <span class="muted">BBO ${b.bestBid.value} / ${b.bestAsk.value} · depth ${b.bidDepth}/${b.askDepth} · shares ${Math.round(+b.sharesTraded).toLocaleString()} · OI ${Math.round(+b.openInterest).toLocaleString()} · feeCoeff ${m.feeCoefficient}</span></p>
+   <div class="bar"><i style="width:${100*up}%"></i></div></div>`;
+  edges+=`<tr><td>${h}</td><td>${dist==null?'—':fmt$(dist)}</td><td>${mins.toFixed(1)}m</td><td>${model==null?'—':(100*model).toFixed(1)+'%'}</td><td>${(100*up).toFixed(0)}%</td><td>${edge==null?'—':(edge>=0?'+':'')+(100*edge).toFixed(1)+' pts'}</td></tr>`;
+ }
+ document.getElementById("btc").innerHTML=html||"No BTC windows returned";
+ document.getElementById("edge").innerHTML=`<table><tr><th>Window</th><th>Distance</th><th>Left</th><th>Model Up</th><th>Market Up</th><th>Edge (shadow)</th></tr>${edges}</table>`;
+}
+async function loadSports(){
+ const leagues=[["Basketball · NBA","Knicks","nba"],["Football · NFL","Eagles","nfl"],["Soccer · EPL","Arsenal","epl"],["Hockey · NHL","Bruins","nhl"]];
+ let html="";
+ for(const [label,q,lg] of leagues){
+  try{const d=await j(GW+"/v1/search?query="+encodeURIComponent(q));let rows="",n=0;
+   for(const e of d.events||[])for(const m of e.markets||[]){
+    if(m.closed||!["moneyline","drawable_outcome"].includes(m.marketType))continue;
+    if(!(m.marketSides||[]).some(s=>(s.team||{}).league===lg))continue;
+    if(n>=8)break; n++;
+    const sides=(m.marketSides||[]).map(s=>s.description).join(" vs ");
+    rows+=`<tr><td>${m.question}</td><td>${sides}</td><td>${m.gameStartTime?new Date(m.gameStartTime).toLocaleString():""}</td><td class="muted">${m.slug}</td></tr>`;
+   }
+   html+=`<div class="card"><h3>${label} (${n} shown)</h3><table>${rows||"<tr><td>No markets in search sample</td></tr>"}</table><div class="muted">Search-sample list only — full league pull is next build step. Prices via /bbo per market.</div></div>`;
+  }catch(err){html+=`<div class="card">${label}: ${err.message}</div>`}
+ }
+ document.getElementById("sports").innerHTML=html;
+}
+async function loadAll(){
+ try{const s=await j("https://api.coinbase.com/v2/prices/BTC-USD/spot");spot=+s.data.amount;
+  document.getElementById("spot").textContent=fmt$(spot);}catch(e){}
+ document.getElementById("updated").textContent="updated "+new Date().toLocaleTimeString();
+ try{await loadBTC()}catch(e){document.getElementById("btc").innerHTML="BTC load error: "+e.message}
+ loadSports();
+}
+loadAll();setInterval(loadAll,15000);
+</script></body></html>
