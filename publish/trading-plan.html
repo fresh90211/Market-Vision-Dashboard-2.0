@@ -82,7 +82,8 @@ details.amWrap>summary{cursor:pointer;list-style:none}details.amWrap>summary::-w
 <span><i style="background:rgba(139,152,169,.35)"></i>No-trade middle</span>
 <span><i style="background:rgba(34,211,238,.25)"></i>Reasonable range</span>
 <span><i style="background:rgba(248,113,113,.9)"></i>Call wall / ceiling (Webull GEX)</span>
-<span><i style="background:rgba(74,222,128,.9)"></i>Put wall / floor (Webull GEX)</span></div>
+<span><i style="background:rgba(74,222,128,.9)"></i>Put wall / floor (Webull GEX)</span>
+<span>Dashed GEX = STALE (&gt;45m, reference only, still drawn)</span></div>
 <div id="amGex" class="small" style="margin:6px 0"></div>
 <div id="amGoal" class="small"></div>
 <div id="amZones"></div>
@@ -298,7 +299,8 @@ async function loadMarket(){try{let d=null;try{const r=await fetchT('https://see
  /* GEX fallback (Fresh Dec 31 2026): Railway seed redeploys wipe the
     in-memory/file gex merge, so walls vanished while the legend stayed.
     If seed has no chain, read the pushed gex_walls.json (age-labeled,
-    stale-neutral >45m in amGexLevels) and use whichever is newer. */
+    stale >45m still drawn, dashed + labeled STALE, never hidden)
+    and use whichever is newer. */
  try{const cur=market.gexWalls;
   for(const src of ['gex_walls.json?v='+Date.now(),'https://fresh90211.github.io/Market-Vision-Dashboard-2.0/gex_walls.json?v='+Date.now()]){
    if(market.gexWalls&&market.gexWalls.symbols&&(Date.now()-market.gexWalls.asOf)<45*60000)break;
@@ -580,7 +582,9 @@ function amGoalPath(b){
 /* Webull GEX walls overlay (Fresh Dec 31 2026, shadow/display only):
    payload.gexWalls from data.json (Webull chains 15-min pull, SPY->ES
    QQQ->NQ ratio-translated). Call wall = red ceiling, put wall = green
-   floor, dashed flip, IV expected-move band. Stale >45m neutral.
+   floor, dashed flip, IV expected-move band. Stale >45m walls STILL
+   DRAW (dashed, labeled STALE, neutral/reference only) — never hide
+   them: an overnight seed expiring into invisibility read as broken.
    No vote/grade/size change; confirm with footprint/absorption. */
 function amGexLevels(b){
  const g=(market&&market.gexWalls)||null;
@@ -588,8 +592,9 @@ function amGexLevels(b){
  if(!v||!v.spot)return null;
  const age=Math.round((Date.now()-g.asOf)/60000);
  const ratio=b.price/v.spot;
- return {age,stale:age>(g.staleAfterMin||45),sym,
-  cw:v.callWall*ratio,pw:v.putWall*ratio,
+ const cw=v.callWall*ratio,pw=v.putWall*ratio;
+ return {age,stale:age>(g.staleAfterMin||45),sym,same:Math.abs(cw-pw)<0.01,
+  callStrike:v.callWall,putStrike:v.putWall,cw,pw,
   flip:v.zeroGamma?v.zeroGamma*ratio:null,
   em:v.expMove?v.expMove*ratio:null,atmIv:v.atmIv,note:g.note||''};
 }
@@ -598,10 +603,12 @@ function amGexRender(b){
  const L=amGexLevels(b);
  if(!L){el.innerHTML='<span class="mut">🧱 Webull GEX walls: no chain in seed yet — next 15-min pull populates. Nothing estimated.</span>';return}
  const tol=b.sym==='NQ'?10:2.5;
- const tag=Math.abs(b.price-L.cw)<=tol?'⚡ AT CALL WALL':Math.abs(b.price-L.pw)<=tol?'⚡ AT PUT FLOOR':
+ const tag=L.same?(Math.abs(b.price-L.cw)<=tol?'⚡ AT CALL WALL + PUT FLOOR (same strike)':
+   b.price>L.cw?'above call wall + put floor (same strike)':'below call wall + put floor (same strike)'):
+  Math.abs(b.price-L.cw)<=tol?'⚡ AT CALL WALL':Math.abs(b.price-L.pw)<=tol?'⚡ AT PUT FLOOR':
   b.price>L.cw?'above call wall':b.price<L.pw?'below put floor':'between walls';
  const confl=L.em&&Math.abs(L.cw-(b.price+L.em))<=tol*2?' · <b>wall + IV edge align</b> (confluence, shadow)':'';
- el.innerHTML=`<span style="${L.stale?'opacity:.55;filter:grayscale(.6)':''}">🧱 <b>Webull GEX walls</b> (${L.sym}→${b.sym} est, shadow) — <b style="color:#f87171">ceiling ${amPx(L.cw)}</b> (${L.cw-b.price>=0?'+':''}${amFmt(L.cw-b.price)} pts) · <b style="color:#4ade80">floor ${amPx(L.pw)}</b> (${amFmt(L.pw-b.price)} pts)${L.flip?' · flip '+amPx(L.flip):''}${L.em?' · IV range ±'+amFmt(L.em,0)+' pts':''}${L.atmIv?' · ATM IV '+L.atmIv+'%':''} · ${tag}${confl} · updated ${L.age}m ago${L.stale?' · <b>STALE — neutral</b>':''} · OI daily, gamma/IV intraday · sign convention assumed · no vote/grade/size</span>`;
+ el.innerHTML=`<span style="${L.stale?'opacity:.8':''}">🧱 <b>Webull GEX walls</b> (${L.sym}→${b.sym} est, shadow) — <b style="color:#f87171">ceiling ${amPx(L.cw)}</b> (${L.cw-b.price>=0?'+':''}${amFmt(L.cw-b.price)} pts) · <b style="color:#4ade80">floor ${amPx(L.pw)}</b> (${amFmt(L.pw-b.price)} pts)${L.same?' · <b>same strike</b> ('+L.sym+' '+L.callStrike+') — one two-tone line on map':''}${L.flip?' · flip '+amPx(L.flip):''}${L.em?' · IV range ±'+amFmt(L.em,0)+' pts':''}${L.atmIv?' · ATM IV '+L.atmIv+'%':''} · ${tag}${confl} · updated ${L.age}m ago${L.stale?' · <b style="color:#fbbf24">STALE — shown dashed for reference, neutral, refreshes market hours</b>':''} · OI daily, gamma/IV intraday · sign convention assumed · no vote/grade/size</span>`;
 }
 function amDraw(b){
  const cv=$('#amCanvas');if(!cv||!b)return;
@@ -612,9 +619,9 @@ function amDraw(b){
  let lo=Math.min(...cs.map(c=>c.l),b.price),hi=Math.max(...cs.map(c=>c.h),b.price);
  b.zones.forEach(z=>{lo=Math.min(lo,z.price-b.tol);hi=Math.max(hi,z.price+b.tol)});
  if(b.rangeLo!=null){lo=Math.min(lo,b.rangeLo);hi=Math.max(hi,b.rangeHi)}
- const _gx=amGexLevels(b);if(_gx&&!_gx.stale){lo=Math.min(lo,_gx.pw);hi=Math.max(hi,_gx.cw);if(_gx.em){lo=Math.min(lo,b.price-_gx.em);hi=Math.max(hi,b.price+_gx.em)}}
+ const _gx=amGexLevels(b);if(_gx){lo=Math.min(lo,_gx.pw);hi=Math.max(hi,_gx.cw);if(_gx.em){lo=Math.min(lo,b.price-_gx.em);hi=Math.max(hi,b.price+_gx.em)}}
  const pad=(hi-lo)*0.06||1;lo-=pad;hi+=pad;
- const labelW=118,plotW=W-labelW-8,Y=p=>H-14-((p-lo)/(hi-lo))*(H-28);AM._y={lo,hi,H};
+ const labelW=_gx&&_gx.stale?148:118,plotW=W-labelW-8,Y=p=>H-14-((p-lo)/(hi-lo))*(H-28);AM._y={lo,hi,H};
  /* reasonable-range band */
  if(b.rangeLo!=null){x.fillStyle='rgba(34,211,238,.07)';
   x.fillRect(0,Y(b.rangeHi),plotW,Y(b.rangeLo)-Y(b.rangeHi));
@@ -645,16 +652,21 @@ function amDraw(b){
   x.fillRect(cx-bw/2,y1,bw,Math.max(1,y2-y1))});
  /* Webull GEX walls + IV band (shadow) — wrapped: a wall bug must
     never blank the candles/zones already drawn. */
- try{if(_gx&&!_gx.stale){
+ try{if(_gx){
+  const staleTag=_gx.stale?' STALE':'';
   if(_gx.em){x.fillStyle='rgba(167,139,250,.08)';
    x.fillRect(0,Y(b.price+_gx.em),plotW,Y(b.price-_gx.em)-Y(b.price+_gx.em));
    x.fillStyle='#a78bfa';x.font='10px Inter,sans-serif';
-   x.fillText('IV range ±'+amFmt(_gx.em,0),6,Y(b.price+_gx.em)+11)}
-  const wall=(px,col,lab)=>{x.strokeStyle=col;x.lineWidth=2;x.beginPath();
-   x.moveTo(0,Y(px));x.lineTo(plotW,Y(px));x.stroke();x.lineWidth=1;
+   x.fillText('IV range ±'+amFmt(_gx.em,0)+staleTag,6,Y(b.price+_gx.em)+11)}
+  if(_gx.stale){x.fillStyle='#fbbf24';x.font='bold 10px Inter,sans-serif';
+   x.fillText('STALE GEX '+_gx.age+'m — reference only',6,Y(_gx.cw)-5)}
+  const wall=(px,col,lab)=>{x.strokeStyle=col;x.lineWidth=2;
+   if(_gx.stale)x.setLineDash([7,5]);
+   x.beginPath();x.moveTo(0,Y(px));x.lineTo(plotW,Y(px));x.stroke();
+   x.setLineDash([]);x.lineWidth=1;
    x.fillStyle=col;x.font='bold 10px Inter,sans-serif';
    x.fillText(lab+' '+amPx(px),plotW+6,Y(px)+3)};
-  if(Math.abs(_gx.cw-_gx.pw)<0.01){
+  if(_gx.same){
    /* Same strike both walls (holiday-thin chain): one two-tone line +
       stacked labels, else green paints over red and labels collide. */
    const y=Y(_gx.cw);x.lineWidth=3;x.strokeStyle='#f87171';x.setLineDash([10,6]);
@@ -663,13 +675,13 @@ function amDraw(b){
    x.beginPath();x.moveTo(0,y);x.lineTo(plotW,y);x.stroke();
    x.setLineDash([]);x.lineDashOffset=0;x.lineWidth=1;
    x.fillStyle='#f87171';x.font='bold 10px Inter,sans-serif';
-   x.fillText('CALL WALL '+amPx(_gx.cw),plotW+6,y-3);
-   x.fillStyle='#4ade80';x.fillText('PUT FLOOR '+amPx(_gx.pw),plotW+6,y+11);
-  }else{wall(_gx.cw,'#f87171','CALL WALL');wall(_gx.pw,'#4ade80','PUT FLOOR')}
+   x.fillText('CALL WALL'+staleTag+' '+amPx(_gx.cw),plotW+6,y-3);
+   x.fillStyle='#4ade80';x.fillText('PUT FLOOR'+staleTag+' '+amPx(_gx.pw),plotW+6,y+11);
+  }else{wall(_gx.cw,'#f87171','CALL WALL'+staleTag);wall(_gx.pw,'#4ade80','PUT FLOOR'+staleTag)}
   if(_gx.flip){x.strokeStyle='rgba(34,211,238,.8)';x.setLineDash([3,3]);
    x.beginPath();x.moveTo(0,Y(_gx.flip));x.lineTo(plotW,Y(_gx.flip));x.stroke();x.setLineDash([]);
    x.fillStyle='#22d3ee';x.font='10px Inter,sans-serif';
-   x.fillText('FLIP '+amPx(_gx.flip),plotW+6,Y(_gx.flip)+3)}
+   x.fillText('FLIP'+staleTag+' '+amPx(_gx.flip),plotW+6,Y(_gx.flip)+3)}
  }}catch(e){console.warn('GEX wall draw failed, map kept',e)}
  /* current price */
  x.strokeStyle='#e6edf3';x.setLineDash([5,4]);x.beginPath();
