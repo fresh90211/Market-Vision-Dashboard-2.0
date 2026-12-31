@@ -21,10 +21,13 @@ button{background:#0f766e;color:#fff;border:0;padding:8px 14px;border-radius:8px
 <div id="edge"></div></div>
 <h2>🤖 Paper Automated Trader — PAPER ONLY</h2>
 <div class="card" style="border-color:#f59e0b"><b style="color:#f59e0b">PAPER — no live orders, no API key, execution disabled.</b>
-<div class="muted">Rules (uncalibrated priors, Fresh to set): windows 5m/15m/1h · one entry per window · min edge after fee ≥8 pts (fee ≈ coeff×p×(1−p), coeff ~0.095) · price cap 85¢, floor 15¢ · framework bias must agree or be WAIT-neutral with edge ≥12 pts · entry only with ≥40% of window left (5m ≥2m, 15m ≥6m, 1h ≥20m) · distance ≥0.5×vol-remaining · stake $25 placeholder · day stop −$75 placeholder (bot pauses). Settlement: window-end spot vs priceToBeat (BRTI proxy, labelled — official is BRTI 60s avg).</div>
+<div class="muted">SELECTIVE (Fresh): all windows 5m/15m/1h ranked by edge, take ONLY best qualifying — no forced trades, skip reasons shown. Gates: Grade A/B setup (A preferred; C = pass), node not MIDDLE/INTO WALL against side, probability (model fair) beats price+fees by ≥8pts, price 10–85¢ (no thin-payout favorites, no longshots unless edge≥20), depth check, ≥40% window left, distance ≥0.5×vol. One open position total, one per window. Bankroll-relative sizing: start $20 example (20 or 100 — strategy over dollars); tiers &lt;1× start 5% defensive · 1–1.5× 7.5% · 1.5–2.5× 10% · &gt;2.5× 12.5% more aggressive as balance grows; min $1, never all-in, edge≥15 scales +50% within tier. Day stop −25% of start. Cooldown 15m after 2 straight losses. Exit/hedge: fair collapses / price flips through target → paper-close, take profit / cut, pass, gravitate to next best window. Compounding: stake = % of current balance. Uncalibrated until paper sample graded.</div>
 <p><button id="botToggle" onclick="toggleBot()">Pause paper bot</button> <button onclick="if(confirm('Clear paper log?')){localStorage.removeItem('pm-paper-log');renderBot()}">Clear log</button>
 <span id="botState" class="muted"></span></p>
-<div id="botSummary">Loading…</div><div id="botLog"></div></div>
+<div id="botSummary">Loading…</div><div id="botRank"></div><div id="botLog"></div>
+<h3>Price-behavior monitor (hypotheses, uncalibrated)</h3>
+<div class="muted">Sampling every refresh: target, spot, distance, time left, Up/Down, depth, fee. Noticed tonight: Up+Down &gt;100¢ (spread/fee baked in, e.g. 7+94=101) · hourly Up depth thin vs Down (6 vs 77 in probe) · daily depth skewed opposite · hourly shares/OI large. Buckets below test: price vs fair by time-left, distance, spread/depth thinness, stale repricing, favorite-longshot, BRTI-vs-spot gap.</div>
+<p><button onclick="exportPriceLog()">Export price log JSON</button> <span id="priceLogInfo" class="muted"></span></p><div id="priceBuckets"></div></div>
 <h2>₿ BTC Framework (Market Vision) → Polymarket reads</h2>
 <div class="card"><div class="muted">Portable shadow layer computed live from Hyperliquid BTC 1m candles: trend/EMA, momentum, RSI, volume, POC/value, Fib swing, node distance, absorption proxy (volume vs range), Move Clock minute, confluence L/T/F/P/C. Full Market Vision BTC page (13-vote, Move Card/Clock, Absorption Meter, Footprint, Node/Value, Attack Map, Fib, Environment, News Sentiment) embedded below — same site, untouched. Paper signals only.</div>
 <div id="framework">Loading framework…</div><div id="windowreads"></div></div>
@@ -67,7 +70,7 @@ async function loadBTC(){
  document.getElementById("edge").innerHTML=`<table><tr><th>Window</th><th>Distance</th><th>Left</th><th>Model Up</th><th>Market Up</th><th>Edge (shadow)</th></tr>${edges}</table>`;
  window._windows=Object.keys(seen).map(h=>{const{m,t}=seen[h];return{h,slug:m.slug,target:+t.priceToBeat.value,end:t.windowEnd,start:t.windowStart,fee:+m.feeCoefficient||0.095}});
  // attach prices from edge calc by re-reading bbo cache
- for(const w of window._windows){try{const b=(await j(`${GW}/v1/markets/${w.slug}/bbo`)).marketData;w.up=+(b.longQuote?.value??b.currentPx?.value??0.5);w.down=+(b.shortQuote?.value??(1-w.up))}catch(e){}}
+ for(const w of window._windows){try{const b=(await j(`${GW}/v1/markets/${w.slug}/bbo`)).marketData;w.up=+(b.longQuote?.value??b.currentPx?.value??0.5);w.down=+(b.shortQuote?.value??(1-w.up));w.bidDepth=b.bidDepth;w.askDepth=b.askDepth;w.bestBid=b.bestBid?.value;w.bestAsk=b.bestAsk?.value}catch(e){}}
  runPaperBot();
 }
 async function loadStrikes(){
@@ -125,8 +128,8 @@ async function loadFramework(){
   const minute=new Date().getMinutes(),clock=(minute>=20&&minute<=25)?"HOT :20-:25":(minute>=45?"dead :45+":"neutral");
   const votes=[["Trend EMA9>21",e9>e21],["EMA21>50",e21>e50],["Mom15",mom15>0],["Mom60",mom60>0],["RSI>50",rsi>50],["Above POC",last>poc],["Above Fib .382",last>fib382]];
   const bull=votes.filter(v=>v[1]).length,dir=bull>=5?"LONG bias":bull<=2?"SHORT bias":"WAIT / mixed";
-  window._fw={dir,bull,total:votes.length,last,poc};
-  document.getElementById("framework").innerHTML=`<p><b>${dir}</b> · portable votes ${bull}/${votes.length} (shadow subset, full 13-vote in embed below)<br>
+  const grade=(bull>=6||bull<=1)?'A':(bull===5||bull===2)?'B':'C';const node=Math.abs(last-poc)<100?'AT NODE':((last>poc&&bull>=4)||(last<poc&&bull<=3))?'CLEAR RUNWAY':'MIDDLE/INTO WALL';window._fw={dir,bull,total:votes.length,last,poc,grade,node};
+  document.getElementById("framework").innerHTML=`<p><b>${dir}</b> · Grade ${grade} · Node ${node} · portable votes ${bull}/${votes.length} (shadow subset, full 13-vote in embed below)<br>
   <span class="muted">BTC perp ${fmt$(last)} · EMA9 ${fmt$(e9)} EMA21 ${fmt$(e21)} EMA50 ${fmt$(e50)} · Mom15 ${mom15>=0?"+":""}${mom15.toFixed(0)} Mom60 ${mom60>=0?"+":""}${mom60.toFixed(0)} · RSI ${rsi.toFixed(0)}<br>
   POC/value ${fmt$(poc)} (distance ${fmt$(last-poc)}) · Fib .382 ${fmt$(fib382)} .618 ${fmt$(fib618)} · swing ${fmt$(lo)}-${fmt$(hi)}<br>
   Absorption proxy: ${absorption} · Move Clock: ${clock} (minute :${String(minute).padStart(2,"0")}) · Confluence L ${last>poc?"✓":"·"} T ${e9>e21?"✓":"·"} F ${mom15>0?"✓":"·"} P ${vol15>volPrev?"✓":"·"} C ${rsi>45&&rsi<70?"✓":"·"}</span></p>`;
@@ -135,50 +138,84 @@ async function loadFramework(){
 const _loadAll=loadAll;loadAll=async()=>{await _loadAll();await loadFramework();
  const fw=window._fw;if(fw)document.getElementById("windowreads").innerHTML=`<p class="muted">Window read: framework <b>${fw.dir}</b> (${fw.bull}/${fw.total}) vs each window's target distance/time/Up price in cards + edge table above. LONG bias + price above target + late window = Up read strengthens; LONG bias but below target early = needs reclaim, not chase. Shadow/uncalibrated, paper only.</p>`};
 // ===== PAPER BOT (no orders ever from this page) =====
-const BOT={stake:25,dayStop:-75,minEdge:0.08,strongEdge:0.12,maxPrice:0.85,minPrice:0.15,minLeftFrac:0.4};
+const BOT={startBankroll:+(localStorage.getItem('pm-bankroll-start')||20),minEdge:0.08,strongEdge:0.12,maxPrice:0.85,minPrice:0.10,minLeftFrac:0.4,dayStopPct:0.25};
 const botLog=()=>JSON.parse(localStorage.getItem('pm-paper-log')||'[]');
 const saveLog=l=>localStorage.setItem('pm-paper-log',JSON.stringify(l.slice(-300)));
 const botOn=()=>localStorage.getItem('pm-paper-on')!=='0';
 function toggleBot(){localStorage.setItem('pm-paper-on',botOn()?'0':'1');renderBot()}
+function balance(l){return BOT.startBankroll+l.filter(e=>e.settled).reduce((a,e)=>a+e.pnl,0)}
+function tierPct(bal){const x=bal/BOT.startBankroll;return x<1?0.05:x<1.5?0.075:x<2.5?0.10:0.125}
 function dayPnl(l){const today=new Date().toDateString();return l.filter(e=>e.settled&&new Date(e.end).toDateString()===today).reduce((a,e)=>a+e.pnl,0)}
+function exportPriceLog(){const blob=new Blob([localStorage.getItem('pm-price-log')||'[]'],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='polymarket-price-log.json';a.click()}
+function samplePrices(){
+ if(!spot||!window._windows)return;
+ let log=JSON.parse(localStorage.getItem('pm-price-log')||'[]');
+ for(const w of window._windows){if(w.up==null)continue;const mins=(new Date(w.end)-Date.now())/60000;
+  log.push({ts:Date.now(),h:w.h,slug:w.slug,target:w.target,spot,dist:+(spot-w.target).toFixed(1),minsLeft:+mins.toFixed(1),up:w.up,down:w.down,spread:+(w.up+w.down-1).toFixed(3),bidDepth:w.bidDepth,askDepth:w.askDepth,fee:w.fee,model:+cdf((spot-w.target)/(35*Math.sqrt(Math.max(mins,0.1)))).toFixed(3)});}
+ localStorage.setItem('pm-price-log',JSON.stringify(log.slice(-2000)));
+ renderBuckets(log);
+}
+function renderBuckets(log){
+ const el=document.getElementById('priceBuckets');if(!el)return;
+ document.getElementById('priceLogInfo').textContent=log.length+' samples stored (local, cap 2000)';
+ const bucket=(fn)=>{const o={};log.forEach(x=>{const k=fn(x);o[k]=o[k]||{n:0,d:0,sp:0};o[k].n++;o[k].d+=x.up-x.model;o[k].sp+=x.spread});
+  return Object.entries(o).map(([k,v])=>`${k}: n=${v.n} mkt−fair ${v.d>=0?'+':''}${(100*v.d/v.n).toFixed(1)}pts spread ${(100*v.sp/v.n).toFixed(1)}¢`).join('<br>')||'—'};
+ el.innerHTML=`<div class="muted">By time left:<br>${bucket(x=>x.minsLeft<2?'late <2m':x.minsLeft<10?'mid 2-10m':'early >10m')}<br>By distance:<br>${bucket(x=>Math.abs(x.dist)<50?'near target ±$50':Math.abs(x.dist)<200?'$50-200':'far >$200')}<br>By price:<br>${bucket(x=>x.up>0.85?'favorite >85¢':x.up<0.15?'longshot <15¢':'mid 15-85¢')}</div>`;
+}
+function evaluate(){
+ const fw=window._fw||{dir:'WAIT',grade:'C',node:'MIDDLE/INTO WALL'},rows=[];
+ for(const w of (window._windows||[])){
+  if(!['5m','15m','1h'].includes(w.h)||w.up==null)continue;
+  const mins=(new Date(w.end)-Date.now())/60000,total=(new Date(w.end)-new Date(w.start))/60000;
+  const dist=spot-w.target,vol=35*Math.sqrt(Math.max(mins,0.1)),model=cdf(dist/vol);
+  for(const [side,price,fair] of [['Up',w.up,model],['Down',w.down,1-model]]){
+   const fee=w.fee*price*(1-price),edge=fair-price-fee;let reason='';
+   const agree=(side==='Up'&&fw.dir.includes('LONG'))||(side==='Down'&&fw.dir.includes('SHORT'));
+   if(mins<total*BOT.minLeftFrac)reason='too late in window';
+   else if(Math.abs(dist)<0.5*vol)reason='distance too small vs vol';
+   else if(price>BOT.maxPrice)reason='favorite >85¢ thin payout';
+   else if(price<BOT.minPrice&&edge<0.20)reason='longshot <10¢';
+   else if((w.bidDepth??99)<3&&(w.askDepth??99)<3)reason='depth too thin';
+   else if(fw.grade==='C')reason='setup Grade C — pass';
+   else if(!agree)reason='framework bias against / WAIT';
+   else if(fw.node.includes('INTO WALL'))reason='node INTO WALL';
+   else if(edge<BOT.minEdge)reason='edge <8pts after fees';
+   rows.push({w,side,price,fair,edge,fee,mins,dist,reason,qual:!reason});
+  }
+ }
+ return rows.sort((a,b)=>b.edge-a.edge);
+}
 function runPaperBot(){
  let log=botLog(),changed=false;
- // settle expired vs spot proxy
- for(const e of log){if(!e.settled&&Date.now()>new Date(e.end)&&spot){const upWin=spot>=e.target;e.settled=true;e.settleSpot=spot;e.win=(e.side==='Up')===upWin;e.pnl=e.win?e.stake*(1-e.price)/e.price-e.feeEst:-e.stake-e.feeEst;changed=true}}
- if(botOn()&&spot&&window._windows&&dayPnl(log)>BOT.dayStop){
-  const fw=window._fw,bias=fw?fw.dir:'WAIT';
-  for(const w of window._windows){
-   if(!['5m','15m','1h'].includes(w.h)||w.up==null)continue;
-   const mins=(new Date(w.end)-Date.now())/60000,total=(new Date(w.end)-new Date(w.start))/60000;
-   if(mins<total*BOT.minLeftFrac)continue;
-   if(log.some(e=>e.slug===w.slug))continue; // one per window
-   const dist=spot-w.target,vol=35*Math.sqrt(Math.max(mins,0.1));
-   if(Math.abs(dist)<0.5*vol)continue;
-   const model=cdf(dist/vol);
-   for(const [side,price,fair] of [['Up',w.up,model],['Down',w.down,1-model]]){
-    if(price>BOT.maxPrice||price<BOT.minPrice)continue;
-    const fee=w.fee*price*(1-price),edge=fair-price-fee;
-    const agree=(side==='Up'&&bias.includes('LONG'))||(side==='Down'&&bias.includes('SHORT'));
-    const neutral=bias.includes('WAIT');
-    if(edge>=BOT.minEdge&&(agree||(neutral&&edge>=BOT.strongEdge))){
-     log.push({slug:w.slug,h:w.h,side,price,target:w.target,spotAtEntry:spot,dist,minsLeft:+mins.toFixed(1),model:+fair.toFixed(3),edge:+edge.toFixed(3),feeEst:+(BOT.stake*fee/Math.max(price,0.01)).toFixed(2),stake:BOT.stake,bias,entered:new Date().toISOString(),end:w.end,settled:false});
-     changed=true;break;
-    }
-   }
-  }
+ samplePrices();
+ for(const e of log){if(!e.settled&&Date.now()>new Date(e.end)&&spot){const upWin=spot>=e.target;e.settled=true;e.settleSpot=spot;e.win=(e.side==='Up')===upWin;e.pnl=e.win?e.stake*(1-e.price)/e.price-e.feeEst:-e.stake-e.feeEst;e.exitReason=e.exitReason||'settled';changed=true}}
+ const rows=spot?evaluate():[];window._rank=rows;
+ // exit/hedge open position if fair collapses
+ const open=log.find(e=>!e.settled);
+ if(open&&spot){const r=rows.find(x=>x.w.slug===open.slug&&x.side===open.side);
+  if(r&&(r.fair<open.price-0.25||Math.sign(r.dist)!==Math.sign(open.dist))){
+   open.settled=true;open.win=r.price>open.price;open.pnl=open.stake*(r.price/open.price-1)-open.feeEst;open.exitReason='exit/hedge: fair collapsed / flip through target @ '+(100*r.price).toFixed(0)+'¢';changed=true;}}
+ const settled=log.filter(e=>e.settled),last2=settled.slice(-2);
+ const cooldown=last2.length===2&&last2.every(e=>!e.win)&&(Date.now()-new Date(last2[1].end)<15*60000);
+ if(botOn()&&spot&&!log.some(e=>!e.settled)&&dayPnl(log)>-BOT.dayStopPct*BOT.startBankroll&&!cooldown){
+  const best=rows.find(r=>r.qual&&!log.some(e=>e.slug===r.w.slug));
+  if(best){const bal=balance(log);let stake=Math.max(1,bal*tierPct(bal)*(best.edge>=0.15?1.5:1));stake=Math.min(stake,bal*0.2);
+   log.push({slug:best.w.slug,h:best.w.h,side:best.side,price:best.price,target:best.w.target,spotAtEntry:spot,dist:best.dist,minsLeft:+best.mins.toFixed(1),model:+best.fair.toFixed(3),edge:+best.edge.toFixed(3),feeEst:+(stake*best.fee/Math.max(best.price,0.01)).toFixed(2),stake:+stake.toFixed(2),bias:(window._fw||{}).dir,grade:(window._fw||{}).grade,node:(window._fw||{}).node,entered:new Date().toISOString(),end:best.w.end,settled:false});changed=true;}
  }
  if(changed)saveLog(log);
  renderBot();
 }
 function renderBot(){
- const log=botLog(),s=log.filter(e=>e.settled),wins=s.filter(e=>e.win).length,pnl=s.reduce((a,e)=>a+e.pnl,0);
+ const log=botLog(),s=log.filter(e=>e.settled),wins=s.filter(e=>e.win).length,pnl=s.reduce((a,e)=>a+e.pnl,0),bal=balance(log);
  document.getElementById('botToggle').textContent=botOn()?'⏸ Pause paper bot (kill switch)':'▶ Resume paper bot';
- document.getElementById('botState').textContent=botOn()?(dayPnl(log)<=BOT.dayStop?'DAY STOP hit — paused':'PAPER bot ON · stake $'+BOT.stake+' · day stop $'+BOT.dayStop):'PAPER bot PAUSED';
+ document.getElementById('botState').textContent=botOn()?(dayPnl(log)<=-BOT.dayStopPct*BOT.startBankroll?'DAY STOP hit — paused':'PAPER bot ON · selective, best window only'):'PAPER bot PAUSED';
  const byH={};s.forEach(e=>{byH[e.h]=byH[e.h]||{n:0,w:0,p:0};byH[e.h].n++;byH[e.h].w+=e.win?1:0;byH[e.h].p+=e.pnl});
  const byE={};s.forEach(e=>{const b=e.edge>=0.15?'edge≥15':e.edge>=0.10?'edge10-15':'edge8-10';byE[b]=byE[b]||{n:0,w:0,p:0};byE[b].n++;byE[b].w+=e.win?1:0;byE[b].p+=e.pnl});
  const fmt=o=>Object.entries(o).map(([k,v])=>`${k}: ${v.w}/${v.n} $${v.p.toFixed(2)}`).join(' · ')||'—';
- document.getElementById('botSummary').innerHTML=`<p><b>Paper P&L $${pnl.toFixed(2)}</b> · settled ${s.length} · win ${s.length?Math.round(100*wins/s.length):0}% · open ${log.length-s.length} · today $${dayPnl(log).toFixed(2)}<br><span class="muted">By window: ${fmt(byH)}<br>By edge: ${fmt(byE)}</span></p>`;
- document.getElementById('botLog').innerHTML=log.length?`<table><tr><th>Window</th><th>Side @price</th><th>Target / dist</th><th>Edge</th><th>Bias</th><th>Result</th></tr>${log.slice(-15).reverse().map(e=>`<tr><td>${e.h}<br><span class="muted">${new Date(e.entered).toLocaleTimeString()}</span></td><td>${e.side} ${(100*e.price).toFixed(0)}¢ $${e.stake}</td><td>${fmt$(e.target)}<br><span class="muted">${e.dist>=0?'+':''}${e.dist.toFixed(0)} · ${e.minsLeft}m left</span></td><td>+${(100*e.edge).toFixed(1)}pts</td><td>${e.bias}</td><td>${e.settled?(e.win?'✅':'❌')+' $'+e.pnl.toFixed(2):'open'}</td></tr>`).join('')}</table>`:'<p class="muted">No paper entries yet — bot waits for edge + bias + distance. That is correct behaviour, not a bug.</p>';
+ document.getElementById('botSummary').innerHTML=`<p><b>Paper balance $${bal.toFixed(2)}</b> (start $${BOT.startBankroll}, tier ${(100*tierPct(bal)).toFixed(1)}% ≈ $${Math.max(1,bal*tierPct(bal)).toFixed(2)}/trade) · P&L $${pnl.toFixed(2)} · settled ${s.length} · win ${s.length?Math.round(100*wins/s.length):0}% · open ${log.length-s.length} · today $${dayPnl(log).toFixed(2)}<br><span class="muted">By window: ${fmt(byH)}<br>By edge: ${fmt(byE)}</span></p>`;
+ const rows=window._rank||[];
+ document.getElementById('botRank').innerHTML=rows.length?`<h3>Window ranking — take best qualifying only, pass otherwise</h3><table><tr><th>#</th><th>Window/side</th><th>Price vs fair</th><th>Edge</th><th>Verdict</th></tr>${rows.slice(0,6).map((r,i)=>`<tr><td>${i+1}</td><td>${r.w.h} ${r.side} · target ${fmt$(r.w.target)} · ${r.mins.toFixed(1)}m</td><td>${(100*r.price).toFixed(0)}¢ vs ${(100*r.fair).toFixed(0)}%</td><td>${r.edge>=0?'+':''}${(100*r.edge).toFixed(1)}pts</td><td>${r.qual?'✅ QUALIFIES':'pass — '+r.reason}</td></tr>`).join('')}</table>`:'';
+ document.getElementById('botLog').innerHTML=log.length?`<table><tr><th>Window</th><th>Side @price</th><th>Target / dist</th><th>Edge</th><th>Grade/node</th><th>Result</th></tr>${log.slice(-15).reverse().map(e=>`<tr><td>${e.h}<br><span class="muted">${new Date(e.entered).toLocaleTimeString()}</span></td><td>${e.side} ${(100*e.price).toFixed(0)}¢ $${e.stake}</td><td>${fmt$(e.target)}<br><span class="muted">${e.dist>=0?'+':''}${e.dist.toFixed(0)} · ${e.minsLeft}m left</span></td><td>+${(100*e.edge).toFixed(1)}pts</td><td>${e.grade||'—'} / ${e.node||e.bias||''}</td><td>${e.settled?(e.win?'✅':'❌')+' $'+e.pnl.toFixed(2)+'<br><span class="muted">'+(e.exitReason||'')+'</span>':'open'}</td></tr>`).join('')}</table>`:'<p class="muted">No paper entries yet — selective bot waits for Grade/node/edge alignment. Passing is correct.</p>';
 }
 loadAll();setInterval(loadAll,15000);
 </script></body></html>

@@ -36,3 +36,16 @@ same sign-in method; secret shown once) and enters them HIMSELF via secure
 entry / Railway env vars. NEVER in chat, GitHub, or the static page - a secret
 in GitHub Pages is public to anyone. Live bot must run on a server (Railway),
 not GitHub Pages (static, no secrets, no scheduler). Paper-grade first.
+
+## Selective strategy (Fresh, 2026-12-30)
+All windows 5m/15m/1h ranked by edge; take ONLY best qualifying, pass others
+with reason shown. Gates: Grade A/B (C=pass), node not INTO WALL, bias agrees,
+fair > price+fees by >=8pts, price 10-85c, depth, >=40% window left.
+Bankroll-relative: start $20 example (20 or 100, strategy over dollars);
+tiers <1x 5%, 1-1.5x 7.5%, 1.5-2.5x 10%, >2.5x 12.5% (more aggressive as
+balance grows), min $1, cap 20% balance, edge>=15 +50% within tier.
+Day stop -25% start, cooldown 15m after 2 losses, one open position,
+exit/hedge on fair collapse/flip through target, compounding % of balance.
+Price-behavior logger: samples/refresh to localStorage (cap 2000) + export;
+buckets price-vs-fair by time-left/distance/price. Noticed: Up+Down>100c,
+thin/skewed depth. Hypotheses uncalibrated until sample graded.
