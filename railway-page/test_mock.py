@@ -141,12 +141,12 @@ try:
     status, headers, body = get(op, base + "/")
     checks.append(("first visit = preview dashboard + banner + cookie",
                    status == 200 and b"MV_SEED_URL" in body
-                   and b"Free preview" in body and b"5:00" in body
+                   and b"1-hour free preview" in body and b"60:00" in body
                    and "mv_preview=" in (headers.get("Set-Cookie") or "")
                    and headers.get("X-MV-Gate") == "preview"))
     status, headers, body = get(op, base + "/")
     checks.append(("refresh keeps preview, no new cookie (start fixed)",
-                   status == 200 and b"Free preview" in body
+                   status == 200 and b"free preview" in body
                    and "mv_preview=" not in (headers.get("Set-Cookie") or "")))
     status, _, _ = get(op, base + "/data.json")
     checks.append(("preview asset passes gate (502 upstream dead, not 401)",
@@ -154,7 +154,7 @@ try:
     status, _, body = get(op, base + "/trading-plan.html")
     checks.append(("preview subpage stays locked",
                    status == 401 and b"Log in with Whop" in body))
-    expired = preview_cookie(time.time() - 3600)
+    expired = preview_cookie(time.time() - 7200)
     status, _, body = get_cookie(base + "/", expired)
     checks.append(("expired preview locked page",
                    status == 401 and b"free preview has ended" in body
@@ -179,7 +179,7 @@ try:
     status, headers, body = get(op, base + "/")
     checks.append(("member gets dashboard, no preview banner",
                    status == 200 and b"MV_SEED_URL" in body
-                   and b"Free preview" not in body
+                   and b"free preview" not in body
                    and headers.get("X-MV-Page-Source") == "bundled"))
     status, _, _ = get(op, base + "/../server.py")
     checks.append(("traversal blocked for member", status in (400, 404)))
@@ -194,7 +194,7 @@ try:
                    status == 401 and b"active Market" in body))
     status, _, body = get(op, base + "/")
     checks.append(("non-member gets free preview (not member access)",
-                   status == 200 and b"Free preview" in body))
+                   status == 200 and b"free preview" in body))
 
     op, _, _, _ = login_as("user_member")
     get(op, base + "/auth/logout")

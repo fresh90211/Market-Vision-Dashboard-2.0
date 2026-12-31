@@ -21,10 +21,10 @@ Auth flow (Whop docs: Add Sign In with Whop; SaaS; Check User Access):
                         expired membership loses the page within ~5 minutes.
   GET /auth/logout   -> clears the session cookie.
 
-Free preview (Fresh-approved 2026-12-27): an unauthenticated first visit
+Free preview (Fresh-approved 2026-12-27; extended to 1 hour 2026-12-31): an unauthenticated first visit
 to / mints a signed mv_preview cookie (start timestamp, kept 30 days) and
 serves the dashboard with a countdown banner for MV_PREVIEW_MINUTES
-(default 5). Refresh/revisit does not restart it; after expiry the locked
+(default 60). Refresh/revisit does not restart it; after expiry the locked
 page returns. Only the JSON files the dashboard itself fetches
 (data.json, earnings.json, exact_cme.json) are served during preview;
 subpages stay locked. Clearing cookies / incognito resets the preview —
@@ -85,7 +85,7 @@ OAUTH_COOKIE = "mv_oauth"
 PREVIEW_COOKIE = "mv_preview"
 SESSION_SECONDS = 12 * 3600
 ACCESS_CACHE_SECONDS = 300
-PREVIEW_MINUTES = max(0.0, float(os.environ.get("MV_PREVIEW_MINUTES", "5") or 5))
+PREVIEW_MINUTES = max(0.0, float(os.environ.get("MV_PREVIEW_MINUTES", "60") or 60))
 PREVIEW_SECONDS = PREVIEW_MINUTES * 60
 PREVIEW_COOKIE_SECONDS = 30 * 24 * 3600
 # Only what the dashboard page itself fetches same-origin to render.
@@ -4874,7 +4874,7 @@ Analysis tool only. Not financial advice. No outcome guaranteed.</p>
 def preview_banner(remaining):
     mins, secs = divmod(max(0, int(remaining)), 60)
     return f"""<div id="mv-preview-banner" style="position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#0b0f14;color:#f2ead9;border-top:2px solid #e8762c;padding:10px 14px;display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap;font-family:system-ui,-apple-system,sans-serif;font-size:15px">
-<span>Free preview — <b id="mv-preview-left">{mins}:{secs:02d}</b> left</span>
+<span>1-hour free preview — <b id="mv-preview-left">{mins}:{secs:02d}</b> left</span>
 <a href="{html_lib.escape(WHOP_CHECKOUT_URL, quote=True)}" style="color:#fff;background:#e8762c;padding:8px 14px;border-radius:8px;text-decoration:none;font-weight:700">Get access on Whop</a>
 <a href="/auth/login" style="color:#2dd4bf;text-decoration:none;font-weight:700">Log in</a>
 </div>
