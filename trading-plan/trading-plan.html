@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
 <title>Market Vision — Trading Plan</title>
+<script>/* Cache-bust (Fresh Dec 31 2026): GitHub Pages serves max-age=600, so a
+   phone can hold a stale Attack Map for 10 min after a push. Bucket the
+   URL by 10-min window; a stale bookmark self-refreshes once per bucket. */
+(function(){try{var want=String(Math.floor(Date.now()/600000));var u=new URL(location.href);
+if(u.searchParams.get('v')!==want){u.searchParams.set('v',want);location.replace(u.toString())}}catch(e){}})();</script>
 <style>
 :root{--bg:#0a0e14;--surface:#11161f;--tx:#e6edf3;--dim:#8b98a9;--border:#1e2735;--accent:#22d3ee;--green:#4ade80;--amber:#fbbf24;--red:#f87171;--purple:#a78bfa}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:12px 16px 40px}
@@ -286,6 +292,16 @@ $('#clearToday').addEventListener('click',()=>{if(confirm('Clear today’s journ
 $('#exportBtn').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='market-vision-trading-plan.json';a.click();URL.revokeObjectURL(a.href)});
 $('#importFile').addEventListener('change',async e=>{try{const obj=JSON.parse(await e.target.files[0].text());state.plan={...defaults,...obj.plan};state.journal=Array.isArray(obj.journal)?obj.journal:[];if(obj.alerts)state.alerts={...state.alerts,...obj.alerts};save();fillForm();alertSettingsSave(false);render();$('#saveMsg').textContent='Imported.'}catch(err){$('#saveMsg').textContent='Import failed: invalid JSON.'}});
 async function loadMarket(){try{let d=null;try{const r=await fetch('https://seed-production-5efb4d15.up.railway.app/seed.json?v='+Date.now(),{cache:'no-store'});if(r.ok)d=await r.json()}catch(e){}if(!d||!d.payload){const r=await fetch('data.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);d=await r.json()}market=d.payload||{};
+ /* GEX fallback (Fresh Dec 31 2026): Railway seed redeploys wipe the
+    in-memory/file gex merge, so walls vanished while the legend stayed.
+    If seed has no chain, read the pushed gex_walls.json (age-labeled,
+    stale-neutral >45m in amGexLevels) and use whichever is newer. */
+ try{const cur=market.gexWalls;
+  for(const src of ['gex_walls.json?v='+Date.now(),'https://fresh90211.github.io/Market-Vision-Dashboard-2.0/gex_walls.json?v='+Date.now()]){
+   if(market.gexWalls&&market.gexWalls.symbols&&(Date.now()-market.gexWalls.asOf)<45*60000)break;
+   try{const gr=await fetch(src,{cache:'no-store'});if(gr.ok){const gj=await gr.json();
+    if(gj&&gj.symbols&&gj.asOf>(market.gexWalls?.asOf||0))market.gexWalls=gj}}catch(e){}}
+ }catch(e){}
  const env=market.environment||{},brief=market.dayBrief||{},clock=market.sessionClock||{},cats=market.catalysts||{};
  const inst=(market.instruments||[]).map(i=>`<div class="tile"><span>${esc(i.symbol)} · ${esc(i.signal||'—')} · Grade ${esc(i.grade||'—')}</span><b>${esc(i.price??'—')}</b><div class="small mut">${esc(i.orb?.statusLabel||'ORB unavailable')}<br>Session range ${esc(i.rangeAtr?.sessionRange??'—')} · ATR5m ${esc(i.rangeAtr?.atr5m??'—')}</div></div>`).join('');
  const next=cats.next?`${esc(cats.next.title)} · ${esc(cats.next.dayLabel||'')} ${esc(cats.next.timeET||'')} · ${esc(cats.next.impact||'')}`:'No next catalyst in feed';
@@ -331,10 +347,14 @@ async function amFetch(sym,full){
  const cfg=AM.cfg[sym],now=Date.now(),cached=AM.cache[sym]||[];
  const start=full||!cached.length?now-11*86400000:Math.max(now-3600000,cached[cached.length-1].t-900000);
  const CH=3*86400000,reqs=[];
- for(let s=start;s<now;s+=CH){const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),12000);
-  reqs.push(fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctl.signal,
-  body:JSON.stringify({type:'candleSnapshot',req:{coin:cfg.coin,interval:'5m',startTime:s,endTime:Math.min(now,s+CH)}})})
-  .then(r=>r.ok?r.json():[]).catch(()=>[]).finally(()=>clearTimeout(tm)))}
+ for(let s=start;s<now;s+=CH){
+  /* Retry a failed/timed-out chunk once: a silently dropped 3-day chunk
+     halves touch counts (30/8 -> 14/7) with no visible sign. */
+  const grab=async()=>{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),12000);
+   try{const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctl.signal,
+    body:JSON.stringify({type:'candleSnapshot',req:{coin:cfg.coin,interval:'5m',startTime:s,endTime:Math.min(now,s+CH)}})});
+    return r.ok?await r.json():[]}catch(e){return[]}finally{clearTimeout(tm)}};
+  reqs.push(grab().then(async a=>(Array.isArray(a)&&a.length)?a:grab()))}
  const parts=await Promise.all(reqs),byT={};
  cached.forEach(c=>byT[c.t]=c);
  parts.flat().forEach(c=>{const cc={t:c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c,v:+c.v||0};if(isFinite(cc.c))byT[cc.t]=cc});
@@ -538,7 +558,7 @@ function amBuild(sym){
   z.score=(z.cls==='long'||z.cls==='short'?2:z.cls==='magnet'?1:0)+conf-Math.abs(z.dist)/(medRange||100);
  });
  return{sym,price,tol,medRange,rangeN:ranges.length,rangeLo,rangeHi,zones,
-  candles:tagged.slice(-140),sessions:doneDays.length,at:Date.now()};
+  candles:tagged.slice(-140),sessions:doneDays.length,sampleN:tagged.length,at:Date.now()};
 }
 function amGoalPath(b){
  const p=state.plan,st=stats(),goalLeft=Math.max(0,(+p.goal||0)-st.pnl);
@@ -630,8 +650,18 @@ function amDraw(b){
    x.moveTo(0,Y(px));x.lineTo(plotW,Y(px));x.stroke();x.lineWidth=1;
    x.fillStyle=col;x.font='bold 10px Inter,sans-serif';
    x.fillText(lab+' '+amPx(px),plotW+6,Y(px)+3)};
-  wall(_gx.cw,'#f87171','CALL WALL');
-  wall(_gx.pw,'#4ade80','PUT FLOOR');
+  if(Math.abs(_gx.cw-_gx.pw)<0.01){
+   /* Same strike both walls (holiday-thin chain): one two-tone line +
+      stacked labels, else green paints over red and labels collide. */
+   const y=Y(_gx.cw);x.lineWidth=3;x.strokeStyle='#f87171';x.setLineDash([10,6]);
+   x.beginPath();x.moveTo(0,y);x.lineTo(plotW,y);x.stroke();
+   x.strokeStyle='#4ade80';x.lineDashOffset=8;
+   x.beginPath();x.moveTo(0,y);x.lineTo(plotW,y);x.stroke();
+   x.setLineDash([]);x.lineDashOffset=0;x.lineWidth=1;
+   x.fillStyle='#f87171';x.font='bold 10px Inter,sans-serif';
+   x.fillText('CALL WALL '+amPx(_gx.cw),plotW+6,y-3);
+   x.fillStyle='#4ade80';x.fillText('PUT FLOOR '+amPx(_gx.pw),plotW+6,y+11);
+  }else{wall(_gx.cw,'#f87171','CALL WALL');wall(_gx.pw,'#4ade80','PUT FLOOR')}
   if(_gx.flip){x.strokeStyle='rgba(34,211,238,.8)';x.setLineDash([3,3]);
    x.beginPath();x.moveTo(0,Y(_gx.flip));x.lineTo(plotW,Y(_gx.flip));x.stroke();x.setLineDash([]);
    x.fillStyle='#22d3ee';x.font='10px Inter,sans-serif';
@@ -657,7 +687,7 @@ function amRender(){
  const near=[...b.zones].sort((a,c)=>Math.abs(a.dist)-Math.abs(c.dist))[0];
  const inZone=near&&Math.abs(near.dist)<=b.tol;
  $('#amGlance').textContent=` ${b.sym} ${amPx(b.price)} · ${inZone?'⚡ IN ZONE: '+near.names[0]:near?'nearest zone '+amFmt(Math.abs(near.dist))+' pts away':'no zones'} · shadow`;
- $('#amMeta').textContent=`${b.sym} ${amPx(b.price)} · action window ${b.rangeLo!=null?amPx(b.rangeLo)+'–'+amPx(b.rangeHi):'—'} (median session range ${amFmt(b.medRange)} pts, n=${b.rangeN} sessions) · lookback: ${b.sessions} prior sessions of 5m proxy candles in sample (target layers 20d reactions / 60d structure / 6mo landmarks pending historical pull — not yet in sample) · updated ${new Date(b.at).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'})} ET`;
+ $('#amMeta').textContent=`${b.sym} ${amPx(b.price)} · action window ${b.rangeLo!=null?amPx(b.rangeLo)+'–'+amPx(b.rangeHi):'—'} (median session range ${amFmt(b.medRange)} pts, n=${b.rangeN} sessions) · lookback: ${b.sessions} prior sessions · touch sample ${b.sampleN||'—'} 5m proxy bars (~11d; counts move when the window/levels roll or a fetch is partial) (target layers 20d reactions / 60d structure / 6mo landmarks pending historical pull — not yet in sample) · updated ${new Date(b.at).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'})} ET`;
  $('#amGoal').innerHTML=amGoalPath(b);amGexRender(b);
  const _off=amOff(),_man=AM.offset[AM.sym]!=null;$('#amOffsetNote').textContent=_off?`${_man?'manual':'auto'} offset ${_off>=0?'+':''}${amFmt(_off)} pts — zone prices in futures terms${_man?' (Clear offset returns to auto)':''}`:'proxy prices — enter your chart price to align zone numbers';
  $('#amZones').innerHTML=b.zones.map((z,zi)=>{const zOpen=AM.open.has(amZoneKey(z));return `<div class="amZone ${z.cls}" data-zi="${zi}" role="button" tabindex="0" title="Tap for zone detail">
