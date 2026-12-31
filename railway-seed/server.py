@@ -97,6 +97,20 @@ def load_gex():
             _gex = json.load(open(GEX_FILE))
         except Exception:
             _gex = {}
+        if not _gex.get("symbols"):
+            # Railway redeploys wipe the ephemeral file/memory, which made
+            # walls vanish after every push. Restore from the pushed
+            # gex_walls.json (age-labeled downstream, stale-neutral >45m).
+            try:
+                import urllib.request
+                url = ("https://fresh90211.github.io/"
+                       "Market-Vision-Dashboard-2.0/gex_walls.json")
+                with urllib.request.urlopen(url, timeout=5) as r:
+                    gj = json.loads(r.read())
+                if gj.get("symbols"):
+                    _gex = gj
+            except Exception:
+                pass
     return _gex
 
 def merge_gex(seed):
