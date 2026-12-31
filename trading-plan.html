@@ -6,7 +6,8 @@
    phone can hold a stale Attack Map for 10 min after a push. Bucket the
    URL by 10-min window; a stale bookmark self-refreshes once per bucket. */
 (function(){try{var want=String(Math.floor(Date.now()/600000));var u=new URL(location.href);
-if(u.searchParams.get('v')!==want){u.searchParams.set('v',want);location.replace(u.toString())}}catch(e){}})();</script>
+if(u.searchParams.get('v')!==want&&!sessionStorage.getItem('mv-tp-v'+want)){
+sessionStorage.setItem('mv-tp-v'+want,'1');u.searchParams.set('v',want);location.replace(u.toString())}}catch(e){}})();</script>
 <style>
 :root{--bg:#0a0e14;--surface:#11161f;--tx:#e6edf3;--dim:#8b98a9;--border:#1e2735;--accent:#22d3ee;--green:#4ade80;--amber:#fbbf24;--red:#f87171;--purple:#a78bfa}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:12px 16px 40px}
@@ -291,7 +292,9 @@ $('#tradeForm').addEventListener('submit',e=>{e.preventDefault();const f=e.targe
 $('#clearToday').addEventListener('click',()=>{if(confirm('Clear today’s journal on this device?')){const d=etParts().date;state.journal=state.journal.filter(t=>t.dateET!==d);save();render()}});
 $('#exportBtn').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='market-vision-trading-plan.json';a.click();URL.revokeObjectURL(a.href)});
 $('#importFile').addEventListener('change',async e=>{try{const obj=JSON.parse(await e.target.files[0].text());state.plan={...defaults,...obj.plan};state.journal=Array.isArray(obj.journal)?obj.journal:[];if(obj.alerts)state.alerts={...state.alerts,...obj.alerts};save();fillForm();alertSettingsSave(false);render();$('#saveMsg').textContent='Imported.'}catch(err){$('#saveMsg').textContent='Import failed: invalid JSON.'}});
-async function loadMarket(){try{let d=null;try{const r=await fetch('https://seed-production-5efb4d15.up.railway.app/seed.json?v='+Date.now(),{cache:'no-store'});if(r.ok)d=await r.json()}catch(e){}if(!d||!d.payload){const r=await fetch('data.json',{cache:'no-store'});if(!r.ok)throw new Error(r.status);d=await r.json()}market=d.payload||{};
+const fetchT=async(url,ms)=>{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),ms);
+ try{return await fetch(url,{cache:'no-store',signal:ctl.signal})}finally{clearTimeout(tm)}};
+async function loadMarket(){try{let d=null;try{const r=await fetchT('https://seed-production-5efb4d15.up.railway.app/seed.json?v='+Date.now(),6000);if(r.ok)d=await r.json()}catch(e){}if(!d||!d.payload){const r=await fetchT('data.json?v='+Date.now(),6000);if(!r.ok)throw new Error(r.status);d=await r.json()}market=d.payload||{};
  /* GEX fallback (Fresh Dec 31 2026): Railway seed redeploys wipe the
     in-memory/file gex merge, so walls vanished while the legend stayed.
     If seed has no chain, read the pushed gex_walls.json (age-labeled,
@@ -299,7 +302,7 @@ async function loadMarket(){try{let d=null;try{const r=await fetch('https://seed
  try{const cur=market.gexWalls;
   for(const src of ['gex_walls.json?v='+Date.now(),'https://fresh90211.github.io/Market-Vision-Dashboard-2.0/gex_walls.json?v='+Date.now()]){
    if(market.gexWalls&&market.gexWalls.symbols&&(Date.now()-market.gexWalls.asOf)<45*60000)break;
-   try{const gr=await fetch(src,{cache:'no-store'});if(gr.ok){const gj=await gr.json();
+   try{const gr=await fetchT(src,4000);if(gr.ok){const gj=await gr.json();
     if(gj&&gj.symbols&&gj.asOf>(market.gexWalls?.asOf||0))market.gexWalls=gj}}catch(e){}}
  }catch(e){}
  const env=market.environment||{},brief=market.dayBrief||{},clock=market.sessionClock||{},cats=market.catalysts||{};
@@ -640,8 +643,9 @@ function amDraw(b){
   x.fillStyle=up?'rgba(74,222,128,.85)':'rgba(248,113,113,.85)';
   const y1=Y(Math.max(c.o,c.c)),y2=Y(Math.min(c.o,c.c));
   x.fillRect(cx-bw/2,y1,bw,Math.max(1,y2-y1))});
- /* Webull GEX walls + IV band (shadow) */
- if(_gx&&!_gx.stale){
+ /* Webull GEX walls + IV band (shadow) — wrapped: a wall bug must
+    never blank the candles/zones already drawn. */
+ try{if(_gx&&!_gx.stale){
   if(_gx.em){x.fillStyle='rgba(167,139,250,.08)';
    x.fillRect(0,Y(b.price+_gx.em),plotW,Y(b.price-_gx.em)-Y(b.price+_gx.em));
    x.fillStyle='#a78bfa';x.font='10px Inter,sans-serif';
@@ -666,7 +670,7 @@ function amDraw(b){
    x.beginPath();x.moveTo(0,Y(_gx.flip));x.lineTo(plotW,Y(_gx.flip));x.stroke();x.setLineDash([]);
    x.fillStyle='#22d3ee';x.font='10px Inter,sans-serif';
    x.fillText('FLIP '+amPx(_gx.flip),plotW+6,Y(_gx.flip)+3)}
- }
+ }}catch(e){console.warn('GEX wall draw failed, map kept',e)}
  /* current price */
  x.strokeStyle='#e6edf3';x.setLineDash([5,4]);x.beginPath();
  x.moveTo(0,Y(b.price));x.lineTo(plotW,Y(b.price));x.stroke();x.setLineDash([]);
@@ -688,7 +692,7 @@ function amRender(){
  const inZone=near&&Math.abs(near.dist)<=b.tol;
  $('#amGlance').textContent=` ${b.sym} ${amPx(b.price)} · ${inZone?'⚡ IN ZONE: '+near.names[0]:near?'nearest zone '+amFmt(Math.abs(near.dist))+' pts away':'no zones'} · shadow`;
  $('#amMeta').textContent=`${b.sym} ${amPx(b.price)} · action window ${b.rangeLo!=null?amPx(b.rangeLo)+'–'+amPx(b.rangeHi):'—'} (median session range ${amFmt(b.medRange)} pts, n=${b.rangeN} sessions) · lookback: ${b.sessions} prior sessions · touch sample ${b.sampleN||'—'} 5m proxy bars (~11d; counts move when the window/levels roll or a fetch is partial) (target layers 20d reactions / 60d structure / 6mo landmarks pending historical pull — not yet in sample) · updated ${new Date(b.at).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'})} ET`;
- $('#amGoal').innerHTML=amGoalPath(b);amGexRender(b);
+ $('#amGoal').innerHTML=amGoalPath(b);try{amGexRender(b)}catch(e){$('#amGex').textContent='🧱 GEX walls unavailable this refresh — map unaffected.'}
  const _off=amOff(),_man=AM.offset[AM.sym]!=null;$('#amOffsetNote').textContent=_off?`${_man?'manual':'auto'} offset ${_off>=0?'+':''}${amFmt(_off)} pts — zone prices in futures terms${_man?' (Clear offset returns to auto)':''}`:'proxy prices — enter your chart price to align zone numbers';
  $('#amZones').innerHTML=b.zones.map((z,zi)=>{const zOpen=AM.open.has(amZoneKey(z));return `<div class="amZone ${z.cls}" data-zi="${zi}" role="button" tabindex="0" title="Tap for zone detail">
   <div class="top"><span><span class="px">${amPx(z.price)}</span> <b>${esc(z.label)}</b>
@@ -706,7 +710,7 @@ function amRender(){
   <span class="mut small">${esc(z.expNote)} · size capped by confidence (${Math.round(z.conf*100)}%) and your ${money(state.plan.maxRisk)} per-trade cap at ${amFmt(z.riskPts)} pts to invalidation</span></div></div>
   <div class="small mut">${zOpen?'Tap zone to close detail':'Tap zone for detail'}</div>
  </div>`}).join('')||'<p class="mut small">No zones inside the reasonable range right now — sit on hands.</p>';
- amDraw(b);
+ try{amDraw(b)}catch(e){$('#amMeta').textContent+=' · chart draw hiccup — zones above still valid, tap Retry map.';$('#amRetry').hidden=false}
 }
 function amAlerts(b){
  if(!state.alerts.enabled)return;
@@ -729,7 +733,13 @@ async function amLoadOne(sym,full){
  AM.status[sym]='loading';if(AM.sym===sym&&!AM.built[sym])amRender();
  try{await amTimeout(amFetch(sym,full),15000);
   await new Promise(r=>setTimeout(r,0));
-  const b=amBuild(sym);
+  let b=amBuild(sym);
+  if(!b){/* Proxy fetch failed/thin: seed candles fallback — thin map
+           beats blank map (labeled by sampleN in meta). */
+   try{const inst=(market?.instruments||[]).find(i=>i.symbol===sym);
+    const cs=(inst?.candles5m||[]).map(c=>Array.isArray(c)?{t:c[0],o:+c[1],h:+c[2],l:+c[3],c:+c[4],v:+c[5]||0}:c)
+     .filter(c=>isFinite(c.c));
+    if(cs.length>=50){AM.cache[sym]=cs;b=amBuild(sym)}}catch(e){}}
   if(b){AM.built[sym]=b;AM.status[sym]='ok'}
   else AM.status[sym]=AM.built[sym]?'ok':'error';
  }catch(e){AM.status[sym]=AM.built[sym]?'ok':'error'}
