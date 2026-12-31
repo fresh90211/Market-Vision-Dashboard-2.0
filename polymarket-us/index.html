@@ -19,6 +19,12 @@ button{background:#0f766e;color:#fff;border:0;padding:8px 14px;border-radius:8px
 <div class="card"><h3>Edge read (shadow, uncalibrated — no +EV claim)</h3>
 <p class="muted">Model: normal CDF of distance-to-target ÷ (recent vol estimate × √time-left). Vol prior: $35/min (labelled prior, not fitted). Edge = model − market Up price. Late-window distance, stale target after a BTC move, and thin spread/depth are the hypotheses under test vs Kalshi strikes: Polymarket gives ONE target (window-open price) so the whole book reprices around a single line — no strike ladder to pick a safer rung, but the target is known exactly and distance/time is a clean binary. Kalshi lets you buy distance (farther strike, cheaper); here distance is given, you only choose timing/side. Fees: feeCoefficient shown per market (~0.095 BTC) — check before any paper grading.</p>
 <div id="edge"></div></div>
+<h2>₿ BTC Framework (Market Vision) → Polymarket reads</h2>
+<div class="card"><div class="muted">Portable shadow layer computed live from Hyperliquid BTC 1m candles: trend/EMA, momentum, RSI, volume, POC/value, Fib swing, node distance, absorption proxy (volume vs range), Move Clock minute, confluence L/T/F/P/C. Full Market Vision BTC page (13-vote, Move Card/Clock, Absorption Meter, Footprint, Node/Value, Attack Map, Fib, Environment, News Sentiment) embedded below — same site, untouched. Paper signals only.</div>
+<div id="framework">Loading framework…</div><div id="windowreads"></div></div>
+<div class="card"><h3>Market Vision BTC page (full framework)</h3>
+<iframe src="../index.html" style="width:100%;height:900px;border:1px solid #24313d;border-radius:8px;background:#0b0f14" loading="lazy" title="Market Vision"></iframe>
+<div class="muted">If embed is slow on phone, open Market Vision directly and use BTC tab. Do not run assemble_index.py.</div></div>
 <h2>🏀🏈⚽🏒 Sports moneylines (basic list)</h2>
 <div id="sports"><div class="card">Loading…</div></div>
 <script>
@@ -80,5 +86,35 @@ async function loadAll(){
  try{await loadBTC()}catch(e){document.getElementById("btc").innerHTML="BTC load error: "+e.message}
  loadSports();
 }
+
+async function loadFramework(){
+ try{
+  const end=Date.now(),start=end-6*3600*1000;
+  const r=await fetch("https://api.hyperliquid.xyz/info",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"candleSnapshot",req:{coin:"BTC",interval:"1m",startTime:start,endTime:end}})});
+  const c=await r.json(); if(!Array.isArray(c)||c.length<30)throw new Error("candles unavailable");
+  const closes=c.map(x=>+x.c),vols=c.map(x=>+x.v),last=closes.at(-1);
+  const ema=(a,n)=>{const k=2/(n+1);return a.reduce((e,v)=>e==null?v:v*k+e*(1-k),null)};
+  const e9=ema(closes,9),e21=ema(closes,21),e50=ema(closes,50);
+  const mom15=last-closes.at(-16),mom60=last-closes.at(-61);
+  let g=0,l=0;for(let i=closes.length-14;i<closes.length;i++){const d=closes[i]-closes[i-1];d>0?g+=d:l-=d}
+  const rsi=l?100-100/(1+g/l):100;
+  const hi=Math.max(...closes),lo=Math.min(...closes),fib382=hi-0.382*(hi-lo),fib618=hi-0.618*(hi-lo);
+  const bucket={};c.forEach(x=>{const b=Math.round(+x.c/50)*50;bucket[b]=(bucket[b]||0)+ +x.v});
+  const poc=+Object.entries(bucket).sort((a,b)=>b[1]-a[1])[0][0];
+  const ranges=c.slice(-15).map(x=>+x.h-+x.l),avgRange=ranges.reduce((a,b)=>a+b)/ranges.length;
+  const vol15=vols.slice(-15).reduce((a,b)=>a+b),volPrev=vols.slice(-60,-15).reduce((a,b)=>a+b)/3;
+  const absorption=(vol15>volPrev*1.3&&avgRange<60)?"LOADED (heavy vol, small range)":"normal";
+  const minute=new Date().getMinutes(),clock=(minute>=20&&minute<=25)?"HOT :20-:25":(minute>=45?"dead :45+":"neutral");
+  const votes=[["Trend EMA9>21",e9>e21],["EMA21>50",e21>e50],["Mom15",mom15>0],["Mom60",mom60>0],["RSI>50",rsi>50],["Above POC",last>poc],["Above Fib .382",last>fib382]];
+  const bull=votes.filter(v=>v[1]).length,dir=bull>=5?"LONG bias":bull<=2?"SHORT bias":"WAIT / mixed";
+  window._fw={dir,bull,total:votes.length,last,poc};
+  document.getElementById("framework").innerHTML=`<p><b>${dir}</b> · portable votes ${bull}/${votes.length} (shadow subset, full 13-vote in embed below)<br>
+  <span class="muted">BTC perp ${fmt$(last)} · EMA9 ${fmt$(e9)} EMA21 ${fmt$(e21)} EMA50 ${fmt$(e50)} · Mom15 ${mom15>=0?"+":""}${mom15.toFixed(0)} Mom60 ${mom60>=0?"+":""}${mom60.toFixed(0)} · RSI ${rsi.toFixed(0)}<br>
+  POC/value ${fmt$(poc)} (distance ${fmt$(last-poc)}) · Fib .382 ${fmt$(fib382)} .618 ${fmt$(fib618)} · swing ${fmt$(lo)}-${fmt$(hi)}<br>
+  Absorption proxy: ${absorption} · Move Clock: ${clock} (minute :${String(minute).padStart(2,"0")}) · Confluence L ${last>poc?"✓":"·"} T ${e9>e21?"✓":"·"} F ${mom15>0?"✓":"·"} P ${vol15>volPrev?"✓":"·"} C ${rsi>45&&rsi<70?"✓":"·"}</span></p>`;
+ }catch(e){document.getElementById("framework").textContent="Framework load error: "+e.message+" (embed below still carries full BTC page)"}
+}
+const _loadAll=loadAll;loadAll=async()=>{await _loadAll();await loadFramework();
+ const fw=window._fw;if(fw)document.getElementById("windowreads").innerHTML=`<p class="muted">Window read: framework <b>${fw.dir}</b> (${fw.bull}/${fw.total}) vs each window's target distance/time/Up price in cards + edge table above. LONG bias + price above target + late window = Up read strengthens; LONG bias but below target early = needs reclaim, not chase. Shadow/uncalibrated, paper only.</p>`};
 loadAll();setInterval(loadAll,15000);
 </script></body></html>
