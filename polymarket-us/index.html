@@ -8,6 +8,12 @@ h1{font-size:26px;margin:4px 0}.sub{color:#9fb3b8;font-size:13px}
 .big{font-size:30px;font-weight:700}.up{color:#2dd4bf}.down{color:#fb923c}.muted{color:#9fb3b8;font-size:12px}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;border-bottom:1px solid #24313d;text-align:left}
 .bar{height:8px;background:#24313d;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:#2dd4bf}
+.botstats{background:linear-gradient(135deg,#13202b,#0f2a2a);border:2px solid #2dd4bf;border-radius:16px;padding:16px;margin:14px 6px;box-shadow:0 0 18px rgba(45,212,191,.18)}
+.botbal{font-size:42px;font-weight:800;color:#e8e3d5;line-height:1}.botbal small{font-size:13px;color:#9fb3b8;font-weight:600;letter-spacing:.08em}
+.statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin:14px 18px 4px}
+.stat{background:rgba(11,15,20,.55);border:1px solid #24313d;border-radius:10px;padding:10px;text-align:center}
+.stat b{display:block;font-size:20px}.stat span{font-size:11px;color:#9fb3b8;text-transform:uppercase;letter-spacing:.06em}
+.pos{color:#2dd4bf}.neg{color:#f87171}.neu{color:#e8e3d5}
 button{background:#0f766e;color:#fff;border:0;padding:8px 14px;border-radius:8px;cursor:pointer}
 </style></head><body>
 <h1>Polymarket US Monitor</h1>
@@ -212,7 +218,16 @@ function renderBot(){
  const byH={};s.forEach(e=>{byH[e.h]=byH[e.h]||{n:0,w:0,p:0};byH[e.h].n++;byH[e.h].w+=e.win?1:0;byH[e.h].p+=e.pnl});
  const byE={};s.forEach(e=>{const b=e.edge>=0.15?'edge≥15':e.edge>=0.10?'edge10-15':'edge8-10';byE[b]=byE[b]||{n:0,w:0,p:0};byE[b].n++;byE[b].w+=e.win?1:0;byE[b].p+=e.pnl});
  const fmt=o=>Object.entries(o).map(([k,v])=>`${k}: ${v.w}/${v.n} $${v.p.toFixed(2)}`).join(' · ')||'—';
- document.getElementById('botSummary').innerHTML=`<p><b>Paper balance $${bal.toFixed(2)}</b> (start $${BOT.startBankroll}, tier ${(100*tierPct(bal)).toFixed(1)}% ≈ $${Math.max(1,bal*tierPct(bal)).toFixed(2)}/trade) · P&L $${pnl.toFixed(2)} · settled ${s.length} · win ${s.length?Math.round(100*wins/s.length):0}% · open ${log.length-s.length} · today $${dayPnl(log).toFixed(2)}<br><span class="muted">By window: ${fmt(byH)}<br>By edge: ${fmt(byE)}</span></p>`;
+ const pc=pnl>0?'pos':pnl<0?'neg':'neu',tc=dayPnl(log)>0?'pos':dayPnl(log)<0?'neg':'neu';
+ document.getElementById('botSummary').innerHTML=`<div class="botstats"><div class="botbal"><small>PAPER BALANCE</small><br>$${bal.toFixed(2)}</div><div class="statgrid">
+ <div class="stat"><span>Start</span><b>$${BOT.startBankroll}</b></div>
+ <div class="stat"><span>Tier / trade</span><b>${(100*tierPct(bal)).toFixed(1)}% · $${Math.max(1,bal*tierPct(bal)).toFixed(2)}</b></div>
+ <div class="stat"><span>P&L</span><b class="${pc}">${pnl>=0?'+':''}$${pnl.toFixed(2)}</b></div>
+ <div class="stat"><span>Today</span><b class="${tc}">${dayPnl(log)>=0?'+':''}$${dayPnl(log).toFixed(2)}</b></div>
+ <div class="stat"><span>Settled</span><b>${s.length}</b></div>
+ <div class="stat"><span>Win %</span><b>${s.length?Math.round(100*wins/s.length):0}%</b></div>
+ <div class="stat"><span>Open</span><b>${log.length-s.length}</b></div></div>
+ <div class="muted" style="margin:10px 18px 0">By window: ${fmt(byH)}<br>By edge: ${fmt(byE)}</div></div>`;
  const rows=window._rank||[];
  document.getElementById('botRank').innerHTML=rows.length?`<h3>Window ranking — take best qualifying only, pass otherwise</h3><table><tr><th>#</th><th>Window/side</th><th>Price vs fair</th><th>Edge</th><th>Verdict</th></tr>${rows.slice(0,6).map((r,i)=>`<tr><td>${i+1}</td><td>${r.w.h} ${r.side} · target ${fmt$(r.w.target)} · ${r.mins.toFixed(1)}m</td><td>${(100*r.price).toFixed(0)}¢ vs ${(100*r.fair).toFixed(0)}%</td><td>${r.edge>=0?'+':''}${(100*r.edge).toFixed(1)}pts</td><td>${r.qual?'✅ QUALIFIES':'pass — '+r.reason}</td></tr>`).join('')}</table>`:'';
  document.getElementById('botLog').innerHTML=log.length?`<table><tr><th>Window</th><th>Side @price</th><th>Target / dist</th><th>Edge</th><th>Grade/node</th><th>Result</th></tr>${log.slice(-15).reverse().map(e=>`<tr><td>${e.h}<br><span class="muted">${new Date(e.entered).toLocaleTimeString()}</span></td><td>${e.side} ${(100*e.price).toFixed(0)}¢ $${e.stake}</td><td>${fmt$(e.target)}<br><span class="muted">${e.dist>=0?'+':''}${e.dist.toFixed(0)} · ${e.minsLeft}m left</span></td><td>+${(100*e.edge).toFixed(1)}pts</td><td>${e.grade||'—'} / ${e.node||e.bias||''}</td><td>${e.settled?(e.win?'✅':'❌')+' $'+e.pnl.toFixed(2)+'<br><span class="muted">'+(e.exitReason||'')+'</span>':'open'}</td></tr>`).join('')}</table>`:'<p class="muted">No paper entries yet — selective bot waits for Grade/node/edge alignment. Passing is correct.</p>';
