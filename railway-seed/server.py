@@ -63,13 +63,30 @@ def load_brief():
     b.setdefault("url", BRIEF_URL)
     return b
 
+_news_restore_at = 0
 def load_news():
-    global _news
+    global _news, _news_restore_at
     if _news is None:
         try:
             _news = json.load(open(NEWS_FILE))
         except Exception:
             _news = {"dateET": None, "headlines": []}
+    if _news.get("dateET") != today_et() and time.time() - _news_restore_at > 60:
+        # Railway restarts/redeploys wipe the ephemeral file/memory
+        # (Dec 31: seed restart-looping ~30-50s, news empty, strip fell
+        # back to stale seed headlines). Restore from the pushed
+        # news_latest.json, same pattern as GEX walls. Throttled 60s.
+        _news_restore_at = time.time()
+        try:
+            import urllib.request
+            url = ("https://fresh90211.github.io/"
+                   "Market-Vision-Dashboard-2.0/news_latest.json")
+            with urllib.request.urlopen(url, timeout=5) as r:
+                nj = json.loads(r.read())
+            if nj.get("dateET") == today_et() and nj.get("headlines"):
+                _news = nj
+        except Exception:
+            pass
     n = dict(_news)
     n["stale"] = n.get("dateET") != today_et()
     return n
