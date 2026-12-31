@@ -32,6 +32,10 @@ button{background:#0f766e;color:#fff;border:0;padding:8px 14px;border-radius:8px
 <span id="botState" class="muted"></span></p>
 <p><button onclick="exportLog('paper','csv')">Export paper log CSV</button> <button onclick="exportLog('paper','txt')">Export paper log TXT</button> <button onclick="copyLog('paper')">Copy paper log</button> <span id="paperExportMsg" class="muted"></span></p>
 <div id="botSummary">Loading…</div><div id="botRank"></div><div id="botLog"></div>
+<h3>Shadow would-be entries (logging only — no trades, gates unchanged)</h3>
+<div class="muted">Two shadow variants logged per window, first qualifying sample only, $1 hypothetical stake, settled vs spot at window end (proxy, not BRTI): <b>baseline</b> = all current gates incl. bias-agree · <b>bias-relaxed-shadow</b> = same gates with ONLY the bias-agree gate relaxed (labeled shadow; actual bot unchanged; relaxed set includes baseline qualifiers — incremental effect = relaxed-only windows). Price samples now carry grade/bias/node + pass reason for the best-edge side.</div>
+<p><button onclick="exportLog('shadow','csv')">Export shadow log CSV</button> <button onclick="exportLog('shadow','txt')">Export shadow log TXT</button> <button onclick="copyLog('shadow')">Copy shadow log</button> <button onclick="if(confirm('Clear shadow log?')){localStorage.removeItem('pm-shadow-log');renderBot()}">Clear shadow log</button> <span id="shadowExportMsg" class="muted"></span></p>
+<div id="shadowLog"></div>
 <h3>Price-behavior monitor (hypotheses, uncalibrated)</h3>
 <div class="muted">Sampling every refresh: target, spot, distance, time left, Up/Down, depth, fee. Noticed tonight: Up+Down &gt;100¢ (spread/fee baked in, e.g. 7+94=101) · hourly Up depth thin vs Down (6 vs 77 in probe) · daily depth skewed opposite · hourly shares/OI large. Buckets below test: price vs fair by time-left, distance, spread/depth thinness, stale repricing, favorite-longshot, BRTI-vs-spot gap.</div>
 <p><button onclick="exportLog('price','csv')">Export price log CSV</button> <button onclick="exportLog('price','txt')">Export price log TXT</button> <button onclick="copyLog('price')">Copy price log</button> <button onclick="exportPriceLog()">Export price log JSON</button> <span id="priceLogInfo" class="muted"></span> <span id="priceExportMsg" class="muted"></span></p><div id="priceBuckets"></div></div>
@@ -142,7 +146,7 @@ async function loadFramework(){
   Absorption proxy: ${absorption} · Move Clock: ${clock} (minute :${String(minute).padStart(2,"0")}) · Confluence L ${last>poc?"✓":"·"} T ${e9>e21?"✓":"·"} F ${mom15>0?"✓":"·"} P ${vol15>volPrev?"✓":"·"} C ${rsi>45&&rsi<70?"✓":"·"}</span></p>`;
  }catch(e){document.getElementById("framework").textContent="Framework load error: "+e.message+" (embed below still carries full BTC page)"}
 }
-const _loadAll=loadAll;loadAll=async()=>{await _loadAll();await loadFramework();
+const _loadAll=loadAll;loadAll=async()=>{await loadFramework();await _loadAll();
  const fw=window._fw;if(fw)document.getElementById("windowreads").innerHTML=`<p class="muted">Window read: framework <b>${fw.dir}</b> (${fw.bull}/${fw.total}) vs each window's target distance/time/Up price in cards + edge table above. LONG bias + price above target + late window = Up read strengthens; LONG bias but below target early = needs reclaim, not chase. Shadow/uncalibrated, paper only.</p>`};
 // ===== PAPER BOT (no orders ever from this page) =====
 const BOT={startBankroll:+(localStorage.getItem('pm-bankroll-start-v2')||50),minEdge:0.08,strongEdge:0.12,maxPrice:0.85,minPrice:0.10,minLeftFrac:0.4,dayStopPct:0.25};
@@ -155,15 +159,22 @@ function tierPct(bal){const x=bal/BOT.startBankroll;return x<1?0.05:x<1.5?0.075:
 function dayPnl(l){const today=new Date().toDateString();return l.filter(e=>e.settled&&new Date(e.end).toDateString()===today).reduce((a,e)=>a+e.pnl,0)}
 function exportPriceLog(){downloadFile('polymarket-price-log.json',localStorage.getItem('pm-price-log')||'[]','application/json')}
 function downloadFile(name,content,type){const blob=new Blob([content],{type});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
-function logRows(kind){try{return JSON.parse(localStorage.getItem(kind==='paper'?'pm-paper-log':'pm-price-log')||'[]')}catch(e){return[]}}
+function logRows(kind){try{return JSON.parse(localStorage.getItem(kind==='paper'?'pm-paper-log':kind==='shadow'?'pm-shadow-log':'pm-price-log')||'[]')}catch(e){return[]}}
 function rowsToCSV(rows){if(!rows.length)return'';const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))];const esc=v=>{if(v==null)return'';const s=typeof v==='object'?JSON.stringify(v):String(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};return [keys.join(','),...rows.map(r=>keys.map(k=>esc(r[k])).join(','))].join('\n')}
 function exportLog(kind,fmt){const rows=logRows(kind),msg=document.getElementById(kind+'ExportMsg');if(!rows.length){if(msg)msg.textContent='Log is empty — nothing to export yet.';return}const stamp=new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');if(fmt==='csv')downloadFile(`polymarket-${kind}-log-${stamp}.csv`,rowsToCSV(rows),'text/csv');else downloadFile(`polymarket-${kind}-log-${stamp}.txt`,JSON.stringify(rows,null,1),'text/plain');if(msg)msg.textContent=`Exported ${rows.length} rows as ${fmt.toUpperCase()} — send that file to Vision.`}
 async function copyLog(kind){const rows=logRows(kind),msg=document.getElementById(kind+'ExportMsg');if(!rows.length){if(msg)msg.textContent='Log is empty — nothing to copy yet.';return}const text=rowsToCSV(rows);try{await navigator.clipboard.writeText(text);if(msg)msg.textContent=`Copied ${rows.length} rows (CSV) — paste into chat for Vision.`}catch(e){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');if(msg)msg.textContent=`Copied ${rows.length} rows (CSV) — paste into chat for Vision.`}catch(e2){if(msg)msg.textContent='Copy blocked by browser — use CSV/TXT export instead.'}ta.remove()}}
 function samplePrices(){
  if(!spot||!window._windows)return;
  let log=JSON.parse(localStorage.getItem('pm-price-log')||'[]');
+ const fw=window._fw||{};
  for(const w of window._windows){if(w.up==null)continue;const mins=(new Date(w.end)-Date.now())/60000;
-  log.push({ts:Date.now(),h:w.h,slug:w.slug,target:w.target,spot,dist:+(spot-w.target).toFixed(1),minsLeft:+mins.toFixed(1),up:w.up,down:w.down,spread:+(w.up+w.down-1).toFixed(3),bidDepth:w.bidDepth,askDepth:w.askDepth,fee:w.fee,model:+cdf((spot-w.target)/(35*Math.sqrt(Math.max(mins,0.1)))).toFixed(3)});}
+  const sides=sideRows(w,false).sort((a,b)=>b.edge-a.edge),best=sides[0];
+  const relaxed=sideRows(w,true).sort((a,b)=>b.edge-a.edge)[0];
+  log.push({ts:Date.now(),h:w.h,slug:w.slug,target:w.target,spot,dist:+(spot-w.target).toFixed(1),minsLeft:+mins.toFixed(1),up:w.up,down:w.down,spread:+(w.up+w.down-1).toFixed(3),bidDepth:w.bidDepth,askDepth:w.askDepth,fee:w.fee,model:+cdf((spot-w.target)/(35*Math.sqrt(Math.max(mins,0.1)))).toFixed(3),
+   grade:fw.grade||'',bias:fw.dir||'',node:fw.node||'',bull:fw.bull??'',fwTotal:fw.total??'',
+   bestSide:best.side,bestPrice:+best.price.toFixed(3),bestFair:+best.fair.toFixed(3),bestEdge:+best.edge.toFixed(3),
+   qual:best.qual,passReason:best.qual?'QUALIFIES':best.reason,
+   biasRelaxedQual:relaxed.qual,biasRelaxedReason:relaxed.qual?'QUALIFIES (bias-relaxed shadow)':relaxed.reason});}
  localStorage.setItem('pm-price-log',JSON.stringify(log.slice(-2000)));
  renderBuckets(log);
 }
@@ -174,34 +185,55 @@ function renderBuckets(log){
   return Object.entries(o).map(([k,v])=>`${k}: n=${v.n} mkt−fair ${v.d>=0?'+':''}${(100*v.d/v.n).toFixed(1)}pts spread ${(100*v.sp/v.n).toFixed(1)}¢`).join('<br>')||'—'};
  el.innerHTML=`<div class="muted">By time left:<br>${bucket(x=>x.minsLeft<2?'late <2m':x.minsLeft<10?'mid 2-10m':'early >10m')}<br>By distance:<br>${bucket(x=>Math.abs(x.dist)<50?'near target ±$50':Math.abs(x.dist)<200?'$50-200':'far >$200')}<br>By price:<br>${bucket(x=>x.up>0.85?'favorite >85¢':x.up<0.15?'longshot <15¢':'mid 15-85¢')}</div>`;
 }
+function reasonFor(w,side,price,edge,mins,total,dist,vol,fw,relaxBias){
+ const agree=(side==='Up'&&fw.dir.includes('LONG'))||(side==='Down'&&fw.dir.includes('SHORT'));
+ if(!['5m','15m','1h'].includes(w.h))return 'window not traded ('+w.h+')';
+ if(mins<total*BOT.minLeftFrac)return 'too late in window';
+ if(Math.abs(dist)<0.5*vol)return 'distance too small vs vol';
+ if(price>BOT.maxPrice)return 'favorite >85¢ thin payout';
+ if(price<BOT.minPrice&&edge<0.20)return 'longshot <10¢';
+ if((w.bidDepth??99)<3&&(w.askDepth??99)<3)return 'depth too thin';
+ if(fw.grade==='C')return 'setup Grade C — pass';
+ if(!agree&&!relaxBias)return 'framework bias against / WAIT';
+ if(fw.node.includes('INTO WALL'))return 'node INTO WALL';
+ if(edge<BOT.minEdge)return 'edge <8pts after fees';
+ return '';
+}
+function sideRows(w,relaxBias){
+ const fw=window._fw||{dir:'WAIT',grade:'C',node:'MIDDLE/INTO WALL'};
+ const mins=(new Date(w.end)-Date.now())/60000,total=(new Date(w.end)-new Date(w.start))/60000;
+ const dist=spot-w.target,vol=35*Math.sqrt(Math.max(mins,0.1)),model=cdf(dist/vol);
+ return [['Up',w.up,model],['Down',w.down,1-model]].map(([side,price,fair])=>{
+  const fee=w.fee*price*(1-price),edge=fair-price-fee;
+  const reason=reasonFor(w,side,price,edge,mins,total,dist,vol,fw,relaxBias);
+  return {w,side,price,fair,edge,fee,mins,dist,reason,qual:!reason};
+ });
+}
 function evaluate(){
- const fw=window._fw||{dir:'WAIT',grade:'C',node:'MIDDLE/INTO WALL'},rows=[];
+ const rows=[];
  for(const w of (window._windows||[])){
   if(!['5m','15m','1h'].includes(w.h)||w.up==null)continue;
-  const mins=(new Date(w.end)-Date.now())/60000,total=(new Date(w.end)-new Date(w.start))/60000;
-  const dist=spot-w.target,vol=35*Math.sqrt(Math.max(mins,0.1)),model=cdf(dist/vol);
-  for(const [side,price,fair] of [['Up',w.up,model],['Down',w.down,1-model]]){
-   const fee=w.fee*price*(1-price),edge=fair-price-fee;let reason='';
-   const agree=(side==='Up'&&fw.dir.includes('LONG'))||(side==='Down'&&fw.dir.includes('SHORT'));
-   if(mins<total*BOT.minLeftFrac)reason='too late in window';
-   else if(Math.abs(dist)<0.5*vol)reason='distance too small vs vol';
-   else if(price>BOT.maxPrice)reason='favorite >85¢ thin payout';
-   else if(price<BOT.minPrice&&edge<0.20)reason='longshot <10¢';
-   else if((w.bidDepth??99)<3&&(w.askDepth??99)<3)reason='depth too thin';
-   else if(fw.grade==='C')reason='setup Grade C — pass';
-   else if(!agree)reason='framework bias against / WAIT';
-   else if(fw.node.includes('INTO WALL'))reason='node INTO WALL';
-   else if(edge<BOT.minEdge)reason='edge <8pts after fees';
-   rows.push({w,side,price,fair,edge,fee,mins,dist,reason,qual:!reason});
-  }
+  rows.push(...sideRows(w,false));
  }
  return rows.sort((a,b)=>b.edge-a.edge);
+}
+const shadowLog=()=>JSON.parse(localStorage.getItem('pm-shadow-log')||'[]');
+function runShadow(rows){
+ let slog=shadowLog(),changed=false;
+ for(const e of slog){if(!e.settled&&Date.now()>new Date(e.end)&&spot){const upWin=spot>=e.target;e.settled=true;e.settleSpot=spot;e.win=(e.side==='Up')===upWin;e.pnl=+(e.win?e.stakeHypo*(1-e.price)/e.price-e.feeEst:-e.stakeHypo-e.feeEst).toFixed(4);changed=true}}
+ const variants=[['baseline',rows],['bias-relaxed-shadow',(window._windows||[]).filter(w=>['5m','15m','1h'].includes(w.h)&&w.up!=null).flatMap(w=>sideRows(w,true)).sort((a,b)=>b.edge-a.edge)]];
+ for(const [variant,vrows] of variants){
+  const best=vrows.find(r=>r.qual&&!slog.some(e=>e.slug===r.w.slug&&e.variant===variant));
+  if(best){const stakeHypo=1;
+   slog.push({variant,label:variant==='baseline'?'shadow baseline (all gates)':'SHADOW bias-relaxed (bias gate relaxed, logging only)',slug:best.w.slug,h:best.w.h,side:best.side,price:best.price,target:best.w.target,spotAtEntry:spot,dist:+best.dist.toFixed(1),minsLeft:+best.mins.toFixed(1),model:+best.fair.toFixed(3),edge:+best.edge.toFixed(3),feeEst:+(stakeHypo*best.fee/Math.max(best.price,0.01)).toFixed(4),stakeHypo,bias:(window._fw||{}).dir,grade:(window._fw||{}).grade,node:(window._fw||{}).node,entered:new Date().toISOString(),end:best.w.end,settled:false});changed=true;}
+ }
+ if(changed)localStorage.setItem('pm-shadow-log',JSON.stringify(slog.slice(-600)));
 }
 function runPaperBot(){
  let log=botLog(),changed=false;
  samplePrices();
  for(const e of log){if(!e.settled&&Date.now()>new Date(e.end)&&spot){const upWin=spot>=e.target;e.settled=true;e.settleSpot=spot;e.win=(e.side==='Up')===upWin;e.pnl=e.win?e.stake*(1-e.price)/e.price-e.feeEst:-e.stake-e.feeEst;e.exitReason=e.exitReason||'settled';changed=true}}
- const rows=spot?evaluate():[];window._rank=rows;
+ const rows=spot?evaluate():[];window._rank=rows;if(spot)runShadow(rows);
  // exit/hedge open position if fair collapses
  const open=log.find(e=>!e.settled);
  if(open&&spot){const r=rows.find(x=>x.w.slug===open.slug&&x.side===open.side);
@@ -237,6 +269,10 @@ function renderBot(){
  const rows=window._rank||[];
  document.getElementById('botRank').innerHTML=rows.length?`<h3>Window ranking — take best qualifying only, pass otherwise</h3><table><tr><th>#</th><th>Window/side</th><th>Price vs fair</th><th>Edge</th><th>Verdict</th></tr>${rows.slice(0,6).map((r,i)=>`<tr><td>${i+1}</td><td>${r.w.h} ${r.side} · target ${fmt$(r.w.target)} · ${r.mins.toFixed(1)}m</td><td>${(100*r.price).toFixed(0)}¢ vs ${(100*r.fair).toFixed(0)}%</td><td>${r.edge>=0?'+':''}${(100*r.edge).toFixed(1)}pts</td><td>${r.qual?'✅ QUALIFIES':'pass — '+r.reason}</td></tr>`).join('')}</table>`:'';
  document.getElementById('botLog').innerHTML=log.length?`<table><tr><th>Window</th><th>Side @price</th><th>Target / dist</th><th>Edge</th><th>Grade/node</th><th>Result</th></tr>${log.slice(-15).reverse().map(e=>`<tr><td>${e.h}<br><span class="muted">${new Date(e.entered).toLocaleTimeString()}</span></td><td>${e.side} ${(100*e.price).toFixed(0)}¢ $${e.stake}</td><td>${fmt$(e.target)}<br><span class="muted">${e.dist>=0?'+':''}${e.dist.toFixed(0)} · ${e.minsLeft}m left</span></td><td>+${(100*e.edge).toFixed(1)}pts</td><td>${e.grade||'—'} / ${e.node||e.bias||''}</td><td>${e.settled?(e.win?'✅':'❌')+' $'+e.pnl.toFixed(2)+'<br><span class="muted">'+(e.exitReason||'')+'</span>':'open'}</td></tr>`).join('')}</table>`:'<p class="muted">No paper entries yet — selective bot waits for Grade/node/edge alignment. Passing is correct.</p>';
+ const slog=shadowLog(),ss=slog.filter(e=>e.settled);
+ const byV={};ss.forEach(e=>{byV[e.variant]=byV[e.variant]||{n:0,w:0,p:0};byV[e.variant].n++;byV[e.variant].w+=e.win?1:0;byV[e.variant].p+=e.pnl});
+ const openByV={};slog.filter(e=>!e.settled).forEach(e=>openByV[e.variant]=(openByV[e.variant]||0)+1);
+ document.getElementById('shadowLog').innerHTML=`<div class="muted">Shadow settled: ${Object.entries(byV).map(([k,v])=>`${k}: ${v.w}/${v.n} $${v.p.toFixed(2)} ($1 hypo)`).join(' · ')||'none yet'} · open: ${Object.entries(openByV).map(([k,v])=>k+' '+v).join(' · ')||'0'}</div>`+(slog.length?`<table><tr><th>Variant</th><th>Window/side</th><th>Price/edge</th><th>Grade/bias/node</th><th>Result</th></tr>${slog.slice(-10).reverse().map(e=>`<tr><td>${e.variant}</td><td>${e.h} ${e.side}<br><span class="muted">${new Date(e.entered).toLocaleTimeString()}</span></td><td>${(100*e.price).toFixed(0)}¢ · +${(100*e.edge).toFixed(1)}pts</td><td>${e.grade||'—'} / ${e.bias||''} / ${e.node||''}</td><td>${e.settled?(e.win?'✅':'❌')+' $'+e.pnl.toFixed(2):'open'}</td></tr>`).join('')}</table>`:'<p class="muted">No shadow would-be entries yet.</p>');
 }
 loadAll();setInterval(loadAll,15000);
 </script></body></html>
