@@ -1,0 +1,24 @@
+{
+  "name": "Market Vision",
+  "short_name": "Market Vision",
+  "description": "Market Vision Dashboard \u2014 see the market clearly, trade with a plan.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#0a0e14",
+  "theme_color": "#0a0e14",
+  "icons": [
+    {
+      "src": "https://marketvision.up.railway.app/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "https://marketvision.up.railway.app/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
