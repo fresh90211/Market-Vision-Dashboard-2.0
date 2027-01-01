@@ -1,0 +1,399 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market Vision Report Card — 2026-12-31</title><style>
+:root{--bg:#0b0f14;--surface:#131a22;--mut:#8a97a5;--txt:#e8eef4;--acc:#2dd4bf;--up:#34d399;--dn:#f87171;--warn:#fbbf24}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 -apple-system,"Segoe UI",Roboto,sans-serif;padding:16px;max-width:980px;margin:auto}
+h1{font-size:26px;margin:4px 0}h2{font-size:19px;margin:26px 0 8px;color:var(--acc)}h3{margin:0 0 8px}
+.card{background:var(--surface);border:1px solid #22303d;border-radius:12px;padding:14px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px 6px;border-bottom:1px solid #22303d;text-align:left}
+.up{color:var(--up)}.dn{color:var(--dn)}.mut{color:var(--mut);font-size:13px}
+.big{font-size:34px;font-weight:700}.tag{padding:1px 8px;border-radius:99px;background:#22303d;font-size:12px}
+.tag.chop{background:#3a2f12;color:var(--warn)}.tag.solid{background:#0f2f28;color:var(--acc)}
+a{color:var(--acc)}.scroll{overflow-x:auto}</style></head><body>
+<p class="mut"><a href="../">← Market Vision Dashboard</a> · <a href="./">Report Card archive</a></p>
+<h1>Market Vision Report Card — 2026-12-31</h1>
+<p class="mut">Replay reconstruction: the same engine logic as the live page, re-run minute-by-minute over the day's Hyperliquid xyz index-perp proxy candles (ES = xyz:SP500, NQ = XYZ100 — <b>proxies, not CME prints</b>). Replay-at-close is the design: immune to push stalls. Analysis only — nothing places trades. Grades uncalibrated.</p>
+<div class="grid">
+<div class="card"><div class="mut">Signals fired (episodes)</div><div class="big">66</div>
+<p>33 target hits · hit rate <b>50%</b></p>
+<p class="mut">Avg MFE +14.36 pts · avg adverse -14.8 pts · by grade: A: 13/16 · B: 14/36 · C: 6/14</p></div>
+<div class="card"><div class="mut">Environment arc (replayed)</div><div class="big">23 → 21</div>
+<p class="mut">Range -9 to 23. Tape/breadth votes neutral in replay (no historical Finnhub tape) — arc is macro/overnight/structure only.</p></div>
+</div>
+<h2>Sentiment recap</h2><div class="card"><p>Environment (replayed, tape/breadth votes neutral — no historical Finnhub tape) ran 23 at the open to 21 at the close (range -9 to 23). ES ranged 101 pts and closed above VWAP; NQ ranged 495 pts. 66 directional signal episodes fired; 33 hit target (50%), average max favorable excursion 14.36 pts vs average adverse 14.8 pts. Best: NQ SHORT SCALP OK 10:46 AM ran +100 pts (target hit). Weakest: NQ LONG SCALP OK 3:45 PM went -65 adverse vs +0 favorable (invalidated) — graded honestly, not hidden.</p></div>
+<h2>Signal episodes</h2><p class="mut">Episode rule: a directional signal (LONG/SHORT SCALP OK or TREND LONG/SHORT) opens an episode; same-direction re-fires merge into it until the signal has been clear (WAIT/NO TRADE) for at least 5 consecutive minutes or flips direction — 1-minute flicker does not inflate the count. Entry/target/invalidation are from the first minute. MFE/MAE tracked on 1m candles until target, invalidation, or 4:00 PM close; both touched in one candle counts as invalidated (conservative).</p>
+<div class="card scroll"><table><tr><th>Time ET</th><th>Sym</th><th>Signal</th><th>Grade</th><th>Entry</th><th>Target</th><th>Invalid.</th><th>MFE</th><th>MAE</th><th>Dur.</th><th>Outcome</th><th>Node tag (shadow)</th><th>Value tag (shadow)</th><th>A1 (shadow)</th></tr><tr><td>9:30 AM</td><td>ES</td>
+    <td class="up">TREND LONG</td><td>B</td>
+    <td>7310.6</td><td>7320.6</td><td>7303.7</td>
+    <td class="up">+0.9</td><td class="dn">-7.9</td><td>1m</td>
+    <td>invalidated 9:31 AM</td><td>INTO WALL</td><td>VALUE BUILDING</td><td>—</td></tr><tr><td>9:30 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27484</td><td>27509</td><td>27436</td>
+    <td class="up">+6</td><td class="dn">-59</td><td>3m</td>
+    <td>invalidated 9:33 AM</td><td>MIDDLE</td><td>VALUE BUILDING</td><td>—</td></tr><tr><td>9:32 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7302.4</td><td>7292.4</td><td>7309.7</td>
+    <td class="up">+10.1</td><td class="dn">-0</td><td>2m</td>
+    <td>target hit 9:34 AM</td><td>AT NODE</td><td>VALUE BUILDING</td><td>—</td></tr><tr><td>9:34 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27390</td><td>27365</td><td>27408</td>
+    <td class="up">+40</td><td class="dn">-11</td><td>1m</td>
+    <td>target hit 9:35 AM</td><td>INTO WALL</td><td>VALUE BUILDING</td><td>—</td></tr><tr><td>9:42 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27344</td><td>27369</td><td>27393</td>
+    <td class="up">+16</td><td class="dn">-5</td><td>1m</td>
+    <td>invalidated 9:43 AM</td><td>INTO WALL</td><td>VALUE BUILDING</td><td>—</td></tr><tr><td>9:44 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27320</td><td>27295</td><td>27331</td>
+    <td class="up">+21</td><td class="dn">-14</td><td>1m</td>
+    <td>invalidated 9:45 AM</td><td>AT NODE</td><td>VALUE BUILDING</td><td>—</td></tr><tr><td>9:46 AM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7286.9</td><td>7296.9</td><td>7282.3</td>
+    <td class="up">+0</td><td class="dn">-5.6</td><td>2m</td>
+    <td>invalidated 9:48 AM</td><td>AT NODE</td><td>VALUE BUILDING</td><td>—</td></tr><tr><td>9:46 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27372</td><td>27397</td><td>27315</td>
+    <td class="up">+0</td><td class="dn">-57</td><td>7m</td>
+    <td>invalidated 9:53 AM</td><td>AT NODE</td><td>VALUE BUILDING</td><td>—</td></tr><tr><td>9:55 AM</td><td>ES</td>
+    <td class="dn">TREND SHORT</td><td>A</td>
+    <td>7282.1</td><td>7272.1</td><td>7288.3</td>
+    <td class="up">+0</td><td class="dn">-8.5</td><td>1m</td>
+    <td>invalidated 9:56 AM</td><td>INTO WALL</td><td>VALUE BUILDING</td><td>—</td></tr><tr><td>9:56 AM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>7290.6</td><td>7300.6</td><td>7282.3</td>
+    <td class="up">+11.5</td><td class="dn">-3.5</td><td>3m</td>
+    <td>target hit 9:59 AM</td><td>AT NODE</td><td>VALUE BUILDING</td><td>—</td></tr><tr><td>9:56 AM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>27383</td><td>27408</td><td>27367.95</td>
+    <td class="up">+9</td><td class="dn">-24</td><td>1m</td>
+    <td>invalidated 9:57 AM</td><td>INTO WALL</td><td>VALUE BUILDING</td><td>—</td></tr><tr><td>10:18 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7285.2</td><td>7275.2</td><td>7288.3</td>
+    <td class="up">+12.2</td><td class="dn">-2.5</td><td>6m</td>
+    <td>target hit 10:24 AM</td><td>AT NODE</td><td>PRICE ALONE</td><td>—</td></tr><tr><td>10:18 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>27339</td><td>27314</td><td>27388.9</td>
+    <td class="up">+29</td><td class="dn">-9</td><td>4m</td>
+    <td>target hit 10:22 AM</td><td>CLEAR RUNWAY</td><td>PRICE ALONE</td><td>—</td></tr><tr><td>10:31 AM</td><td>ES</td>
+    <td class="dn">TREND SHORT</td><td>A</td>
+    <td>7276</td><td>7266</td><td>7281.1</td>
+    <td class="up">+10.4</td><td class="dn">-0.3</td><td>4m</td>
+    <td>target hit 10:35 AM</td><td>AT NODE</td><td>PRICE ALONE</td><td>—</td></tr><tr><td>10:46 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7257.9</td><td>7239.6</td><td>7278</td>
+    <td class="up">+19.9</td><td class="dn">-5.7</td><td>42m</td>
+    <td>target hit 11:28 AM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>10:46 AM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>27214</td><td>27126</td><td>27308</td>
+    <td class="up">+100</td><td class="dn">-33</td><td>42m</td>
+    <td>target hit 11:28 AM</td><td>MIDDLE</td><td>PRICE ALONE</td><td>—</td></tr><tr><td>10:57 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7257.5</td><td>7239.6</td><td>7278</td>
+    <td class="up">+19.5</td><td class="dn">-4.5</td><td>31m</td>
+    <td>target hit 11:28 AM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>11:07 AM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7253.8</td><td>7239.6</td><td>7278</td>
+    <td class="up">+15.8</td><td class="dn">-2.3</td><td>21m</td>
+    <td>target hit 11:28 AM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>11:35 AM</td><td>ES</td>
+    <td class="dn">TREND SHORT</td><td>A</td>
+    <td>7237.5</td><td>7227.5</td><td>7253</td>
+    <td class="up">+10.3</td><td class="dn">-7.3</td><td>59m</td>
+    <td>target hit 12:34 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>11:35 AM</td><td>NQ</td>
+    <td class="dn">TREND SHORT</td><td>A</td>
+    <td>27110</td><td>27085</td><td>27208</td>
+    <td class="up">+29</td><td class="dn">-43</td><td>44m</td>
+    <td>target hit 12:19 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>12:02 PM</td><td>ES</td>
+    <td class="dn">TREND SHORT</td><td>A</td>
+    <td>7241.7</td><td>7231.7</td><td>7253</td>
+    <td class="up">+10.3</td><td class="dn">-1.9</td><td>12m</td>
+    <td>target hit 12:14 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>12:15 PM</td><td>NQ</td>
+    <td class="dn">TREND SHORT</td><td>C</td>
+    <td>27098</td><td>27073</td><td>27108</td>
+    <td class="up">+17</td><td class="dn">-18</td><td>6m</td>
+    <td>invalidated 12:21 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>12:16 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>C</td>
+    <td>27096</td><td>27121</td><td>27107</td>
+    <td class="up">+5</td><td class="dn">-2</td><td>1m</td>
+    <td>invalidated 12:17 PM</td><td>MIDDLE</td><td>PRICE ALONE</td><td>—</td></tr><tr><td>12:19 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>C</td>
+    <td>27084</td><td>27059</td><td>27108</td>
+    <td class="up">+0</td><td class="dn">-32</td><td>2m</td>
+    <td>invalidated 12:21 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>12:32 PM</td><td>ES</td>
+    <td class="dn">TREND SHORT</td><td>A</td>
+    <td>7230.3</td><td>7220.3</td><td>7253</td>
+    <td class="up">+12</td><td class="dn">-0.8</td><td>10m</td>
+    <td>target hit 12:42 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>12:32 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>C</td>
+    <td>27094</td><td>27069</td><td>27120</td>
+    <td class="up">+29</td><td class="dn">-6</td><td>4m</td>
+    <td>target hit 12:36 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>1:02 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27093</td><td>27118</td><td>27074</td>
+    <td class="up">+15</td><td class="dn">-19</td><td>7m</td>
+    <td>invalidated 1:09 PM</td><td>MIDDLE</td><td>VALUE MOVING DOWN</td><td>—</td></tr><tr><td>1:30 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>C</td>
+    <td>7234.4</td><td>7244.4</td><td>7222</td>
+    <td class="up">+10.1</td><td class="dn">-2.3</td><td>37m</td>
+    <td>target hit 2:07 PM</td><td>MIDDLE</td><td>VALUE MOVING UP</td><td>—</td></tr><tr><td>1:30 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27115</td><td>27140</td><td>27092</td>
+    <td class="up">+32</td><td class="dn">-10</td><td>2m</td>
+    <td>target hit 1:32 PM</td><td>MIDDLE</td><td>VALUE MOVING UP</td><td>—</td></tr><tr><td>1:36 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7240.3</td><td>7230.3</td><td>7240.3</td>
+    <td class="up">+1.7</td><td class="dn">-0.6</td><td>1m</td>
+    <td>invalidated 1:37 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>1:36 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27139</td><td>27114</td><td>27137</td>
+    <td class="up">+11</td><td class="dn">-5</td><td>1m</td>
+    <td>invalidated 1:37 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>1:50 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>C</td>
+    <td>27111</td><td>27086</td><td>27125</td>
+    <td class="up">+8</td><td class="dn">-16</td><td>5m</td>
+    <td>invalidated 1:55 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>1:51 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7233.9</td><td>7223.9</td><td>7239.7</td>
+    <td class="up">+1.8</td><td class="dn">-7.5</td><td>12m</td>
+    <td>invalidated 2:03 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>1:59 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7232.4</td><td>7222.4</td><td>7253</td>
+    <td class="up">+0.3</td><td class="dn">-21.9</td><td>72m</td>
+    <td>invalidated 3:11 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>1:59 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27094</td><td>27069</td><td>27108</td>
+    <td class="up">+0</td><td class="dn">-28</td><td>1m</td>
+    <td>invalidated 2:00 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>2:06 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7241.7</td><td>7251.7</td><td>7222</td>
+    <td class="up">+10.1</td><td class="dn">-6</td><td>61m</td>
+    <td>target hit 3:07 PM</td><td>MIDDLE</td><td>VALUE MOVING UP</td><td>—</td></tr><tr><td>2:07 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27160</td><td>27185</td><td>27092</td>
+    <td class="up">+28</td><td class="dn">-37</td><td>46m</td>
+    <td>target hit 2:53 PM</td><td>MIDDLE</td><td>VALUE MOVING UP</td><td>—</td></tr><tr><td>2:10 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>A</td>
+    <td>7245</td><td>7235</td><td>7253</td>
+    <td class="up">+9.3</td><td class="dn">-9.3</td><td>61m</td>
+    <td>invalidated 3:11 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>2:15 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27138</td><td>27113</td><td>27156</td>
+    <td class="up">+0</td><td class="dn">-18</td><td>3m</td>
+    <td>invalidated 2:18 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>2:22 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27161</td><td>27186</td><td>27144</td>
+    <td class="up">+0</td><td class="dn">-22</td><td>6m</td>
+    <td>invalidated 2:28 PM</td><td>MIDDLE</td><td>VALUE MOVING UP</td><td>—</td></tr><tr><td>2:28 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27139</td><td>27114</td><td>27160</td>
+    <td class="up">+16</td><td class="dn">-24</td><td>19m</td>
+    <td>invalidated 2:47 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>2:40 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7237.8</td><td>7247.8</td><td>7222</td>
+    <td class="up">+10.4</td><td class="dn">-0.1</td><td>13m</td>
+    <td>target hit 2:53 PM</td><td>MIDDLE</td><td>VALUE STEADY</td><td>—</td></tr><tr><td>2:40 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27129</td><td>27154</td><td>27092</td>
+    <td class="up">+27</td><td class="dn">-0</td><td>3m</td>
+    <td>target hit 2:43 PM</td><td>MIDDLE</td><td>VALUE STEADY</td><td>—</td></tr><tr><td>2:47 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27163</td><td>27188</td><td>27124</td>
+    <td class="up">+25</td><td class="dn">-13</td><td>6m</td>
+    <td>target hit 2:53 PM</td><td>MIDDLE</td><td>VALUE STEADY</td><td>—</td></tr><tr><td>2:50 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7242.7</td><td>7232.7</td><td>7246</td>
+    <td class="up">+0.7</td><td class="dn">-3.4</td><td>2m</td>
+    <td>invalidated 2:52 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>2:53 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>A</td>
+    <td>7248.2</td><td>7258.2</td><td>7240.4</td>
+    <td class="up">+12.3</td><td class="dn">-1.1</td><td>24m</td>
+    <td>target hit 3:17 PM</td><td>MIDDLE</td><td>VALUE STEADY</td><td>—</td></tr><tr><td>3:05 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7249.6</td><td>7239.6</td><td>7252.7</td>
+    <td class="up">+0.6</td><td class="dn">-4.7</td><td>6m</td>
+    <td>invalidated 3:11 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>3:07 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7251.8</td><td>7261.8</td><td>7245.2</td>
+    <td class="up">+11.3</td><td class="dn">-2.3</td><td>11m</td>
+    <td>target hit 3:18 PM</td><td>MIDDLE</td><td>VALUE MOVING UP</td><td>—</td></tr><tr><td>3:07 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>C</td>
+    <td>27212</td><td>27237</td><td>27192</td>
+    <td class="up">+25</td><td class="dn">-10</td><td>5m</td>
+    <td>target hit 3:12 PM</td><td>MIDDLE</td><td>VALUE MOVING UP</td><td>—</td></tr><tr><td>3:08 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7251.6</td><td>7241.6</td><td>7252.7</td>
+    <td class="up">+2.1</td><td class="dn">-2.7</td><td>3m</td>
+    <td>invalidated 3:11 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>3:08 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>C</td>
+    <td>27209</td><td>27184</td><td>27253.73</td>
+    <td class="up">+2</td><td class="dn">-55</td><td>9m</td>
+    <td>invalidated 3:17 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>3:09 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>C</td>
+    <td>27217</td><td>27242</td><td>27192</td>
+    <td class="up">+28</td><td class="dn">-10</td><td>6m</td>
+    <td>target hit 3:15 PM</td><td>MIDDLE</td><td>VALUE MOVING UP</td><td>—</td></tr><tr><td>3:10 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>C</td>
+    <td>27213</td><td>27188</td><td>27253.72</td>
+    <td class="up">+0</td><td class="dn">-51</td><td>7m</td>
+    <td>invalidated 3:17 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>3:11 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7253.8</td><td>7263.8</td><td>7249.18</td>
+    <td class="up">+10</td><td class="dn">-0.9</td><td>11m</td>
+    <td>target hit 3:22 PM</td><td>MIDDLE</td><td>VALUE MOVING UP</td><td>—</td></tr><tr><td>3:11 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27231</td><td>27256</td><td>27192</td>
+    <td class="up">+33</td><td class="dn">-4</td><td>6m</td>
+    <td>target hit 3:17 PM</td><td>MIDDLE</td><td>VALUE MOVING UP</td><td>—</td></tr><tr><td>3:29 PM</td><td>ES</td>
+    <td class="up">TREND LONG</td><td>B</td>
+    <td>7262</td><td>7272</td><td>7249.57</td>
+    <td class="up">+0.6</td><td class="dn">-13</td><td>20m</td>
+    <td>invalidated 3:49 PM</td><td>MIDDLE</td><td>PRICE ALONE</td><td>—</td></tr><tr><td>3:43 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>C</td>
+    <td>27227</td><td>27202</td><td>27253.88</td>
+    <td class="up">+25</td><td class="dn">-12</td><td>6m</td>
+    <td>target hit 3:49 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>3:45 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>C</td>
+    <td>27231</td><td>27256</td><td>27192</td>
+    <td class="up">+0</td><td class="dn">-65</td><td>5m</td>
+    <td>invalidated 3:50 PM</td><td>MIDDLE</td><td>BREAKOUT OFF</td><td>—</td></tr><tr><td>3:46 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>C</td>
+    <td>27220</td><td>27195</td><td>27253.84</td>
+    <td class="up">+54</td><td class="dn">-9</td><td>4m</td>
+    <td>target hit 3:50 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>3:47 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>C</td>
+    <td>27221</td><td>27246</td><td>27192</td>
+    <td class="up">+4</td><td class="dn">-55</td><td>3m</td>
+    <td>invalidated 3:50 PM</td><td>MIDDLE</td><td>BREAKOUT OFF</td><td>—</td></tr><tr><td>3:49 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7249.4</td><td>7239.4</td><td>7253</td>
+    <td class="up">+6.6</td><td class="dn">-6.9</td><td>5m</td>
+    <td>invalidated 3:54 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>3:50 PM</td><td>NQ</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>27169</td><td>27144</td><td>27208</td>
+    <td class="up">+10</td><td class="dn">-57</td><td>4m</td>
+    <td>invalidated 3:54 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>3:53 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7249.2</td><td>7259.2</td><td>7243.1</td>
+    <td class="up">+15.1</td><td class="dn">-0</td><td>2m</td>
+    <td>target hit 3:55 PM</td><td>MIDDLE</td><td>BREAKOUT OFF</td><td>—</td></tr><tr><td>3:54 PM</td><td>ES</td>
+    <td class="dn">SHORT SCALP OK</td><td>B</td>
+    <td>7256.3</td><td>7246.3</td><td>7252</td>
+    <td class="up">+2.8</td><td class="dn">-8</td><td>1m</td>
+    <td>invalidated 3:55 PM</td><td>MIDDLE</td><td>ACCEPTANCE</td><td>—</td></tr><tr><td>3:54 PM</td><td>NQ</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>27225</td><td>27250</td><td>27168</td>
+    <td class="up">+55</td><td class="dn">-0</td><td>1m</td>
+    <td>target hit 3:55 PM</td><td>MIDDLE</td><td>VALUE STEADY</td><td>—</td></tr><tr><td>3:55 PM</td><td>ES</td>
+    <td class="up">LONG SCALP OK</td><td>B</td>
+    <td>7254.1</td><td>7264.1</td><td>7246.9</td>
+    <td class="up">+10.2</td><td class="dn">-2</td><td>4m</td>
+    <td>target hit 3:59 PM</td><td>MIDDLE</td><td>BREAKOUT OFF</td><td>—</td></tr></table></div>
+<h2>Three longest moves</h2><p class="mut">Zigzag swings on 1m closes; a swing ends when price reverses by the threshold (ES 10 pts, NQ 48.5 pts = max(10/30, 0.25× ORB range)). Mechanical, no lookahead dressing — the final swing is only confirmed at the close.</p>
+<div class="grid"><div class="card"><h3>ES</h3><table><tr><td>#1</td>
+    <td class="dn">▼ Down</td><td>9:30 AM → 9:44 AM</td>
+    <td>32.3 pts</td><td>14 min</td><td>7310.6 → 7278.3</td></tr><tr><td>#2</td>
+    <td class="dn">▼ Down</td><td>10:27 AM → 12:53 PM</td>
+    <td>66.2 pts</td><td>146 min</td><td>7283.9 → 7217.7</td></tr><tr><td>#3</td>
+    <td class="up">▲ Up</td><td>1:59 PM → 3:22 PM</td>
+    <td>31.4 pts</td><td>83 min</td><td>7232.4 → 7263.8</td></tr></table></div>
+<div class="card"><h3>NQ</h3><table><tr><td>#1</td>
+    <td class="dn">▼ Down</td><td>9:30 AM → 9:44 AM</td>
+    <td>164 pts</td><td>14 min</td><td>27484 → 27320</td></tr><tr><td>#2</td>
+    <td class="dn">▼ Down</td><td>9:59 AM → 12:19 PM</td>
+    <td>341 pts</td><td>140 min</td><td>27425 → 27084</td></tr><tr><td>#3</td>
+    <td class="up">▲ Up</td><td>1:59 PM → 3:22 PM</td>
+    <td>177 pts</td><td>83 min</td><td>27094 → 27271</td></tr></table></div></div>
+<h2>ORB — and the rest of the day</h2><div class="grid"><div class="card"><h3>ES ORB 9:30–9:45 ET</h3>
+    <p>High <b>7316.6</b> · Low <b>7278.1</b> · Range <b>38.5 pts</b></p>
+    <p>completed down — 1× range extension reached at 11:29 AM ET. Extension beyond 1× is still tracked below, but the ORB play itself is finished — don't chase it as an ORB trade.</p><p class="mut">State: ORB COMPLETE DOWN — PLAYED OUT · DONE · max extension 1.62× · retest: no retest yet — price has not come back to the broken ORB low</p></div><div class="card"><h3>NQ ORB 9:30–9:45 ET</h3>
+    <p>High <b>27514</b> · Low <b>27320</b> · Range <b>194 pts</b></p>
+    <p>completed down — 1× range extension reached at 11:29 AM ET. Extension beyond 1× is still tracked below, but the ORB play itself is finished — don't chase it as an ORB trade.</p><p class="mut">State: ORB COMPLETE DOWN — PLAYED OUT · DONE · max extension 1.55× · retest: no retest yet — price has not come back to the broken ORB low</p></div></div>
+<h2>Day stats & session phases</h2><div class="grid"><div class="card"><h3>ES day (proxy)</h3>
+    <p>Open 7307.7 → Close 7263.9 · Range <b>101 pts</b></p>
+    <p>High 7316.6 (9:30 AM) · Low 7215.6 (12:54 PM)</p>
+    <p>VWAP 7252.81 · close +11.09 vs VWAP</p>
+    <table><tr><td>First hour 9:30–10:30</td><td class="dn">-29.1</td><td>range 44</td></tr><tr><td>Mid-morning 10:30–12:00</td><td class="dn">-37.4</td><td>range 46.4</td></tr><tr><td>Lunch 12:00–1:00</td><td class="dn">-6.6</td><td>range 29.2</td></tr><tr><td>Afternoon 1:00–3:00</td><td class="up">+12.1</td><td>range 27.5</td></tr><tr><td>Power hour 3:00–4:00</td><td class="up">+16.8</td><td>range 21.5</td></tr></table></div><div class="card"><h3>NQ day (proxy)</h3>
+    <p>Open 27462 → Close 27261 · Range <b>495 pts</b></p>
+    <p>High 27514 (9:30 AM) · Low 27019 (12:43 PM)</p>
+    <p>VWAP 27245.37 · close +15.63 vs VWAP</p>
+    <table><tr><td>First hour 9:30–10:30</td><td class="dn">-169</td><td>range 244</td></tr><tr><td>Mid-morning 10:30–12:00</td><td class="dn">-167</td><td>range 214</td></tr><tr><td>Lunch 12:00–1:00</td><td class="dn">-23</td><td>range 134</td></tr><tr><td>Afternoon 1:00–3:00</td><td class="up">+90</td><td>range 157</td></tr><tr><td>Power hour 3:00–4:00</td><td class="up">+71</td><td>range 121</td></tr></table></div></div>
+<h2>Chop vs solid-move windows</h2><p class="mut">30-min windows. Efficiency = |net move| ÷ path travelled. Chop = efficiency &lt; 0.18 and range &lt; 0.9× ORB range. Solid = efficiency ≥ 0.35 and |net| ≥ 0.5× ORB range.</p>
+<div class="grid"><div class="card scroll"><h3>ES</h3><table><tr><th>Window ET</th><th>Net</th><th>Range</th><th>Eff.</th><th>Kind</th></tr><tr><td>9:30 AM–10:00 AM</td>
+    <td class="dn">-7.6</td><td>41.6</td><td>0.07</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>10:00 AM–10:30 AM</td>
+    <td class="dn">-19.7</td><td>27.4</td><td>0.24</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>10:30 AM–11:00 AM</td>
+    <td class="dn">-18.6</td><td>25.8</td><td>0.32</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>11:00 AM–11:30 AM</td>
+    <td class="dn">-23.8</td><td>25.7</td><td>0.58</td>
+    <td><span class="tag solid">solid move</span></td></tr><tr><td>11:30 AM–12:00 PM</td>
+    <td class="up">+5.1</td><td>10.3</td><td>0.11</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>12:00 PM–12:30 PM</td>
+    <td class="dn">-6.4</td><td>16.6</td><td>0.13</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>12:30 PM–1:00 PM</td>
+    <td class="up">+1.5</td><td>20.8</td><td>0.03</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>1:00 PM–1:30 PM</td>
+    <td class="dn">-5.8</td><td>12.5</td><td>0.16</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>1:30 PM–2:00 PM</td>
+    <td class="up">+3.4</td><td>16.1</td><td>0.07</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>2:00 PM–2:30 PM</td>
+    <td class="up">+10.2</td><td>14.9</td><td>0.29</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>2:30 PM–3:00 PM</td>
+    <td class="up">+5</td><td>14.3</td><td>0.13</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>3:00 PM–3:30 PM</td>
+    <td class="up">+14.9</td><td>17.2</td><td>0.41</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>3:30 PM–4:00 PM</td>
+    <td class="up">+2.2</td><td>21.5</td><td>0.04</td>
+    <td><span class="tag chop">chop</span></td></tr></table></div>
+<div class="card scroll"><h3>NQ</h3><table><tr><th>Window ET</th><th>Net</th><th>Range</th><th>Eff.</th><th>Kind</th></tr><tr><td>9:30 AM–10:00 AM</td>
+    <td class="dn">-37</td><td>215</td><td>0.06</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>10:00 AM–10:30 AM</td>
+    <td class="dn">-131</td><td>154</td><td>0.33</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>10:30 AM–11:00 AM</td>
+    <td class="dn">-66</td><td>104</td><td>0.26</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>11:00 AM–11:30 AM</td>
+    <td class="dn">-121</td><td>129</td><td>0.5</td>
+    <td><span class="tag solid">solid move</span></td></tr><tr><td>11:30 AM–12:00 PM</td>
+    <td class="up">+22</td><td>60</td><td>0.1</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>12:00 PM–12:30 PM</td>
+    <td class="dn">-10</td><td>72</td><td>0.04</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>12:30 PM–1:00 PM</td>
+    <td class="dn">-14</td><td>98</td><td>0.06</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>1:00 PM–1:30 PM</td>
+    <td class="dn">-12</td><td>57</td><td>0.07</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>1:30 PM–2:00 PM</td>
+    <td class="up">+6</td><td>75</td><td>0.02</td>
+    <td><span class="tag chop">chop</span></td></tr><tr><td>2:00 PM–2:30 PM</td>
+    <td class="up">+52</td><td>71</td><td>0.27</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>2:30 PM–3:00 PM</td>
+    <td class="up">+47</td><td>85</td><td>0.24</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>3:00 PM–3:30 PM</td>
+    <td class="up">+77</td><td>81</td><td>0.38</td>
+    <td><span class="tag ">mixed</span></td></tr><tr><td>3:30 PM–4:00 PM</td>
+    <td class="dn">-4</td><td>121</td><td>0.02</td>
+    <td><span class="tag chop">chop</span></td></tr></table></div></div>
+<h2>MOC imbalance — 2026-12-31</h2><div class="card"><p><b>No capture</b> for this session (checked moc_log / moc_state / seed payload). Print window 3:50 PM ET · flat-by 3:55–3:56 PM ET. No MOC capture recorded for this session in moc_log/moc_state/seed — labeled no-capture, not omitted. Nothing invented.</p></div>
+<h2>Node-warning tag evidence — graded by tag (shadow)</h2><div class="card">
+<p class="mut">Attack Map node tag at episode entry (zones from 5m proxy candles up to the session open, no lookahead): AT NODE / INTO WALL / MIDDLE / CLEAR RUNWAY. Warning context only — no vote/grade/size effect until this evidence earns one. Small sample: read hit rates as anecdotes, not proof.</p>
+<table><tr><th>Tag</th><th>Episodes</th><th>Hits</th><th>Hit rate</th><th>Avg MFE</th><th>Avg MAE</th></tr><tr><td>AT_NODE</td><td>7</td><td>4</td><td>57.14%</td><td class="up">+9.31</td><td class="dn">-11.84</td></tr><tr><td>INTO_WALL</td><td>5</td><td>1</td><td>20%</td><td class="up">+13.18</td><td class="dn">-11.28</td></tr><tr><td>MIDDLE</td><td>53</td><td>27</td><td>50.94%</td><td class="up">+14.86</td><td class="dn">-15.63</td></tr><tr><td>CLEAR_RUNWAY</td><td>1</td><td>1</td><td>100%</td><td class="up">+29</td><td class="dn">-9</td></tr></table>
+</div>
+<h2>Value-migration tag evidence — graded by tag (shadow)</h2><div class="card">
+<p class="mut">Value tag at episode entry from proxy 1m replay candles (rolling 45m POC vs prior window; exact CME history is not archived server-side, so replay is proxy-labeled): VALUE MOVING UP/DOWN / PRICE ALONE / ACCEPTANCE / BREAKOUT OFF / VALUE STEADY / BUILDING. "Don't count the touches" — context only, no vote/grade/size effect until evidence earns one. Cross-tab with node tag comes after enough episodes. Small sample: anecdotes, not proof.</p>
+<table><tr><th>Tag</th><th>Episodes</th><th>Hits</th><th>Hit rate</th><th>Avg MFE</th><th>Avg MAE</th></tr><tr><td>VALUE_MOVING_UP</td><td>10</td><td>9</td><td>90%</td><td class="up">+18.75</td><td class="dn">-10.45</td></tr><tr><td>VALUE_MOVING_DOWN</td><td>1</td><td>0</td><td>0%</td><td class="up">+15</td><td class="dn">-19</td></tr><tr><td>PRICE_ALONE</td><td>6</td><td>4</td><td>66.67%</td><td class="up">+26.2</td><td class="dn">-9.97</td></tr><tr><td>ACCEPTANCE</td><td>29</td><td>10</td><td>34.48%</td><td class="up">+10.85</td><td class="dn">-15.91</td></tr><tr><td>BREAKOUT_OFF</td><td>4</td><td>2</td><td>50%</td><td class="up">+7.33</td><td class="dn">-30.5</td></tr><tr><td>VALUE_STEADY</td><td>5</td><td>5</td><td>100%</td><td class="up">+25.94</td><td class="dn">-2.84</td></tr><tr><td>BUILDING</td><td>11</td><td>3</td><td>27.27%</td><td class="up">+10.41</td><td class="dn">-17.77</td></tr></table>
+</div>
+<h2>A1 alignment evidence — graded by tier (shadow)</h2><div class="card">
+<p class="mut">A1 at episode entry: directional signal + grade A (votes agreeing) or strong B (agree−against ≥ 2) + node AT NODE/CLEAR RUNWAY + value participation confirms + counter-trend risk mitigated (replay proxy: no pump-fake flag; bounce state is not replayed). Absorption SPRINGING is not replayed, so A1+SPRINGING grades from the live mv-a1-log as episodes accumulate — replay rows count under A1. Alignment display only: node/POC/value share location evidence, not independent proofs. No vote/grade/size effect until this evidence earns one. Small sample: anecdotes, not proof.</p>
+<table><tr><th>Tier</th><th>Episodes</th><th>Hits</th><th>Hit rate</th><th>Avg MFE</th><th>Avg MAE</th></tr><tr><td>NON_A1</td><td>66</td><td>33</td><td>50%</td><td class="up">+14.36</td><td class="dn">-14.8</td></tr></table>
+</div>
+<h2>Footprint evidence — trapped flags graded</h2><div class="card">
+  <p class="mut">Every fired trapped flag, graded off relay prints: entry at flag, best/worst excursion, +15/+30/+60m move, acceptance through the level = failed. Cooldown/flicker re-fires counted, not graded (suppressed: ES 125 · NQ 0 · BTC 4617). <b>Shadow — no vote</b> until this evidence earns one. Small sample: read hit rates as anecdotes, not proof.</p>
+  <p><b>ES: 0 graded · NQ: 0 graded · BTC: 34/198 worked (17.17%) · avg best +151.08 · avg worst +150.87</b></p>
+  <div class="scroll"><table><tr><th>Flag</th><th>Move</th><th>Adverse</th><th>Favorable</th><th>Outcome</th></tr><tr><td>Sellers trapped BTC 51,300 12:00 AM</td><td>-57.64$ in 15m</td><td class="dn">worst +166.31$ first</td><td class="up">best +19.39$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 51,300 12:09 AM</td><td>-101.88$ in 30m</td><td class="dn">worst +126.08$ first</td><td class="up">best +217.92$</td><td>flat / no follow-through</td></tr><tr><td>Buyers trapped BTC 51,300 12:10 AM</td><td>-67.86$ in 30m</td><td class="dn">worst +115$ first</td><td class="up">best +229$</td><td>flat / no follow-through</td></tr><tr><td>Buyers trapped BTC 51,200 12:21 AM</td><td>-38.8$ in 30m</td><td class="dn">worst +130.58$ first</td><td class="up">best +161$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,150 12:29 AM</td><td>+187.49$ in 30m</td><td class="dn">worst +123.19$ first</td><td class="up">best +236.2$</td><td>flat / no follow-through</td></tr><tr><td>Buyers trapped BTC 51,075 12:31 AM</td><td>still grading</td><td class="dn">worst +117.65$ first</td><td class="up">best +36.41$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 51,150 12:35 AM</td><td>+20.68$ in 15m</td><td class="dn">worst +148.1$ first</td><td class="up">best +55.23$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,200 12:42 AM</td><td>+25.02$ in 30m</td><td class="dn">worst +164.38$ first</td><td class="up">best +195.01$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,200 12:43 AM</td><td>+38.76$ in 30m</td><td class="dn">worst +175.37$ first</td><td class="up">best +184.02$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,200 12:44 AM</td><td>+50$ in 30m</td><td class="dn">worst +176.26$ first</td><td class="up">best +183.13$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,200 12:44 AM</td><td>+66.06$ in 30m</td><td class="dn">worst +154.39$ first</td><td class="up">best +205$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,200 12:46 AM</td><td>+31.59$ in 30m</td><td class="dn">worst +143.29$ first</td><td class="up">best +216.1$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,200 12:46 AM</td><td>+33.67$ in 30m</td><td class="dn">worst +139.93$ first</td><td class="up">best +219.46$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,150 12:50 AM</td><td>-100.9$ in 30m</td><td class="dn">worst +164.48$ first</td><td class="up">best +232.68$</td><td>failed — went the other way</td></tr><tr><td>Sellers trapped BTC 51,150 12:52 AM</td><td>-57.65$ in 30m</td><td class="dn">worst +205.47$ first</td><td class="up">best +200.12$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,300 1:04 AM</td><td>still grading</td><td class="dn">worst +191.31$ first</td><td class="up">best +3.86$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,200 1:15 AM</td><td>still grading</td><td class="dn">worst +219.06$ first</td><td class="up">best +15.07$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,200 1:16 AM</td><td>still grading</td><td class="dn">worst +181.38$ first</td><td class="up">best +16.11$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,200 1:17 AM</td><td>still grading</td><td class="dn">worst +157.88$ first</td><td class="up">best +7.21$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,200 1:17 AM</td><td>still grading</td><td class="dn">worst +152.64$ first</td><td class="up">best +12.45$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 51,150 1:32 AM</td><td>-299.43$ in 30m</td><td class="dn">worst +72.72$ first</td><td class="up">best +362.77$</td><td>pending</td></tr><tr><td>Sellers trapped BTC 51,075 1:49 AM</td><td>still grading</td><td class="dn">worst +178.01$ first</td><td class="up">best +0$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,075 1:49 AM</td><td>still grading</td><td class="dn">worst +178.01$ first</td><td class="up">best +0$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,925 1:59 AM</td><td>still grading</td><td class="dn">worst +128.54$ first</td><td class="up">best +20.57$</td><td>pending</td></tr><tr><td>Sellers trapped BTC 50,850 2:01 AM</td><td>still grading</td><td class="dn">worst +82.23$ first</td><td class="up">best +28.62$</td><td>pending</td></tr><tr><td>Sellers trapped BTC 51,125 2:32 AM</td><td>+105.4$ in 15m</td><td class="dn">worst +24.21$ first</td><td class="up">best +153.15$</td><td>pending</td></tr><tr><td>Sellers trapped BTC 51,150 2:34 AM</td><td>still grading</td><td class="dn">worst +74.27$ first</td><td class="up">best +101.3$</td><td>pending</td></tr><tr><td>Sellers trapped BTC 51,175 2:40 AM</td><td>still grading</td><td class="dn">worst +48.6$ first</td><td class="up">best +82.53$</td><td>pending</td></tr><tr><td>Sellers trapped BTC 51,150 2:42 AM</td><td>still grading</td><td class="dn">worst +6.57$ first</td><td class="up">best +116.79$</td><td>pending</td></tr><tr><td>Sellers trapped BTC 51,175 2:43 AM</td><td>still grading</td><td class="dn">worst +5.24$ first</td><td class="up">best +93.96$</td><td>pending</td></tr><tr><td>Sellers trapped BTC 51,225 2:54 AM</td><td>still grading</td><td class="dn">worst +152.16$ first</td><td class="up">best +30.2$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,225 2:54 AM</td><td>still grading</td><td class="dn">worst +152.16$ first</td><td class="up">best +30.2$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,225 2:54 AM</td><td>still grading</td><td class="dn">worst +152.16$ first</td><td class="up">best +30.2$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,150 2:58 AM</td><td>still grading</td><td class="dn">worst +167.27$ first</td><td class="up">best +81.47$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,175 3:00 AM</td><td>still grading</td><td class="dn">worst +189.49$ first</td><td class="up">best +59.25$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,175 3:01 AM</td><td>still grading</td><td class="dn">worst +228.75$ first</td><td class="up">best +19.99$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 51,200 3:01 AM</td><td>-101.28$ in 30m</td><td class="dn">worst +14.3$ first</td><td class="up">best +305.56$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 51,175 3:02 AM</td><td>still grading</td><td class="dn">worst +183.94$ first</td><td class="up">best +23.86$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,175 3:03 AM</td><td>still grading</td><td class="dn">worst +166.48$ first</td><td class="up">best +0.02$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,075 3:07 AM</td><td>+2.47$ in 30m</td><td class="dn">worst +154.11$ first</td><td class="up">best +115.92$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 3:15 AM</td><td>-22.9$ in 30m</td><td class="dn">worst +176.81$ first</td><td class="up">best +148.5$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 51,000 3:16 AM</td><td>+13.95$ in 30m</td><td class="dn">worst +157$ first</td><td class="up">best +168.31$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 51,000 3:17 AM</td><td>+19.91$ in 30m</td><td class="dn">worst +149.9$ first</td><td class="up">best +175.41$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 51,000 3:18 AM</td><td>+15.41$ in 30m</td><td class="dn">worst +141.31$ first</td><td class="up">best +184$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 51,000 3:19 AM</td><td>-4.23$ in 30m</td><td class="dn">worst +168.22$ first</td><td class="up">best +173.17$</td><td>failed — went the other way</td></tr><tr><td>Sellers trapped BTC 51,000 3:20 AM</td><td>-41.2$ in 30m</td><td class="dn">worst +173.36$ first</td><td class="up">best +168.7$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 3:20 AM</td><td>-71.12$ in 30m</td><td class="dn">worst +200.57$ first</td><td class="up">best +141.49$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,075 3:22 AM</td><td>-131.8$ in 30m</td><td class="dn">worst +167.66$ first</td><td class="up">best +102.37$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,075 3:23 AM</td><td>-118.2$ in 30m</td><td class="dn">worst +174.83$ first</td><td class="up">best +95.2$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,075 3:25 AM</td><td>-74.09$ in 15m</td><td class="dn">worst +224.29$ first</td><td class="up">best +2.36$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,075 3:30 AM</td><td>-74.36$ in 15m</td><td class="dn">worst +164.28$ first</td><td class="up">best +31.25$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,075 3:31 AM</td><td>-57.37$ in 15m</td><td class="dn">worst +175.96$ first</td><td class="up">best +19.57$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,075 3:35 AM</td><td>-112.81$ in 15m</td><td class="dn">worst +162.68$ first</td><td class="up">best +32.85$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,075 3:43 AM</td><td>still grading</td><td class="dn">worst +152.73$ first</td><td class="up">best +1.98$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 3:45 AM</td><td>+57.4$ in 30m</td><td class="dn">worst +153.96$ first</td><td class="up">best +67.89$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 3:48 AM</td><td>-81.13$ in 30m</td><td class="dn">worst +187.92$ first</td><td class="up">best +33.93$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,975 3:52 AM</td><td>-15.94$ in 15m</td><td class="dn">worst +239.04$ first</td><td class="up">best +70.64$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 3:52 AM</td><td>-16.66$ in 15m</td><td class="dn">worst +151.93$ first</td><td class="up">best +69.92$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,975 3:53 AM</td><td>+3.47$ in 15m</td><td class="dn">worst +235.01$ first</td><td class="up">best +74.67$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,975 3:53 AM</td><td>+29$ in 15m</td><td class="dn">worst +215.99$ first</td><td class="up">best +93.69$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,975 3:54 AM</td><td>-28.08$ in 15m</td><td class="dn">worst +230.97$ first</td><td class="up">best +78.71$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,975 3:55 AM</td><td>-9.58$ in 15m</td><td class="dn">worst +224.43$ first</td><td class="up">best +85.25$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,975 3:56 AM</td><td>-287.9$ in 30m</td><td class="dn">worst +97.28$ first</td><td class="up">best +360.31$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,975 3:56 AM</td><td>+10.05$ in 15m</td><td class="dn">worst +212.29$ first</td><td class="up">best +97.39$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,975 3:57 AM</td><td>+31.8$ in 15m</td><td class="dn">worst +193.79$ first</td><td class="up">best +115.89$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,925 4:02 AM</td><td>-212.73$ in 30m</td><td class="dn">worst +117.19$ first</td><td class="up">best +340.4$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:02 AM</td><td>-167.37$ in 30m</td><td class="dn">worst +139.34$ first</td><td class="up">best +318.25$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:03 AM</td><td>-191.06$ in 30m</td><td class="dn">worst +120.97$ first</td><td class="up">best +336.62$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:04 AM</td><td>-130.07$ in 30m</td><td class="dn">worst +151.39$ first</td><td class="up">best +306.2$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:04 AM</td><td>-139.17$ in 30m</td><td class="dn">worst +114.74$ first</td><td class="up">best +342.85$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:05 AM</td><td>-116.83$ in 30m</td><td class="dn">worst +124.59$ first</td><td class="up">best +333$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:05 AM</td><td>-139.08$ in 30m</td><td class="dn">worst +122.15$ first</td><td class="up">best +335.44$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:06 AM</td><td>-124.45$ in 30m</td><td class="dn">worst +85.89$ first</td><td class="up">best +371.7$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:07 AM</td><td>-140.02$ in 30m</td><td class="dn">worst +87.37$ first</td><td class="up">best +370.22$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 51,000 4:08 AM</td><td>-226.33$ in 30m</td><td class="dn">worst +60.34$ first</td><td class="up">best +397.25$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:08 AM</td><td>-209.49$ in 30m</td><td class="dn">worst +72.49$ first</td><td class="up">best +385.1$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:09 AM</td><td>-123.23$ in 30m</td><td class="dn">worst +112.33$ first</td><td class="up">best +345.26$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:10 AM</td><td>-162.1$ in 30m</td><td class="dn">worst +93.9$ first</td><td class="up">best +363.69$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,925 4:11 AM</td><td>-199.38$ in 30m</td><td class="dn">worst +91.8$ first</td><td class="up">best +365.79$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,725 4:22 AM</td><td>+107.85$ in 30m</td><td class="dn">worst +129.78$ first</td><td class="up">best +215.28$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 50,725 4:22 AM</td><td>+113.62$ in 30m</td><td class="dn">worst +124$ first</td><td class="up">best +221.06$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 50,725 4:23 AM</td><td>+60.08$ in 30m</td><td class="dn">worst +172.41$ first</td><td class="up">best +172.65$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 50,650 4:27 AM</td><td>+174.8$ in 30m</td><td class="dn">worst +59.44$ first</td><td class="up">best +285.62$</td><td>flat / no follow-through</td></tr><tr><td>Buyers trapped BTC 50,800 5:07 AM</td><td>-105.27$ in 30m</td><td class="dn">worst +132$ first</td><td class="up">best +158.38$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,800 5:07 AM</td><td>-103.69$ in 30m</td><td class="dn">worst +131.31$ first</td><td class="up">best +159.07$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,800 5:20 AM</td><td>+105.24$ in 30m</td><td class="dn">worst +147.47$ first</td><td class="up">best +278.11$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,800 5:20 AM</td><td>-68.71$ in 15m</td><td class="dn">worst +138.91$ first</td><td class="up">best +151.47$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,800 5:24 AM</td><td>+22.14$ in 30m</td><td class="dn">worst +141.73$ first</td><td class="up">best +283.85$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,800 5:25 AM</td><td>+41.96$ in 30m</td><td class="dn">worst +123.89$ first</td><td class="up">best +301.69$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,700 5:35 AM</td><td>+66.17$ in 30m</td><td class="dn">worst +47.37$ first</td><td class="up">best +336.69$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,700 5:35 AM</td><td>+70.21$ in 30m</td><td class="dn">worst +38.71$ first</td><td class="up">best +345.35$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,700 5:36 AM</td><td>+116.87$ in 30m</td><td class="dn">worst +40.37$ first</td><td class="up">best +343.69$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,700 5:36 AM</td><td>+123.38$ in 30m</td><td class="dn">worst +40.7$ first</td><td class="up">best +343.36$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,700 5:38 AM</td><td>+158.41$ in 30m</td><td class="dn">worst +25.53$ first</td><td class="up">best +336.99$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,800 6:00 AM</td><td>+174.32$ in 30m</td><td class="dn">worst +31.46$ first</td><td class="up">best +299.69$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,800 6:03 AM</td><td>+181.26$ in 30m</td><td class="dn">worst +28.91$ first</td><td class="up">best +293.47$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,800 6:05 AM</td><td>+191.43$ in 30m</td><td class="dn">worst +48.22$ first</td><td class="up">best +274.16$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 51,000 6:11 AM</td><td>+51.83$ in 30m</td><td class="dn">worst +125.32$ first</td><td class="up">best +121.42$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 51,000 6:11 AM</td><td>+8.93$ in 30m</td><td class="dn">worst +154.5$ first</td><td class="up">best +92.24$</td><td>failed — went the other way</td></tr><tr><td>Sellers trapped BTC 51,000 6:13 AM</td><td>+19.48$ in 30m</td><td class="dn">worst +137.6$ first</td><td class="up">best +109.14$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 51,000 6:15 AM</td><td>+27.88$ in 30m</td><td class="dn">worst +124.27$ first</td><td class="up">best +122.47$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 51,000 6:15 AM</td><td>+27.88$ in 30m</td><td class="dn">worst +124.27$ first</td><td class="up">best +122.47$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 51,000 6:16 AM</td><td>+29.89$ in 30m</td><td class="dn">worst +117.84$ first</td><td class="up">best +128.9$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 51,000 6:17 AM</td><td>-39.65$ in 30m</td><td class="dn">worst +178.26$ first</td><td class="up">best +68.48$</td><td>failed — went the other way</td></tr><tr><td>Sellers trapped BTC 51,000 6:18 AM</td><td>-41.71$ in 30m</td><td class="dn">worst +191.43$ first</td><td class="up">best +74.11$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:25 AM</td><td>-8.11$ in 30m</td><td class="dn">worst +168.61$ first</td><td class="up">best +96.93$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:26 AM</td><td>-2.01$ in 30m</td><td class="dn">worst +153.04$ first</td><td class="up">best +112.5$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:26 AM</td><td>+40.78$ in 30m</td><td class="dn">worst +122.36$ first</td><td class="up">best +143.18$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:27 AM</td><td>+4.25$ in 30m</td><td class="dn">worst +133.58$ first</td><td class="up">best +131.96$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:28 AM</td><td>+21.17$ in 30m</td><td class="dn">worst +128.73$ first</td><td class="up">best +136.81$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:34 AM</td><td>-73.65$ in 30m</td><td class="dn">worst +169.73$ first</td><td class="up">best +95.81$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 51,025 6:36 AM</td><td>-95.38$ in 30m</td><td class="dn">worst +77.14$ first</td><td class="up">best +296.8$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 51,050 6:39 AM</td><td>-104.79$ in 30m</td><td class="dn">worst +2.85$ first</td><td class="up">best +329.45$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 51,075 6:41 AM</td><td>-101.02$ in 30m</td><td class="dn">worst +20.3$ first</td><td class="up">best +289.82$</td><td>flat / no follow-through</td></tr><tr><td>Buyers trapped BTC 51,075 6:42 AM</td><td>-133.56$ in 30m</td><td class="dn">worst +21.93$ first</td><td class="up">best +288.19$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 51,000 6:45 AM</td><td>-96.83$ in 30m</td><td class="dn">worst +185.5$ first</td><td class="up">best +16.22$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:46 AM</td><td>-93.46$ in 30m</td><td class="dn">worst +177.32$ first</td><td class="up">best +16.38$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:46 AM</td><td>-77.07$ in 30m</td><td class="dn">worst +166.58$ first</td><td class="up">best +27.12$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:47 AM</td><td>-96.11$ in 30m</td><td class="dn">worst +167.86$ first</td><td class="up">best +25.84$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:47 AM</td><td>-71.2$ in 30m</td><td class="dn">worst +146.7$ first</td><td class="up">best +47$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:49 AM</td><td>-103.45$ in 15m</td><td class="dn">worst +180.95$ first</td><td class="up">best +12.75$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:50 AM</td><td>-35.14$ in 15m</td><td class="dn">worst +145.44$ first</td><td class="up">best +48.26$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:51 AM</td><td>-80.34$ in 15m</td><td class="dn">worst +158.91$ first</td><td class="up">best +34.79$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:53 AM</td><td>-71.83$ in 15m</td><td class="dn">worst +173.95$ first</td><td class="up">best +19.75$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:55 AM</td><td>-70.35$ in 15m</td><td class="dn">worst +161.3$ first</td><td class="up">best +4.44$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:55 AM</td><td>-68.34$ in 15m</td><td class="dn">worst +159.17$ first</td><td class="up">best +6.57$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:56 AM</td><td>-86.48$ in 15m</td><td class="dn">worst +156.51$ first</td><td class="up">best +3.39$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:56 AM</td><td>-74.76$ in 15m</td><td class="dn">worst +152.66$ first</td><td class="up">best +7.24$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:57 AM</td><td>-83.17$ in 15m</td><td class="dn">worst +136.55$ first</td><td class="up">best +23.35$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:57 AM</td><td>-92.05$ in 15m</td><td class="dn">worst +150$ first</td><td class="up">best +9.9$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:58 AM</td><td>-48.47$ in 15m</td><td class="dn">worst +157.86$ first</td><td class="up">best +2.04$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 51,000 6:59 AM</td><td>-56.64$ in 15m</td><td class="dn">worst +153.7$ first</td><td class="up">best +0.9$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,925 7:11 AM</td><td>still grading</td><td class="dn">worst +146.42$ first</td><td class="up">best +51.78$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,925 7:13 AM</td><td>still grading</td><td class="dn">worst +194.9$ first</td><td class="up">best +3.3$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,925 7:14 AM</td><td>still grading</td><td class="dn">worst +193.5$ first</td><td class="up">best +0.4$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,925 7:15 AM</td><td>still grading</td><td class="dn">worst +157.34$ first</td><td class="up">best +22.56$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,925 7:15 AM</td><td>still grading</td><td class="dn">worst +164.51$ first</td><td class="up">best +15.39$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,925 7:16 AM</td><td>still grading</td><td class="dn">worst +174.9$ first</td><td class="up">best +4.4$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,925 7:16 AM</td><td>still grading</td><td class="dn">worst +154.74$ first</td><td class="up">best +2.16$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,825 7:24 AM</td><td>+79.3$ in 30m</td><td class="dn">worst +72.83$ first</td><td class="up">best +203.11$</td><td>flat / no follow-through</td></tr><tr><td>Buyers trapped BTC 50,825 7:24 AM</td><td>still grading</td><td class="dn">worst +161.5$ first</td><td class="up">best +71.94$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,925 7:40 AM</td><td>-93.32$ in 30m</td><td class="dn">worst +67.39$ first</td><td class="up">best +208.18$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,925 7:41 AM</td><td>-112.81$ in 30m</td><td class="dn">worst +172.85$ first</td><td class="up">best +58.84$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,925 7:43 AM</td><td>-102.61$ in 30m</td><td class="dn">worst +176.91$ first</td><td class="up">best +54.78$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,900 7:52 AM</td><td>-8.14$ in 30m</td><td class="dn">worst +109.13$ first</td><td class="up">best +166.44$</td><td>flat / no follow-through</td></tr><tr><td>Sellers trapped BTC 50,900 7:54 AM</td><td>-54.8$ in 30m</td><td class="dn">worst +162.1$ first</td><td class="up">best +93.49$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 7:54 AM</td><td>-54.8$ in 30m</td><td class="dn">worst +162.1$ first</td><td class="up">best +93.49$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 7:56 AM</td><td>-76.21$ in 30m</td><td class="dn">worst +153.05$ first</td><td class="up">best +102.54$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 7:56 AM</td><td>-70.26$ in 30m</td><td class="dn">worst +162.09$ first</td><td class="up">best +93.5$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 7:57 AM</td><td>-91.34$ in 30m</td><td class="dn">worst +182.46$ first</td><td class="up">best +73.13$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 8:00 AM</td><td>-134.65$ in 30m</td><td class="dn">worst +209.2$ first</td><td class="up">best +46.39$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 8:00 AM</td><td>-140.8$ in 30m</td><td class="dn">worst +220.88$ first</td><td class="up">best +23.12$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 8:01 AM</td><td>-133.36$ in 30m</td><td class="dn">worst +208.46$ first</td><td class="up">best +35.54$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 8:01 AM</td><td>-169.76$ in 30m</td><td class="dn">worst +199.08$ first</td><td class="up">best +44.92$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 8:02 AM</td><td>-28.45$ in 15m</td><td class="dn">worst +199.02$ first</td><td class="up">best +44.98$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,925 8:03 AM</td><td>-39.97$ in 15m</td><td class="dn">worst +166.88$ first</td><td class="up">best +53.22$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 8:04 AM</td><td>-37.23$ in 15m</td><td class="dn">worst +165.2$ first</td><td class="up">best +78.8$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 8:05 AM</td><td>-41.19$ in 15m</td><td class="dn">worst +160.49$ first</td><td class="up">best +83.51$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 8:05 AM</td><td>-19.55$ in 15m</td><td class="dn">worst +153.88$ first</td><td class="up">best +90.12$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 8:18 AM</td><td>still grading</td><td class="dn">worst +150.94$ first</td><td class="up">best +19.06$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,825 8:28 AM</td><td>+69.9$ in 30m</td><td class="dn">worst +150.13$ first</td><td class="up">best +159.25$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,825 8:29 AM</td><td>+79.15$ in 30m</td><td class="dn">worst +160.08$ first</td><td class="up">best +149.3$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,825 8:29 AM</td><td>+72.23$ in 30m</td><td class="dn">worst +161.6$ first</td><td class="up">best +147.78$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,825 8:30 AM</td><td>+70.96$ in 30m</td><td class="dn">worst +154.71$ first</td><td class="up">best +154.67$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,800 8:33 AM</td><td>+53.28$ in 15m</td><td class="dn">worst +137.92$ first</td><td class="up">best +83.12$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,800 8:35 AM</td><td>+71.87$ in 15m</td><td class="dn">worst +132.38$ first</td><td class="up">best +57.02$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,800 8:37 AM</td><td>+53.75$ in 15m</td><td class="dn">worst +136.04$ first</td><td class="up">best +53.36$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,900 8:50 AM</td><td>-64.6$ in 30m</td><td class="dn">worst +161.82$ first</td><td class="up">best +243.92$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,900 8:59 AM</td><td>-201.48$ in 30m</td><td class="dn">worst +173.52$ first</td><td class="up">best +232.22$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,900 9:00 AM</td><td>+48.21$ in 30m</td><td class="dn">worst +164.74$ first</td><td class="up">best +241$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,825 9:04 AM</td><td>+56.77$ in 15m</td><td class="dn">worst +172.05$ first</td><td class="up">best +137.33$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,900 9:18 AM</td><td>still grading</td><td class="dn">worst +148.12$ first</td><td class="up">best +19.67$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,825 9:21 AM</td><td>still grading</td><td class="dn">worst +146.13$ first</td><td class="up">best +168.33$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 51,000 9:43 AM</td><td>-569.62$ in 30m</td><td class="dn">worst +13.96$ first</td><td class="up">best +1015.14$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,900 9:45 AM</td><td>-519.19$ in 30m</td><td class="dn">worst +118.48$ first</td><td class="up">best +886.5$</td><td>worked</td></tr><tr><td>Buyers trapped BTC 50,900 9:49 AM</td><td>-490.44$ in 30m</td><td class="dn">worst +0$ first</td><td class="up">best +864$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,700 9:50 AM</td><td>still grading</td><td class="dn">worst +188.74$ first</td><td class="up">best +4.94$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,525 9:52 AM</td><td>+89.22$ in 15m</td><td class="dn">worst +188.88$ first</td><td class="up">best +194.92$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,525 9:52 AM</td><td>+48.37$ in 15m</td><td class="dn">worst +211.37$ first</td><td class="up">best +172.43$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,525 9:52 AM</td><td>+48.37$ in 15m</td><td class="dn">worst +211.37$ first</td><td class="up">best +172.43$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,550 9:54 AM</td><td>still grading</td><td class="dn">worst +161.92$ first</td><td class="up">best +99.68$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,550 9:57 AM</td><td>still grading</td><td class="dn">worst +196.44$ first</td><td class="up">best +162.3$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,575 9:57 AM</td><td>still grading</td><td class="dn">worst +171.5$ first</td><td class="up">best +170.2$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,575 9:57 AM</td><td>still grading</td><td class="dn">worst +171.5$ first</td><td class="up">best +170.2$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,550 9:58 AM</td><td>still grading</td><td class="dn">worst +155.44$ first</td><td class="up">best +203.3$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,550 9:59 AM</td><td>still grading</td><td class="dn">worst +204.6$ first</td><td class="up">best +154.14$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 50,425 10:13 AM</td><td>-287.8$ in 30m</td><td class="dn">worst +115.68$ first</td><td class="up">best +1158.33$</td><td>worked</td></tr><tr><td>Sellers trapped BTC 50,400 10:16 AM</td><td>still grading</td><td class="dn">worst +200.7$ first</td><td class="up">best +98.3$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,125 10:49 AM</td><td>still grading</td><td class="dn">worst +161.29$ first</td><td class="up">best +20.85$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 50,000 10:51 AM</td><td>still grading</td><td class="dn">worst +176.64$ first</td><td class="up">best +21.9$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 49,425 11:13 AM</td><td>-315.09$ in 30m</td><td class="dn">worst +58.39$ first</td><td class="up">best +700.74$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,425 11:14 AM</td><td>-304$ in 30m</td><td class="dn">worst +73.13$ first</td><td class="up">best +686$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,425 11:14 AM</td><td>-325.1$ in 30m</td><td class="dn">worst +60.34$ first</td><td class="up">best +698.79$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,425 11:15 AM</td><td>-393.13$ in 30m</td><td class="dn">worst +43.36$ first</td><td class="up">best +715.77$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,425 11:16 AM</td><td>-295.23$ in 30m</td><td class="dn">worst +61.32$ first</td><td class="up">best +638.77$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,425 11:17 AM</td><td>-298.07$ in 30m</td><td class="dn">worst +76.99$ first</td><td class="up">best +623.1$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,400 11:18 AM</td><td>-309.07$ in 30m</td><td class="dn">worst +88.02$ first</td><td class="up">best +612.07$</td><td>pending</td></tr><tr><td>Sellers trapped BTC 49,400 11:20 AM</td><td>still grading</td><td class="dn">worst +172.85$ first</td><td class="up">best +44.94$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 49,350 11:34 AM</td><td>-302.04$ in 30m</td><td class="dn">worst +24.34$ first</td><td class="up">best +581.26$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,350 11:34 AM</td><td>-300.21$ in 30m</td><td class="dn">worst +21.64$ first</td><td class="up">best +583.96$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,350 11:34 AM</td><td>-300.21$ in 30m</td><td class="dn">worst +21.64$ first</td><td class="up">best +583.96$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,350 11:35 AM</td><td>-290.6$ in 30m</td><td class="dn">worst +12.73$ first</td><td class="up">best +566.57$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,350 11:35 AM</td><td>-265.74$ in 30m</td><td class="dn">worst +19.39$ first</td><td class="up">best +559.91$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,075 11:51 AM</td><td>-119.81$ in 15m</td><td class="dn">worst +56.9$ first</td><td class="up">best +311.9$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,225 12:26 PM</td><td>still grading</td><td class="dn">worst +14.94$ first</td><td class="up">best +94.02$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,225 12:26 PM</td><td>still grading</td><td class="dn">worst +14.94$ first</td><td class="up">best +94.02$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,225 12:26 PM</td><td>still grading</td><td class="dn">worst +14.94$ first</td><td class="up">best +94.02$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,100 2:06 PM</td><td>still grading</td><td class="dn">worst +11.99$ first</td><td class="up">best +128.19$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,100 2:06 PM</td><td>still grading</td><td class="dn">worst +11.99$ first</td><td class="up">best +128.19$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,100 2:06 PM</td><td>still grading</td><td class="dn">worst +11.99$ first</td><td class="up">best +128.19$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,200 4:15 PM</td><td>still grading</td><td class="dn">worst +150.32$ first</td><td class="up">best +514.23$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 49,200 4:15 PM</td><td>still grading</td><td class="dn">worst +150.32$ first</td><td class="up">best +514.23$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 49,200 4:15 PM</td><td>still grading</td><td class="dn">worst +150.32$ first</td><td class="up">best +514.23$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 49,175 4:16 PM</td><td>still grading</td><td class="dn">worst +207.32$ first</td><td class="up">best +4.54$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 49,175 4:16 PM</td><td>still grading</td><td class="dn">worst +207.32$ first</td><td class="up">best +4.54$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 49,175 4:16 PM</td><td>still grading</td><td class="dn">worst +207.32$ first</td><td class="up">best +4.54$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 49,200 4:16 PM</td><td>still grading</td><td class="dn">worst +191.31$ first</td><td class="up">best +5.43$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 49,175 4:17 PM</td><td>still grading</td><td class="dn">worst +182.57$ first</td><td class="up">best +11.79$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 49,175 4:17 PM</td><td>still grading</td><td class="dn">worst +182.57$ first</td><td class="up">best +11.79$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 49,175 4:17 PM</td><td>still grading</td><td class="dn">worst +182.57$ first</td><td class="up">best +11.79$</td><td>failed — accepted through level</td></tr><tr><td>Sellers trapped BTC 49,225 4:20 PM</td><td>still grading</td><td class="dn">worst +241.04$ first</td><td class="up">best +13.3$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 49,225 4:20 PM</td><td>still grading</td><td class="dn">worst +141.73$ first</td><td class="up">best +253.7$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 49,350 4:21 PM</td><td>still grading</td><td class="dn">worst +90$ first</td><td class="up">best +595.27$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,350 4:22 PM</td><td>still grading</td><td class="dn">worst +60$ first</td><td class="up">best +625.27$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,375 4:23 PM</td><td>still grading</td><td class="dn">worst +51.89$ first</td><td class="up">best +633.38$</td><td>pending</td></tr><tr><td>Sellers trapped BTC 49,350 4:23 PM</td><td>still grading</td><td class="dn">worst +241.2$ first</td><td class="up">best +25.3$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 49,400 4:24 PM</td><td>still grading</td><td class="dn">worst +6.3$ first</td><td class="up">best +623.82$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,400 4:25 PM</td><td>still grading</td><td class="dn">worst +35.55$ first</td><td class="up">best +232.51$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,400 4:25 PM</td><td>still grading</td><td class="dn">worst +35.55$ first</td><td class="up">best +232.51$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,400 4:25 PM</td><td>still grading</td><td class="dn">worst +35.55$ first</td><td class="up">best +232.51$</td><td>pending</td></tr><tr><td>Sellers trapped BTC 49,375 4:25 PM</td><td>still grading</td><td class="dn">worst +232.51$ first</td><td class="up">best +9.05$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 49,350 4:25 PM</td><td>still grading</td><td class="dn">worst +46.9$ first</td><td class="up">best +161.4$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,400 4:26 PM</td><td>still grading</td><td class="dn">worst +22.09$ first</td><td class="up">best +186.21$</td><td>pending</td></tr><tr><td>Buyers trapped BTC 49,250 4:26 PM</td><td>still grading</td><td class="dn">worst +200$ first</td><td class="up">best +0$</td><td>failed — accepted through level</td></tr><tr><td>Buyers trapped BTC 49,400 4:26 PM</td><td>still grading</td><td class="dn">worst +13.99$ first</td><td class="up">best +4.74$</td><td>pending</td></tr></table></div></div>
+<h2>Headlines & catalysts</h2><div class="card">
+<p>No scheduled high/medium-impact catalysts on today's calendar feed.</p>
+<p class="mut">No stored headlines inside the session window.</p>
+</div>
+<h2>Methodology & honesty</h2><div class="card mut">
+<p>Proxy candles, not CME prints; basis vs futures varies. Replay uses closed 1m candles only, same engine_core.js as the live page, no threshold changes. Environment replay lacks historical Finnhub tape/breadth (neutral votes) and live aggressor trades, so env/signal timing can differ slightly from what the live page showed. Seed cross-check at generation: build 154, env 41, ES WAIT TRANSITION 29 · NQ LONG SCALP OK TRANSITION 29.</p>
+<p>Generated 12/31/2026, 4:27:27 PM ET. Analysis only.</p></div>
+</body></html>

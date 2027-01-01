@@ -6883,17 +6883,8 @@ async function load(){if(_loadBusy)return;_loadBusy=true;
   catch(e){const db=SEED.payload&&SEED.payload.dayBrief;
    if(db&&db.dosBrief){db.dosBrief.stale=db.dosBrief.dateET!==new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'});
     if(db.dosBrief.stale)db.dosBrief.staleNote='Brief fetch failed — showing '+(db.dosBrief.dateET||'unknown date')+', not today.';}}
-  try{let _nj=null;
-   for(let _nt=0;_nt<3;_nt++){
-    try{const nr=await fetchT('https://seed-production-5efb4d15.up.railway.app/news.json?v='+Date.now()+'-'+_nt,4000);
-     if(nr.ok){const j=await nr.json();if(j&&j.dateET&&(!_nj||(j.asOf||0)>(_nj.asOf||0)))_nj=j;
-      if(_nj&&_nj.dateET===_today)break;}}catch(e){}
-    await new Promise(res=>setTimeout(res,600));}
-   if(!_nj||_nj.dateET!==_today){
-    try{const fr=await fetchT('news_latest.json?v='+Date.now(),4000);
-     if(fr.ok){const fj=await fr.json();
-      if(fj&&fj.dateET&&(!_nj||(fj.asOf||0)>(_nj.asOf||0)))_nj=fj;}}catch(e){}}
-   if(_nj&&_nj.dateET&&(!window._mvNews||(_nj.asOf||0)>=(window._mvNews.asOf||0)))window._mvNews=_nj;}catch(e){}
+  try{const nr=await fetchT('https://seed-production-5efb4d15.up.railway.app/news.json?v='+Date.now(),4000);
+   if(nr.ok){const nj=await nr.json();if(nj&&nj.dateET)window._mvNews=nj;}}catch(e){}
   applyLive();liveTick();}
  catch(e){const m=$('#meta');if(m)m.innerHTML='<span class="neg">Data load failed — retrying…</span>';
   const app=$('#app');if(app&&!D)app.innerHTML='<div class="card"><b>Market Vision Dashboard</b><div class="mut small">Data feed unreachable — retrying every 30s. If this persists, the seed service is down; signals are NOT live.</div></div>';}
